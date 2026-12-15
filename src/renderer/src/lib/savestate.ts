@@ -57,6 +57,16 @@ export function saveFailureNotice(f: SaveFailure, retry = true): { text: string;
         ? `Check that the disk has room and the project folder can be written to, then choose Retry${named ? ` to finish saving ${named}` : ''}. Changes you make until then are not saved.`
         : `Close and reopen the project${named ? ` to finish saving ${named}` : ' to finish it'}. Changes you make until then are not saved.`
     };
+  // A save recovery set aside part way (#6425): pages it was changing may not match each other until the author checks.
+  if (f.kind === 'partial')
+    return {
+      text: 'Save incomplete',
+      title: 'Part of an interrupted save may be in your files. Open Project health for what to do',
+      what: 'An interrupted save could not be finished, and part of it may already be in your files, so pages it was changing may not match each other.',
+      next: retry
+        ? 'Check those pages and change any that are out of step: Undo may not reach them. Backups wait until you mark them as checked, so the last one made before the interruption is kept.'
+        : 'The project’s owner can check those pages and mark them as checked in Project health.'
+    };
   return {
     text: 'Save failed',
     title: 'Your last change was not saved. Open Project health for what to do',

@@ -52,6 +52,7 @@ interface StoreModule {
   commitIfUnchanged(base: ProjectSnapshot, commit: () => unknown, opts?: { checkOnly?: boolean }): Promise<Checked>;
   inCheckedCommit(): boolean;
   applyOps(operations: EditOperation[], label: string, coalesceKey?: string): Promise<unknown>;
+  commitOps(operations: EditOperation[], label: string): Promise<{ ok: boolean; revision: number; from?: number } | null>;
   applyWith(
     edit: { operations: EditOperation[]; separate?: boolean } | undefined,
     operations: EditOperation[],
@@ -582,6 +583,37 @@ describe('placing an imported image (issue #262)', () => {
     // Outside a checked commit, edits apply as before.
     await set(b, 'Plain');
     expect(image(b).alt).toBe('Plain');
+  });
+
+  it('tells a checked edit’s caller the revision it was applied at, after an edit the window had not heard of (#6447)', async () => {
+    const { a, b, owner } = await setup();
+    const base = store.getState().snapshot!;
+    // Saved in the main process between the check and the write: refused as stale, checked again and applied after it.
+    beforeApply = () => write([{ type: 'instance.setProp', owner, nodeId: b, prop: 'heading', value: 'Elsewhere' }]);
+    let made: ReturnType<StoreModule['commitOps']> | undefined;
+    await store.commitIfUnchanged(base, () => {
+      made = store.commitOps(
+        [{ type: 'instance.setProp', owner, nodeId: a, prop: 'image', value: { assetId: null, alt: 'Placed' } }],
+        'Edit Image'
+      );
+    });
+    expect(applyCalls).toBe(2);
+    expect(await made).toMatchObject({ ok: true, revision: base.revision + 2, from: base.revision + 1 });
+  });
+
+  it('tells a checked edit’s caller the revision it was applied at when this window heard of a change since it began (#6447)', async () => {
+    const { a, b, owner } = await setup();
+    const base = store.getState().snapshot!;
+    await write([{ type: 'instance.setProp', owner, nodeId: b, prop: 'heading', value: 'Heard of' }]);
+    let made: ReturnType<StoreModule['commitOps']> | undefined;
+    await store.commitIfUnchanged(base, () => {
+      made = store.commitOps(
+        [{ type: 'instance.setProp', owner, nodeId: a, prop: 'image', value: { assetId: null, alt: 'Placed' } }],
+        'Edit Image'
+      );
+    });
+    expect(applyCalls).toBe(1);
+    expect(await made).toMatchObject({ ok: true, revision: base.revision + 2, from: base.revision + 1 });
   });
 
   it('checks the same picture against the project itself, not a copy that is behind', async () => {
@@ -1498,9 +1530,108 @@ describe('placing a library image from Assets (issue #13)', () => {
       const third = targets().find((t) => t.field?.nodeId === hero)!;
       const picked = { owner, instancePath: [], nodeId: gallery };
       beforeApply = async () => store.setState({ selection: picked });
-      expect(await actions.dropAsset(photo.id, third, store.getState().snapshot!.revision)).toBe(true);
+      expect(await actions.dropAsset(nook.id, third, store.getState().snapshot!.revision)).toBe(true);
       expect(store.getState().selection).toBe(picked);
-      expect((page().nodes[hero] as InstanceNode).props.image).toMatchObject({ assetId: photo.id });
+      expect((page().nodes[hero] as InstanceNode).props.image).toMatchObject({ assetId: nook.id });
+    });
+
+    it.each([
+      ['the alt text written for it', { alt: 'Proteas at sunset in the Cape' }],
+      ['its Decorative choice', { alt: '', decorative: true }]
+    ])('leaves a picture dropped on itself alone, keeping %s (#6357)', async (_name, described) => {
+      const { owner, page, hero, targets, entries } = await onHome();
+      await write([{ type: 'instance.setProp', owner, nodeId: hero, prop: 'image', value: { assetId: photo.id, ...described } }]);
+      const target = targets().find((t) => t.field?.nodeId === hero)!;
+      const before = structuredClone(page().nodes[hero]);
+      const history = entries();
+      const calls = applyCalls;
+      const said = lastToast();
+      await actions.dropAsset(photo.id, target, store.getState().snapshot!.revision);
+      expect(page().nodes[hero]).toEqual(before);
+      expect(applyCalls).toBe(calls);
+      expect(entries()).toBe(history);
+      expect(lastToast()).toBe(said);
+    });
+
+    it('leaves a Gallery row and an Image element dropped on with their own picture alone (#6357)', async () => {
+      const { owner, page, gallery, item, targets, entries } = await onHome();
+      await write([
+        {
+          type: 'instance.setProp',
+          owner,
+          nodeId: gallery,
+          prop: 'images',
+          itemId: item,
+          field: 'image',
+          value: { assetId: nook.id, alt: 'The nook by the window' }
+        }
+      ]);
+      const made = (await write([{ type: 'node.insert', owner, parentId: null, primitive: 'image' } as EditOperation])).results![0]
+        .nodeId as string;
+      await write([{ type: 'node.setContent', owner, nodeId: made, field: 'image', value: { assetId: nook.id, alt: 'A quiet corner' } }]);
+      const row = targets().find((t) => t.field?.nodeId === gallery && t.field.itemId === item)!;
+      const element = targets().find((t) => t.field?.nodeId === made)!;
+      const before = structuredClone(page().nodes);
+      const history = entries();
+      const calls = applyCalls;
+      const said = lastToast();
+      for (const target of [row, element]) await actions.dropAsset(nook.id, target, store.getState().snapshot!.revision);
+      expect(page().nodes).toEqual(before);
+      expect(applyCalls).toBe(calls);
+      expect(entries()).toBe(history);
+      expect(lastToast()).toBe(said);
+    });
+
+    it('leaves a card alone when the dropped picture is the one it takes from its linked page (#6357)', async () => {
+      const { owner, page, targets, entries } = await onHome();
+      const linked = (await write([{ type: 'page.create', title: 'Studio' } as EditOperation])).results![0].pageId as string;
+      await write([{ type: 'page.update', pageId: linked, socialImage: photo.id }]);
+      const made = await write([
+        {
+          type: 'component.upsert',
+          name: 'Cards',
+          properties: {
+            items: {
+              type: 'list',
+              label: 'Cards',
+              fields: {
+                pageLink: { type: 'link', label: 'Page' },
+                title: { type: 'string', label: 'Title', default: '' },
+                photo: { type: 'image', label: 'Photo' }
+              },
+              pageTeaser: { link: 'pageLink', title: 'title', image: 'photo' },
+              default: []
+            }
+          },
+          nodes: [
+            { kind: 'element', id: 'root', tag: 'ul', children: ['cards'] },
+            { kind: 'repeat', id: 'cards', list: 'items', children: ['card'] },
+            { kind: 'element', id: 'card', tag: 'li', children: ['img'] },
+            { kind: 'image', id: 'img', image: { $item: 'photo' } }
+          ]
+        } as EditOperation
+      ]);
+      const definitionId = made.results![0].definitionId as string;
+      const cards = (
+        await write([
+          {
+            type: 'node.insert',
+            owner,
+            parentId: null,
+            definitionId,
+            props: { items: [{ pageLink: { type: 'page', target: linked } }] }
+          } as EditOperation
+        ])
+      ).results![0].nodeId as string;
+      const target = targets().find((t) => t.field?.nodeId === cards)!;
+      expect(target).toMatchObject({ shows: photo.id });
+      const before = structuredClone(page().nodes[cards]);
+      const history = entries();
+      const calls = applyCalls;
+      await actions.dropAsset(photo.id, target, store.getState().snapshot!.revision);
+      expect(page().nodes[cards]).toEqual(before);
+      expect(applyCalls).toBe(calls);
+      expect(entries()).toBe(history);
     });
 
     it('writes nothing when the project changed while the image was dragged', async () => {

@@ -72,7 +72,8 @@ export function dumpOfSite(
   const meta: Value[][] = [];
   const relationships: Value[][] = [];
   const posts = site.items.map((p) => {
-    for (const [k, v] of p.meta) meta.push([meta.length + 1, Number(p.id), k, v]);
+    // Every row of a key the item keeps more than once (#6204), as its own row.
+    for (const [k, v] of p.meta) for (const x of p.metaRows?.get(k) ?? [v]) meta.push([meta.length + 1, Number(p.id), k, x]);
     // An attachment's file, by its place in the uploads folder, from which WordPress makes its address.
     if (p.type === 'attachment' && p.attachmentUrl?.startsWith(uploads) && !p.meta.has('_wp_attached_file'))
       meta.push([meta.length + 1, Number(p.id), '_wp_attached_file', p.attachmentUrl.slice(uploads.length)]);

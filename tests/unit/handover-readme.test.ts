@@ -356,6 +356,23 @@ describe('the handover section of an exported README', () => {
     expect(projectHandover(s, trees(s))).not.toContain('2612345678901');
   });
 
+  it('says the TikTok Pixel records pages and forms, sets cookies for advertising and waits for Marketing, without its ID (#5790)', () => {
+    const s = handoverSite();
+    s.site.integrations = { tiktokPixel: { pixelId: 'C4A1B2C3D4E5F6G7H8I9' } };
+    const line = () =>
+      projectHandover(s, trees(s))
+        .split('\n')
+        .find((l) => l.startsWith('- TikTok Pixel:'));
+    expect(line()).toBe(
+      '- TikTok Pixel: the service’s own account holds the data; it records the pages visitors see, and each form sent, for the site’s TikTok ads; it sets cookies for advertising, and loads for every visitor without asking'
+    );
+    s.site.privacyConsent = true;
+    expect(line()).toBe(
+      '- TikTok Pixel: the service’s own account holds the data; it records the pages visitors see, and each form sent, for the site’s TikTok ads; it sets cookies for advertising, and loads only after a visitor agrees to Marketing'
+    );
+    expect(projectHandover(s, trees(s))).not.toContain('C4A1B2C3D4E5F6G7H8I9');
+  });
+
   it('names the purpose each service waits for, and how visitors answer them, only where Marketing is asked about (#5774)', () => {
     const s = handoverSite();
     s.site.privacyConsent = true;

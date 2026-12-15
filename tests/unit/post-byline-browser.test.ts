@@ -11,7 +11,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
-import type { ProjectState } from '@shared/types';
+import type { AssetRecord, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 
@@ -34,7 +34,7 @@ const ENTRY = [
   '  return h("div", null, h("div", { id: "writer" }, h(PostWriter, { hidden: false }), h(PostInspectorHost)), authors && h(AuthorsManager, { onClose: () => setAuthors(false) }));',
   '}',
   // Main as the editor meets it: each batch applied as the project applies it, or refused with the project's words.
-  'const main = { state: null, revision: 1, sent: [] };',
+  'const main = { state: null, revision: 1, sent: [], held: null };',
   'window.mainApply = (batch) => {',
   '  main.sent.push(batch);',
   "  if (batch.expectedRevision !== undefined && batch.expectedRevision !== main.revision) return Promise.resolve({ ok: false, revision: main.revision, error: { code: 'STALE_REVISION', message: 'stale', recoverable: true } });",
@@ -43,7 +43,9 @@ const ENTRY = [
   '  main.state = next;',
   '  main.revision++;',
   '  const revision = main.revision;',
-  '  setTimeout(() => flushSync(() => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, state: next, revision } }); }), 0);',
+  '  const show = () => flushSync(() => { const s = useStore.getState().snapshot; if (s.revision < revision) useStore.setState({ snapshot: { ...s, state: next, revision } }); });',
+  // Held (`held` a list) until the test lets this window hear of it, as main may tell it late while it is busy.
+  '  if (main.held) main.held.push(show); else setTimeout(show, 0);',
   '  return Promise.resolve({ ok: true, revision, results: batch.operations.map(() => ({})) });',
   '};',
   'window.mount = (state) => {',
@@ -126,12 +128,12 @@ const site = (): ProjectState =>
   ] as EditOperation[]).state;
 
 type So = {
-  main: { sent: Array<{ operations: EditOperation[]; expectedRevision?: number }>; revision: number };
+  main: { sent: Array<{ operations: EditOperation[]; expectedRevision?: number }>; revision: number; held: Array<() => void> | null };
   last(): EditOperation[] | null;
   elsewhere(arg: [EditOperation[], number?]): void;
   credits(id?: string): unknown;
   defaultAuthor(): string | null;
-  authors(): Record<string, { id: string; name: string; role?: string; retired: boolean }>;
+  authors(): Record<string, { id: string; name: string; role?: string; retired: boolean; avatar?: string | null }>;
   unsaved(): { drafting: number; refusal: string | null; back: boolean };
   open(id: string): void;
 };
@@ -444,6 +446,74 @@ describe.skipIf(!browserInstalled)('a post’s byline and the site’s authors (
       .poll(() => dialog.locator('.field-error').innerText())
       .toBe('Role changed elsewhere while this was open. Go back and open Rita Moss again to see it.');
     expect(await so((s) => s.main.sent.length)).toBe(sent);
+  });
+
+  it('saves the rest of an author’s details just after their portrait is removed, and still refuses a change made elsewhere (#6447)', async () => {
+    const portrait = (id: string): AssetRecord => ({
+      id,
+      name: id,
+      file: `static/assets/${id}-1a2b3c4d.jpg`,
+      mime: 'image/jpeg',
+      bytes: 2000,
+      width: 800,
+      height: 800,
+      hash: `hash-${id}`,
+      kind: 'image',
+      createdAt: '2026-01-01T00:00:00.000Z'
+    });
+    await mount();
+    await elsewhere([
+      { type: 'asset.add', asset: portrait('a_sam') },
+      { type: 'asset.add', asset: portrait('a_ana') },
+      { type: 'author.update', authorId: SAM, avatar: 'a_sam' },
+      { type: 'author.update', authorId: ANA, avatar: 'a_ana' },
+      { type: 'collection.update', collectionId: 'posts', defaultAuthorId: SAM }
+    ]);
+    await page.evaluate(() => (globalThis as unknown as { openAuthors(): void }).openAuthors());
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', { name: /^Sam Lee/ }).click();
+    await dialog.getByRole('button', { name: 'Remove portrait' }).waitFor();
+    // This window hears of each change only once the test lets it: Save comes before the portrait's copy arrives.
+    await so((s) => void (s.main.held = []));
+    await dialog.getByLabel('Role').fill('Columnist');
+    await dialog.getByRole('switch', { name: 'Retired' }).click();
+    await dialog.getByRole('button', { name: 'Remove portrait' }).click();
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    // The form's own portrait change is not a change made meanwhile: the rest goes at the revision it made.
+    await expect.poll(async () => (await so((s) => s.authors()))['Sam Lee']).toMatchObject({ role: 'Columnist', retired: true });
+    expect((await so((s) => s.authors()))['Sam Lee'].avatar ?? null).toBeNull();
+    expect(await so((s) => s.defaultAuthor())).toBeNull();
+    const [removal, rest] = (await so((s) => s.main.sent)).slice(-2);
+    expect(removal).toMatchObject({ operations: [{ type: 'author.update', authorId: SAM, avatar: null }], expectedRevision: 2 });
+    expect(rest).toMatchObject({
+      operations: [
+        { type: 'author.update', authorId: SAM, role: 'Columnist', retired: true },
+        { type: 'collection.update', collectionId: 'posts', defaultAuthorId: null }
+      ],
+      expectedRevision: 3
+    });
+    // A change made elsewhere after the portrait, not yet heard of here, is still never written over.
+    await so((s) => {
+      for (const show of s.main.held ?? []) show();
+      s.main.held = null;
+    });
+    await expect.poll(() => dialog.locator('.author-row .post-title').allInnerTexts()).toContain('Sam LeeRetired');
+    await dialog.getByRole('button', { name: /^Ana Ruiz/ }).click();
+    await dialog.getByRole('button', { name: 'Remove portrait' }).waitFor();
+    await so((s) => void (s.main.held = []));
+    await dialog.getByLabel('Role').fill('Managing editor');
+    await dialog.getByRole('button', { name: 'Remove portrait' }).click();
+    await expect.poll(async () => (await so((s) => s.authors()))['Ana Ruiz'].avatar ?? null).toBeNull();
+    await elsewhere([{ type: 'author.update', authorId: ANA, bio: 'Edits the magazine.' }], 60_000);
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect
+      .poll(() => dialog.locator('.field-error').innerText())
+      .toBe('It was not saved. The project may have changed meanwhile: check it, then try again.');
+    expect(await so((s) => s.authors())).toMatchObject({ 'Ana Ruiz': { role: 'Editor', bio: 'Edits the magazine.' } });
+    // Sent past its own portrait, and refused only for the change made elsewhere after it.
+    const [anaRemoval, anaRest] = (await so((s) => s.main.sent)).slice(-2);
+    expect(anaRemoval.operations).toEqual([{ type: 'author.update', authorId: ANA, avatar: null }]);
+    expect(anaRest.expectedRevision).toBe(anaRemoval.expectedRevision! + 1);
   });
 
   it('never leaves a name typed and not chosen looking saved: Tab, a click elsewhere, a co-author and another post (#5747)', async () => {

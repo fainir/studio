@@ -70,7 +70,7 @@ import { photoVariants } from './photo-tone';
 import { itemOverrideClass, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { propBindingSchema } from '@shared/bindings';
 import { isDateFieldValue } from '@shared/dates';
-import { codeEntryQueries, entryQuery, entryQueryKey, feedLimit, feedRowFields, type EntryQuery } from '@shared/entry-feed';
+import { codeEntryQueries, entryQuery, entryQueryKey, feedLimit, feedRowFields, placedQuery, type EntryQuery } from '@shared/entry-feed';
 import { withChoiceSources } from '@shared/form-choice-sources';
 // collection-loops, search and collection-browse import ./index, which imports this module: what they export is read only at generation time, never while loading.
 import { connectedList, loopBrowses, type LoopRows, type OnDay } from './collection-loops';
@@ -2823,7 +2823,15 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
       : feed
         ? ctx.def
           ? designRowsExpr(schema, rctx, entryQuery(def.properties, node.props))
-          : js(resolveValue(schema, [], rctx, entryQuery(def.properties, node.props)))
+          : js(
+              resolveValue(
+                schema,
+                [],
+                rctx,
+                // On the page itself, it may leave out what the feeds placed above it list (#5748).
+                placedQuery(ctx.state, ctx.tree, node.id, entryQuery(def.properties, node.props), { entry: rctx.entry })
+              )
+            )
         : (ruledExpr ?? (isBinding(raw) ? bindExpr(ctx, raw) : valueExpr(propName, schema, raw, rctx)));
     // One visitors browse shows the items of its own that match.
     const slot = listing?.browse ? ctx.browse?.get(`prop:${node.id}|${propName}`) : undefined;

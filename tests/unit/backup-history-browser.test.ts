@@ -95,6 +95,9 @@ const automatic: AutomaticBackup = {
   count: 3,
   failure: null,
   pruneProblem: null,
+  lacking: 0,
+  lastWith: [],
+  unheld: 0,
   running: false
 };
 const version = (over: Partial<SavedVersionInfo>): SavedVersionInfo => ({
@@ -169,6 +172,17 @@ describe.skipIf(!browserInstalled)('what an automatic backup recovers (#5898)', 
     await page.context().close();
     await open('settings', { ...automatic, keep: 1 });
     expect(await page.locator('#project-backups-row').innerText()).toContain('removes the ones made before it. You can’t go back further');
+  });
+
+  it('shows no number chosen while the one recorded can’t be kept, and says none is removed (#6459)', async () => {
+    await open('settings', { ...automatic, keep: null });
+    expect(await page.locator('#project-backups-row').innerText()).toContain(
+      'can’t be used, so no backup is removed until you choose how many to keep.'
+    );
+    const keep = page.locator('#project-backup-keep');
+    expect(await keep.inputValue()).toBe('');
+    expect(await keep.locator('option:checked').innerText()).toBe('Choose how many');
+    expect(await keep.locator('option[value="1"]').innerText()).toBe('The newest only');
   });
 
   it('says beside the saved versions that automatic backups leave them out, while there are any', async () => {

@@ -1,0 +1,208 @@
+/**
+ * The site's documents as SiteOrigin Studio last saved them (#6376), kept so that opening the project can tell which
+ * went missing while it was closed: a post, a page, a component or a collection whose file a sync left out, or that was
+ * moved away, would otherwise open as if it had never been there, and the next backup would be made without it.
+ *
+ * The record names each page, component definition, collection's settings and entry with the hash of its text, each
+ * text stored in History's blob store (and kept there by a sweep while the record names it). It is written whenever the
+ * project is swept (as it opens, at least every 25 saves, and whenever History lets a step go) and as it closes. What
+ * it holds is checked against History, so a document History made, changed, removed, undid or redid since the record
+ * was written is taken as History has it: a document removed in SiteOrigin Studio stays removed, however long ago the
+ * record was written. A document removed with the siteorigin command-line tool since is taken as removed on purpose.
+ *
+ * An opening holds each document missing as a conflict with the version last saved (session-conflicts.ts): the editor
+ * shows it as it was, and Project health puts it back or keeps it deleted. A backup made while any is held counts it
+ * among the files it was made without (controller/backups.ts), so the last backup that has it is kept.
+ *
+ * The record is the project's local state (`.siteorigin/`): never part of a version, an export or a snapshot.
+ */
+import { promises as fs } from 'node:fs';
+import { join } from 'node:path';
+import { collectionPathOf } from './documents';
+import type { HistoryFile } from './session-types';
+
+/** The record's file in the project's local folder. */
+export const SAVED_DOCUMENTS_FILE = 'saved-documents.json';
+
+/** Why a document missing as the project opened is held (Project health shows it with the conflict). */
+export const MISSING_AT_OPEN = 'Deleted outside SiteOrigin Studio while the project was closed.';
+
+const PAGE_DOC = /^siteorigin\/pages\/[A-Za-z0-9_-]+\.json$/;
+const COMPONENT_DOC = /^siteorigin\/components\/[A-Za-z0-9][A-Za-z0-9._-]*\/component\.json$/;
+const HASH = /^[a-f0-9]{64}$/;
+
+/** Whether the record keeps `path`: a page, a component's definition, a collection's settings or an entry. */
+export function isRecordedPath(path: string): boolean {
+  return PAGE_DOC.test(path) || COMPONENT_DOC.test(path) || collectionPathOf(path) !== null;
+}
+
+/** The record, as written to SAVED_DOCUMENTS_FILE. */
+export interface SavedDocuments {
+  /** The project's revision as it was written. */
+  revision: number;
+  /** The IDs of History's applied steps as it was written, oldest first. */
+  applied: string[];
+  /** The siteorigin command-line tool's last change as it was written (its journal's last transaction), if any. */
+  cli: string | null;
+  /** Each recorded document's path, with the hash of its text. */
+  docs: Record<string, string>;
+}
+
+/** The record of the documents hashed in `hashes` (path to the hash of its text, any other document passed over). */
+export function savedDocumentsOf(
+  hashes: ReadonlyMap<string, string>,
+  history: HistoryFile,
+  revision: number,
+  cli: string | null
+): SavedDocuments {
+  const docs: Record<string, string> = {};
+  for (const path of [...hashes.keys()].filter(isRecordedPath).sort()) docs[path] = hashes.get(path)!;
+  return { revision, applied: history.entries.slice(0, history.cursor).map((e) => e.id), cli, docs };
+}
+
+/** The record stored as `text`, or null when there is none or it is not one this app wrote. */
+export function readSavedDocuments(text: string | null | undefined): SavedDocuments | null {
+  if (!text) return null;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const { revision, applied, cli, docs } = (raw ?? {}) as Partial<Record<keyof SavedDocuments, unknown>>;
+  if (!Number.isSafeInteger(revision) || (revision as number) < 0) return null;
+  if (!Array.isArray(applied) || !applied.every((id) => typeof id === 'string')) return null;
+  if (cli !== null && typeof cli !== 'string') return null;
+  if (!docs || typeof docs !== 'object' || Array.isArray(docs)) return null;
+  const kept: Record<string, string> = {};
+  for (const [path, hash] of Object.entries(docs as Record<string, unknown>)) {
+    if (!isRecordedPath(path) || typeof hash !== 'string' || !HASH.test(hash)) return null;
+    kept[path] = hash;
+  }
+  return { revision: revision as number, applied: applied as string[], cli: cli as string | null, docs: kept };
+}
+
+/**
+ * The recorded documents the project has saved, each with the hash of its text as last saved: those `record` names,
+ * taken as History has them wherever a step of History moved since it was written (made or changed since, redone or
+ * undone since). With no record, those History has as there. None when History no longer has the last step the record
+ * was written after: undone and let go since (a crash before the record caught up), it took with it what became of its
+ * documents, so nothing can say which are missing.
+ */
+export function expectedDocuments(record: SavedDocuments | null, history: HistoryFile): Map<string, string> {
+  const out = new Map(Object.entries(record?.docs ?? {}));
+  const then = new Set(record?.applied ?? []);
+  const since = record?.revision ?? -1;
+  const entries = history.entries.filter((e) => !!e && typeof e.docs === 'object' && e.docs !== null);
+  const last = record?.applied.at(-1);
+  if (last !== undefined && !entries.some((e) => e.id === last)) return new Map();
+  const cursor = Math.max(0, Math.min(history.cursor, entries.length));
+  // Each document as History leaves it now: the version before the first step undone, which Undo put back whatever
+  // changed it outside the app before that step, else the last applied step's version (null: not there).
+  const now = new Map<string, string | null>();
+  for (let i = 0; i < cursor; i++) for (const [path, d] of Object.entries(entries[i].docs)) now.set(path, d?.after ?? null);
+  for (let i = entries.length - 1; i >= cursor; i--)
+    for (const [path, d] of Object.entries(entries[i].docs)) now.set(path, d?.before ?? null);
+  // The documents of every step that moved since: applied now but not then (made or redone since), applied both times
+  // but carried on since (a step joined by later edits), or applied then and undone since (with no record, any undone).
+  const moved = new Set<string>();
+  entries.forEach((e, i) => {
+    const changed = i < cursor ? !then.has(e.id) || e.revision > since : !record || then.has(e.id);
+    if (changed) for (const path of Object.keys(e.docs)) moved.add(path);
+  });
+  for (const path of moved) {
+    if (!isRecordedPath(path)) continue;
+    const hash = now.get(path);
+    if (typeof hash === 'string' && HASH.test(hash)) out.set(path, hash);
+    else out.delete(path);
+  }
+  return out;
+}
+
+/** The command-line tool's journal of changes, as far as this needs it (project-cli/transaction.ts readHistory). */
+export interface CliJournal {
+  lastTransactionId: string | null;
+  entries: ReadonlyArray<{ id: string; files: ReadonlyArray<{ path: string; afterSha256: string | null }> }>;
+}
+
+/**
+ * The documents the siteorigin command-line tool removed, and left removed, since its change `since` (the record's
+ * `cli`): each a change made on purpose, never one to put back. Every change the journal still has counts when `since`
+ * is not among them.
+ */
+export function removedWithCli(journal: CliJournal | null, since: string | null): Set<string> {
+  const removed = new Set<string>();
+  if (!journal || journal.lastTransactionId === since) return removed;
+  const at = since === null ? -1 : journal.entries.findIndex((e) => e.id === since);
+  for (const e of journal.entries.slice(at + 1))
+    for (const f of e.files) {
+      if (f.afterSha256 === null) removed.add(f.path);
+      else removed.delete(f.path);
+    }
+  return removed;
+}
+
+/**
+ * Which of `paths` (project-relative) have no file in the project folder `dir`: each folder is listed once. A folder
+ * that can't be listed for any reason but its absence counts as holding them, so nothing is held for a passing fault.
+ */
+export async function absentFiles(dir: string, paths: readonly string[]): Promise<string[]> {
+  const byFolder = new Map<string, string[]>();
+  for (const path of paths) {
+    const folder = path.slice(0, path.lastIndexOf('/'));
+    const inside = byFolder.get(folder);
+    if (inside) inside.push(path);
+    else byFolder.set(folder, [path]);
+  }
+  const absent: string[] = [];
+  for (const [folder, inside] of byFolder) {
+    const names = await fs.readdir(join(dir, folder)).then(
+      (list) => new Set(list),
+      (e: NodeJS.ErrnoException) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? new Set<string>() : null)
+    );
+    if (names) for (const path of inside) if (!names.has(path.slice(folder.length + 1))) absent.push(path);
+  }
+  return absent.sort();
+}
+
+/** A held document's name as the author knows it: an entry's or page's title, a component's or collection's name. */
+function nameOf(path: string, text: string): string {
+  try {
+    const doc = JSON.parse(text) as { title?: unknown; name?: unknown } | null;
+    const name = collectionPathOf(path)?.entryId !== undefined || PAGE_DOC.test(path) ? doc?.title : doc?.name;
+    if (typeof name === 'string' && name.trim()) return `“${name.trim()}”`;
+  } catch {
+    /* named by its path */
+  }
+  return path;
+}
+
+/** `names` as a sentence's list: "A", "A and B", "A, B and C", or the first three and how many more. */
+function listed(names: string[]): string {
+  if (names.length <= 3) return names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+  const more = names.length - 3;
+  return `${names.slice(0, 3).join(', ')} and ${more} more`;
+}
+
+/**
+ * What the opening says of the documents it found missing: those held with the version last saved (`held`, path and
+ * text), and how many of them could not be held because that version is gone from History's store (`lost`).
+ */
+export function missingNote(held: ReadonlyArray<{ path: string; text: string }>, lost: number): string {
+  const notes: string[] = [];
+  if (held.length) {
+    const one = held.length === 1;
+    const names = listed(held.map((h) => nameOf(h.path, h.text)));
+    notes.push(
+      `${one ? `${names} was` : `${held.length} documents SiteOrigin Studio had saved were`} missing from the project folder when it opened${one ? ', though SiteOrigin Studio had saved it' : `: ${names}`}. ${one ? 'It is' : 'They are'} kept as last saved until you choose in Project health: put ${one ? 'it' : 'them'} back, or keep ${one ? 'it' : 'them'} deleted if ${one ? 'it was' : 'they were'} removed on purpose. Until then, automatic backups keep the last backup that has ${one ? 'it' : 'them'}.`
+    );
+  }
+  if (lost) {
+    const one = lost === 1;
+    const which = held.length ? (one ? 'Another document' : `${lost} other documents`) : one ? 'A document' : `${lost} documents`;
+    notes.push(
+      `${which} SiteOrigin Studio had saved ${one ? 'was' : 'were'} missing ${held.length ? 'too' : 'from the project folder when it opened'}, and no copy of ${one ? 'it' : 'them'} was left in History. An older backup may still have ${one ? 'it' : 'them'}.`
+    );
+  }
+  return notes.join(' ');
+}

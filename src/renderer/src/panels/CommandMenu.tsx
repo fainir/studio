@@ -503,7 +503,9 @@ function TrailText({ trail, query, className, path = false }: { trail: Trail; qu
           </span>
         )}
         {trail.tail && (
-          <span className="cmdk-trail-tail">{path ? trail.tail.replace(/^ › /, '') : <Marked text={trail.tail.replace(/^ › /, '')} query={query} />}</span>
+          <span className="cmdk-trail-tail">
+            {path ? trail.tail.replace(/^ › /, '') : <Marked text={trail.tail.replace(/^ › /, '')} query={query} />}
+          </span>
         )}
         {trail.field && (
           <span className="cmdk-trail-sep" aria-hidden="true">
@@ -1736,7 +1738,9 @@ export function CommandMenu() {
       label: `Open ${t.name}`,
       detail: t.address,
       // An entry says its collection and address on a line of their own, with its slug when it has no page.
-      place: t.entryId ? { head: t.collectionName, address: t.address, tail: '', field: t.address || !t.slug ? undefined : t.slug } : undefined,
+      place: t.entryId
+        ? { head: t.collectionName, address: t.address, tail: '', field: t.address || !t.slug ? undefined : t.slug }
+        : undefined,
       status: t.entryId ? entryBadge(projectState, t.collectionId, t.entryId) : undefined,
       kind: t.entryId ? undefined : t.address ? 'Manage entries' : 'Collection',
       action: t.entryId ? 'Open entry' : 'Open collection list',
@@ -2484,8 +2488,7 @@ export function CommandMenu() {
   // Home): the levels between are what tells them apart, so they take the stronger tone and keep their room.
   const endsOf = (c: Cmd) => `${c.label}\u0000${c.place?.head}\u0000${c.place?.address}\u0000${c.place?.field}`;
   const sameEnds = new Map<string, number>();
-  for (const c of filtered)
-    if (c.onSite && !c.stay && c.place?.tail) sameEnds.set(endsOf(c), (sameEnds.get(endsOf(c)) ?? 0) + 1);
+  for (const c of filtered) if (c.onSite && !c.stay && c.place?.tail) sameEnds.set(endsOf(c), (sameEnds.get(endsOf(c)) ?? 0) + 1);
   // The benchmark's marks (scripts/perf): the menu's first commit and the frame after it, and each commit of the results
   // for a search, with how many rows it lists and how many of them are the site's words.
   useLayoutEffect(() => {

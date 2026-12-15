@@ -20,7 +20,7 @@ import {
 } from 'node:fs';
 import { promises as fsp } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BACKUP_KEEP_MAX } from '@shared/backup';
 
@@ -34,8 +34,18 @@ const { createStarterState } = await import('@catalogue/starters');
 const { copyProjectSource } = await import('../../src/main/export');
 const { readProjectZip, unpackProject } = await import('../../src/main/unzip');
 const { readProject } = await import('../../src/main/project/documents');
-const { BackupStore, asWritten, backupKey, backupName, changedDuringCopy, clearStaging, folderProblem, pruneBackups, writeBackup } =
-  await import('../../src/main/project/backup-archive');
+const {
+  BackupStore,
+  BackupRecordsUnreadable,
+  asWritten,
+  backupKey,
+  backupName,
+  changedDuringCopy,
+  clearStaging,
+  folderProblem,
+  pruneBackups,
+  writeBackup
+} = await import('../../src/main/project/backup-archive');
 
 const dirs: string[] = [];
 const temp = (name = 'x') => {
@@ -99,6 +109,8 @@ async function makeProject(): Promise<string> {
   return dir;
 }
 
+/** A whole 1×1 PNG, so a smaller copy of it is never judged damaged. */
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 const capture = (project: string) => (dest: string) => copyProjectSource(project, dest, { keepPrivate: true });
 const digest = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
 
@@ -170,6 +182,86 @@ describe('a backup ZIP file', () => {
     const restored = await readProject(opened);
     expect(restored.state.site.name).toBe('Storefront');
     expect(JSON.parse(readFileSync(join(opened, 'siteorigin', 'brief.json'), 'utf8')).notes).toBe('Client: Ana');
+  });
+
+  it('counts the files the site uses that it was made without, which Project health reports missing (#6349)', async () => {
+    const project = await makeProject();
+    const folder = temp('folder');
+    const scratch = temp('scratch');
+    const assetsFile = join(project, 'siteorigin', 'assets.json');
+    const siteFile = join(project, 'siteorigin', 'site.json');
+    const assets = JSON.parse(readFileSync(assetsFile, 'utf8'));
+    const image = (id: string, stem: string) => ({
+      id,
+      name: stem,
+      kind: 'image',
+      file: `static/assets/${stem}.png`,
+      mime: 'image/png',
+      bytes: 4,
+      width: 960,
+      height: 640,
+      hash: '854c5a0c',
+      variants: [480, 768].map((width) => ({ width, file: `static/assets/${stem}-${width}w.png` }))
+    });
+    // The site shows the kitchen picture; the yard one is only in the library.
+    assets.assets.kitchen = image('kitchen', 'kitchen-854c5a0c');
+    assets.assets.yard = image('yard', 'yard-1a2b3c4d');
+    writeFileSync(assetsFile, JSON.stringify(assets));
+    const site = JSON.parse(readFileSync(siteFile, 'utf8'));
+    writeFileSync(siteFile, JSON.stringify({ ...site, socialImage: 'kitchen' }));
+    mkdirSync(join(project, 'static', 'assets'), { recursive: true });
+    // Only one of the kitchen picture's smaller copies is there: its original and the other copy went missing, and
+    // every file of the unused yard picture.
+    writeFileSync(join(project, 'static', 'assets', 'kitchen-854c5a0c-480w.png'), PNG);
+    const lacking = await writeBackup({ folder, name: 'storefront-backup-a.zip', capture: capture(project), scratch });
+    expect(lacking.lacking).toEqual(['static/assets/kitchen-854c5a0c-768w.png', 'static/assets/kitchen-854c5a0c.png']);
+    // The unused yard picture's files are never counted, but recorded as not in it (#6475).
+    expect(lacking.absent).toEqual(
+      [480, 768].map((w) => `static/assets/yard-1a2b3c4d-${w}w.png`).concat('static/assets/yard-1a2b3c4d.png')
+    );
+    // Every file there: nothing is said.
+    for (const f of ['kitchen-854c5a0c.png', 'kitchen-854c5a0c-768w.png']) writeFileSync(join(project, 'static', 'assets', f), PNG);
+    const whole = await writeBackup({ folder, name: 'storefront-backup-b.zip', capture: capture(project), scratch });
+    expect(whole).not.toHaveProperty('lacking');
+  });
+
+  it('counts a project code component whose file is gone, deleted outside the app (#6419)', async () => {
+    const project = await makeProject();
+    const folder = temp('folder');
+    const scratch = temp('scratch');
+    const source = 'src/lib/siteorigin/custom/OpeningHours.svelte';
+    mkdirSync(join(project, 'siteorigin', 'components', 'cmp_hours'), { recursive: true });
+    writeFileSync(
+      join(project, 'siteorigin', 'components', 'cmp_hours', 'component.json'),
+      JSON.stringify({
+        schemaVersion: SCHEMA_VERSION,
+        id: 'cmp_hours',
+        componentId: 'custom.hours',
+        contractVersion: 1,
+        kind: 'code',
+        owner: 'project',
+        name: 'Opening hours',
+        description: '',
+        category: 'content',
+        tags: [],
+        properties: {},
+        parts: {},
+        sourcePath: source
+      })
+    );
+    mkdirSync(join(project, 'src', 'lib', 'siteorigin', 'custom'), { recursive: true });
+    writeFileSync(join(project, source), '<p>Open daily</p>\n');
+    const whole = await writeBackup({ folder, name: 'storefront-backup-a.zip', capture: capture(project), scratch });
+    expect(whole).not.toHaveProperty('lacking');
+    // Gone from the folder: the ZIP is without it, so the last backup that has it is kept when older ones are pruned.
+    rmSync(join(project, source));
+    const without = await writeBackup({ folder, name: 'storefront-backup-b.zip', capture: capture(project), scratch });
+    expect(without.lacking).toEqual([source]);
+    // A folder in its place has no code either.
+    mkdirSync(join(project, source));
+    writeFileSync(join(project, source, 'note.txt'), 'not code');
+    const folderInstead = await writeBackup({ folder, name: 'storefront-backup-c.zip', capture: capture(project), scratch });
+    expect(folderInstead.lacking).toEqual([source]);
   });
 
   it('is never written to a folder that isn’t there, and that folder is never made', async () => {
@@ -438,11 +530,25 @@ describe('keeping the number of backups set', () => {
     utimesSync(join(folder, 'b1.zip'), later, later);
     writeFileSync(join(folder, 'b2.zip'), 'something else entirely');
     rmSync(join(folder, 'b3.zip'));
-    const r = await pruneBackups(folder, files, 0);
-    // b3 may be on a drive that isn't plugged in: kept on the list, not counted.
-    expect(r.files.map((f) => f.name)).toEqual(['b3.zip']);
-    expect(readdirSync(folder).sort()).toEqual(['b1.zip', 'b2.zip']);
+    const r = await pruneBackups(folder, files, 1);
+    // b3 may be on a drive that isn't plugged in: kept on the list, not counted. b4 is the one kept.
+    expect(r.files.map((f) => f.name)).toEqual(['b3.zip', 'b4.zip']);
+    expect(readdirSync(folder).sort()).toEqual(['b1.zip', 'b2.zip', 'b4.zip']);
     expect(readFileSync(join(folder, 'b1.zip'), 'utf8')).toBe('bbbb');
+  });
+
+  it('removes none while the number to keep is one that can’t be kept, the newest included (#6459)', async () => {
+    const folder = temp('folder');
+    const files = [put(folder, 'k1.zip', 1), put(folder, 'k2.zip', 2), put(folder, 'k3.zip', 3)];
+    // A record damaged since: none, fewer than none, a fraction, more than offered, not a number at all.
+    for (const keep of [0, -1, 0.5, 51, Number.NaN, () => 0]) {
+      const r = await pruneBackups(folder, files, keep);
+      expect(r).toEqual({ files, problem: null });
+      expect(readdirSync(folder).sort()).toEqual(['k1.zip', 'k2.zip', 'k3.zip']);
+    }
+    // One that can be kept again removes the oldest as before.
+    expect((await pruneBackups(folder, files, 2)).files.map((f) => f.name)).toEqual(['k2.zip', 'k3.zip']);
+    expect(readdirSync(folder).sort()).toEqual(['k2.zip', 'k3.zip']);
   });
 
   it('never keeps a backup changed in place since as one of the newest, in place of an older one as written', async () => {
@@ -455,6 +561,82 @@ describe('keeping the number of backups set', () => {
     // c1 and c3 are the two kept; c2 is forgotten and left where it is.
     expect(r.files.map((f) => f.name)).toEqual(['c1.zip', 'c3.zip']);
     expect(readdirSync(folder).sort()).toEqual(['c1.zip', 'c2.zip', 'c3.zip']);
+  });
+
+  it('keeps the newest backup that has every file the site uses past the number set, while newer ones lack some (#6349)', async () => {
+    const folder = temp('folder');
+    const lacking = (f: ReturnType<typeof put>) => ({ ...f, lacking: ['static/assets/kitchen-854c5a0c.png'] });
+    const older = put(folder, 'g1.zip', 1);
+    const complete = put(folder, 'g2.zip', 2);
+    // Made once a picture's files went missing: it never displaces the last backup that has them.
+    const first = lacking(put(folder, 'g3.zip', 3));
+    let r = await pruneBackups(folder, [older, complete, first], 1);
+    expect(r.files.map((f) => f.name)).toEqual(['g2.zip', 'g3.zip']);
+    expect(r.problem).toBeNull();
+    // Another backup without them: the one before it goes, the complete one stays.
+    const second = lacking(put(folder, 'g4.zip', 4));
+    r = await pruneBackups(folder, [...r.files, second], 1);
+    expect(r.files.map((f) => f.name)).toEqual(['g2.zip', 'g4.zip']);
+    expect(readdirSync(folder).sort()).toEqual(['g2.zip', 'g4.zip']);
+    // One of the newest kept has them all: nothing more is kept.
+    r = await pruneBackups(folder, [...r.files, put(folder, 'g5.zip', 5)], 1);
+    expect(r.files.map((f) => f.name)).toEqual(['g5.zip']);
+    // Kept anyway when it is among the newest: not one more besides.
+    const files = [put(folder, 'h1.zip', 1), put(folder, 'h2.zip', 2), lacking(put(folder, 'h3.zip', 3))];
+    expect((await pruneBackups(folder, files, 2)).files.map((f) => f.name)).toEqual(['h2.zip', 'h3.zip']);
+    // With more kept, the same: past the newest two that both lack them.
+    const more = [put(folder, 'i1.zip', 1), put(folder, 'i2.zip', 2), lacking(put(folder, 'i3.zip', 3)), lacking(put(folder, 'i4.zip', 4))];
+    expect((await pruneBackups(folder, more, 2)).files.map((f) => f.name)).toEqual(['i2.zip', 'i3.zip', 'i4.zip']);
+  });
+
+  it('keeps the newest backup that has each file the kept ones lack, when different files went missing in turn (#6475)', async () => {
+    const folder = temp('folder');
+    const winter = 'siteorigin/collections/posts/entries/winter-supper.json';
+    const beacon = 'siteorigin/collections/posts/entries/beacon-watch.json';
+    const without = (f: ReturnType<typeof put>, ...lacking: string[]) => ({ ...f, lacking });
+    // Complete, from before Beacon watch was written; then one made while Winter supper was missing, which has Beacon
+    // watch; then one made while Beacon watch was missing.
+    const complete = put(folder, 'a1.zip', 1);
+    const withBeacon = without(put(folder, 'a2.zip', 2), winter);
+    const withWinter = without(put(folder, 'a3.zip', 3), beacon);
+    let r = await pruneBackups(folder, [complete, withBeacon, withWinter], 1);
+    // The newest has Winter supper; the only one with Beacon watch stays for it. The complete one has nothing the
+    // newest lacks that a newer one kept doesn't have.
+    expect(r.files.map((f) => f.name)).toEqual(['a2.zip', 'a3.zip']);
+    expect(readdirSync(folder).sort()).toEqual(['a2.zip', 'a3.zip']);
+    // With two kept, a second backup made while Beacon watch is missing still never displaces it.
+    const again = without(put(folder, 'a4.zip', 4), beacon);
+    r = await pruneBackups(folder, [...r.files, again], 2);
+    expect(r.files.map((f) => f.name)).toEqual(['a2.zip', 'a3.zip', 'a4.zip']);
+    // Pictures: the newest lacks a new original and an older one, each in a different backup.
+    const pictures = temp('pictures');
+    const early = 'static/assets/kitchen-854c5a0c.png';
+    const late = 'static/assets/yard-1a2b3c4d.png';
+    const files = [
+      put(pictures, 'p1.zip', 1),
+      without(put(pictures, 'p2.zip', 2), early),
+      without(put(pictures, 'p3.zip', 3), late),
+      without(put(pictures, 'p4.zip', 4), early, late)
+    ];
+    // The newest with the late picture is p2, and the newest with the early one p3: the complete one, older than both,
+    // goes.
+    expect((await pruneBackups(pictures, files, 1)).files.map((f) => f.name)).toEqual(['p2.zip', 'p3.zip', 'p4.zip']);
+    // Both newer ones lack it: the newest made before it went missing stays, and only that one.
+    const never = temp('never');
+    const lone = [put(never, 'n1.zip', 1), without(put(never, 'n2.zip', 2), late), without(put(never, 'n3.zip', 3), late)];
+    expect((await pruneBackups(never, lone, 1)).files.map((f) => f.name)).toEqual(['n1.zip', 'n3.zip']);
+    // A picture out of use while its original was missing is in no backup made then: once used again and still missing,
+    // the older one with it stays, with one or two kept.
+    for (const keep of [1, 2]) {
+      const unused = temp('unused');
+      const files = [
+        put(unused, 'u1.zip', 1),
+        { ...without(put(unused, 'u2.zip', 2), early), absent: [late] },
+        without(put(unused, 'u3.zip', 3), late)
+      ];
+      const r = await pruneBackups(unused, files, keep);
+      expect(r.files.map((f) => f.name)).toEqual(keep === 1 ? ['u1.zip', 'u3.zip'] : ['u1.zip', 'u2.zip', 'u3.zip']);
+    }
   });
 
   it('takes the last recorded as the newest, whatever the clock or its name says', async () => {
@@ -615,7 +797,18 @@ describe('keeping the number of backups set', () => {
       failure: null,
       pruneProblem: null,
       pending: true,
-      files: [{ folder: '/Volumes/Backup', name: 'a.zip', size: 1, mtime: 1, sha256: 'ab', at: 1 }]
+      files: [
+        {
+          folder: '/Volumes/Backup',
+          name: 'a.zip',
+          size: 1,
+          mtime: 1,
+          sha256: 'ab',
+          at: 1,
+          lacking: ['static/a.png'],
+          absent: ['static/b.png']
+        }
+      ]
     };
     await store.update(key, () => record);
     // A copy of the project elsewhere, or another project in the same folder, is another record.
@@ -632,6 +825,12 @@ describe('keeping the number of backups set', () => {
     expect(await broken.get(key)).toEqual(record);
     await expect(broken.update(key, () => null, { asked: true })).rejects.toThrow();
     expect(await broken.get(key)).toEqual(record);
+    // A number kept too large for a number read (#6459) is one that can't be kept, and stays a record once written.
+    writeFileSync(file, readFileSync(file, 'utf8').replace('"keep": 7', '"keep": 1e400'));
+    const overflowed = new BackupStore(() => file);
+    expect(await overflowed.get(key)).toEqual({ ...record, keep: 0 });
+    await overflowed.update(key, (r) => r && { ...r, pending: false });
+    expect(await new BackupStore(() => file).get(key)).toEqual({ ...record, keep: 0, pending: false });
     await store.update(key, () => null);
     expect(await new BackupStore(() => file).get(key)).toBeNull();
     // A record that can't be used is left out, not read: each field checked.
@@ -649,6 +848,41 @@ describe('keeping the number of backups set', () => {
 });
 
 describe('the records of every project’s backups', () => {
+  it('give a moved project’s record to its new folder, never over one that folder has of its own (#6364)', async () => {
+    const file = join(temp('store'), 'project-backups.json');
+    const store = new BackupStore(() => file);
+    const record = (folder: string) => ({
+      folder,
+      intervalHours: 24,
+      keep: 7,
+      lastAt: 5,
+      failure: null,
+      pruneProblem: null,
+      pending: true,
+      files: [{ folder, name: 'a.zip', size: 1, mtime: 1, sha256: 'ab', at: 1 }]
+    });
+    const was = backupKey('p1', '/clients/mill-road');
+    const now = backupKey('p1', '/delivered/mill-road');
+    const unrelated = backupKey('p2', '/clients/storefront');
+    await store.update(unrelated, () => record('/Volumes/Shop'));
+    await store.update(was, () => record('/Volumes/Backup'));
+    expect(await store.move(was, now)).toBe(true);
+    // Written: the next app run reads it at the new folder alone, and every other project's record as it was.
+    const read = new BackupStore(() => file);
+    expect(await read.get(now)).toEqual(record('/Volumes/Backup'));
+    expect(await read.get(was)).toBeNull();
+    expect(await read.get(unrelated)).toEqual(record('/Volumes/Shop'));
+    // Nothing kept for the folder it came from: nothing moves.
+    expect(await store.move(was, backupKey('p1', '/elsewhere'))).toBe(false);
+    expect(await store.get(backupKey('p1', '/elsewhere'))).toBeNull();
+    // A folder with a record of its own keeps it, and the other stays where it was.
+    const other = backupKey('p1', '/other/mill-road');
+    await store.update(other, () => record('/Volumes/Other'));
+    expect(await store.move(now, other)).toBe(false);
+    expect(await new BackupStore(() => file).get(other)).toEqual(record('/Volumes/Other'));
+    expect(await new BackupStore(() => file).get(now)).toEqual(record('/Volumes/Backup'));
+  });
+
   it('are never taken as none when their file couldn’t be read, so no change writes over the others', async () => {
     const dir = temp('store');
     const file = join(dir, 'project-backups.json');
@@ -672,6 +906,167 @@ describe('the records of every project’s backups', () => {
     await store.update('b', () => record('/Volumes/B'), { asked: true });
     expect(await new BackupStore(() => file).get('a')).toEqual(record('/Volumes/A'));
     expect(await new BackupStore(() => file).get('b')).toEqual(record('/Volumes/B'));
+  });
+
+  it('are never taken as none after a read that wasn’t whole, and keep a record that can’t be used (#6462)', async () => {
+    const file = join(temp('store'), 'project-backups.json');
+    const record = (folder: string) => ({
+      folder,
+      intervalHours: 1,
+      keep: 7,
+      lastAt: 5,
+      failure: null,
+      pruneProblem: null,
+      pending: true,
+      files: [{ folder, name: 'a.zip', size: 1, mtime: 1, sha256: 'ab', at: 1 }]
+    });
+    const a = backupKey('pA', '/sites/a');
+    const b = backupKey('pB', '/sites/b');
+    const c = backupKey('pC', '/sites/c');
+    const unusable = { ...record('/Volumes/C'), keep: 'seven' };
+    const whole = JSON.stringify({ projects: { [a]: record('/Volumes/A'), [c]: unusable } }, null, 2);
+    for (const notWhole of [whole.slice(0, -23), '', 'null', '[]', '{}', '{"projects": []}', '{"projects": null}']) {
+      writeFileSync(file, notWhole);
+      const store = new BackupStore(() => file);
+      await expect(store.get(b)).rejects.toThrow(BackupRecordsUnreadable);
+      // A project without backups changes nothing, and writes nothing, before or after the file is whole again.
+      await expect(store.update(b, (r) => (r ? { ...r, pending: true } : r))).rejects.toThrow(BackupRecordsUnreadable);
+      expect(readFileSync(file, 'utf8')).toBe(notWhole);
+      writeFileSync(file, whole);
+      expect(await store.update(b, (r) => (r ? { ...r, pending: true } : r))).toBeNull();
+      expect(readFileSync(file, 'utf8')).toBe(whole);
+      // Read again, so what was cut short is never what is kept.
+      expect(await store.get(a)).toEqual(record('/Volumes/A'));
+    }
+    // Another project's change keeps every record, the one that can't be used as it was.
+    const store = new BackupStore(() => file);
+    await store.update(b, () => record('/Volumes/B'), { asked: true });
+    const written = JSON.parse(readFileSync(file, 'utf8')) as { projects: Record<string, unknown> };
+    expect(written.projects).toEqual({ [a]: record('/Volumes/A'), [b]: record('/Volumes/B'), [c]: unusable });
+    expect(await store.get(c)).toBeNull();
+    // Forgotten only with its folder.
+    await store.forgetFolder('/sites/c');
+    expect(Object.keys((JSON.parse(readFileSync(file, 'utf8')) as { projects: object }).projects).sort()).toEqual([a, b].sort());
+    // Replaced by a record that can be used: one of its own, or one moved there.
+    writeFileSync(file, whole);
+    await new BackupStore(() => file).update(c, () => record('/Volumes/C'), { asked: true });
+    expect(await new BackupStore(() => file).get(c)).toEqual(record('/Volumes/C'));
+    writeFileSync(file, whole);
+    expect(await new BackupStore(() => file).move(a, c)).toBe(true);
+    expect(await new BackupStore(() => file).get(c)).toEqual(record('/Volumes/A'));
+    expect(await new BackupStore(() => file).get(a)).toBeNull();
+    // A file put back after none was found is read, never written over.
+    rmSync(file);
+    const fresh = new BackupStore(() => file);
+    expect(await fresh.get(a)).toBeNull();
+    writeFileSync(file, whole);
+    await fresh.update(b, () => record('/Volumes/B'), { asked: true });
+    expect(await new BackupStore(() => file).get(a)).toEqual(record('/Volumes/A'));
+    // A change taken but not written is written by the next update, though that one changes nothing more.
+    if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+      const retry = new BackupStore(() => file);
+      await retry.get(a);
+      chmodSync(dirname(file), 0o555);
+      try {
+        await expect(retry.update(a, (r) => r && { ...r, pending: false })).rejects.toThrow();
+      } finally {
+        chmodSync(dirname(file), 0o755);
+      }
+      expect(await retry.update(a, (r) => r)).toEqual({ ...record('/Volumes/A'), pending: false });
+      expect(await new BackupStore(() => file).get(a)).toEqual({ ...record('/Volumes/A'), pending: false });
+    }
+  });
+
+  it('forget every project kept for a folder made anew, and only those (#6439)', async () => {
+    const file = join(temp('store'), 'project-backups.json');
+    const record = {
+      folder: '/Volumes/Backup',
+      intervalHours: 1,
+      keep: 1,
+      lastAt: 1,
+      failure: null,
+      pruneProblem: null,
+      pending: true,
+      files: [{ folder: '/Volumes/Backup', name: 'a.zip', size: 1, mtime: 1, sha256: 'ab', at: 1 }]
+    };
+    const store = new BackupStore(() => file);
+    const here = [backupKey('p123', '/sites/storefront'), backupKey('p999', '/sites/storefront')];
+    const kept = [backupKey('p123', '/sites/storefront-2'), backupKey('p123', '/sites/storefront/inner')];
+    for (const k of [...here, ...kept]) await store.update(k, () => record);
+    // A removal that couldn't be written changes nothing.
+    chmodSync(dirname(file), 0o555);
+    try {
+      if (process.platform !== 'win32') await expect(store.forgetFolder('/sites/storefront')).rejects.toThrow();
+    } finally {
+      chmodSync(dirname(file), 0o755);
+    }
+    for (const k of here) expect(await store.get(k)).toEqual(record);
+    await store.forgetFolder('/sites/storefront');
+    for (const k of here) expect(await new BackupStore(() => file).get(k)).toBeNull();
+    for (const k of kept) expect(await new BackupStore(() => file).get(k)).toEqual(record);
+    // In turn with every other change: one asked for just before it is kept.
+    const other = backupKey('p555', '/sites/other');
+    const adding = store.update(other, () => record);
+    await store.forgetFolder('/sites/storefront-2');
+    await adding;
+    expect(await new BackupStore(() => file).get(other)).toEqual(record);
+    expect(await new BackupStore(() => file).get(kept[0]!)).toBeNull();
+    // None there: nothing written.
+    const before = statSync(file).mtimeMs;
+    await new Promise((r) => setTimeout(r, 20));
+    await store.forgetFolder('/sites/storefront');
+    expect(statSync(file).mtimeMs).toBe(before);
+  });
+
+  it('puts back records forgotten for a folder, each only where none has been kept since (#6472)', async () => {
+    const file = join(temp('store'), 'project-backups.json');
+    // Records this app can't use (a newer one's): one for the folder, one for another.
+    const odd = backupKey('p777', '/sites/storefront');
+    const unrelated = backupKey('p888', '/sites/unrelated');
+    const newer = { made: 'by a newer app' };
+    writeFileSync(file, JSON.stringify({ projects: { [odd]: newer, [unrelated]: newer } }));
+    const kept = () => JSON.parse(readFileSync(file, 'utf8')).projects;
+    const store = new BackupStore(() => file);
+    const record = {
+      folder: '/backups',
+      intervalHours: 1,
+      keep: 2,
+      lastAt: 5,
+      failure: null,
+      pruneProblem: null,
+      pending: true,
+      files: []
+    };
+    const here = [backupKey('p123', '/sites/storefront'), backupKey('p999', '/sites/storefront')];
+    for (const k of here) await store.update(k, () => record);
+    const removed = await store.forgetFolder('/sites/storefront');
+    expect(removed).toEqual({ records: Object.fromEntries(here.map((k) => [k, record])), others: { [odd]: newer } });
+    expect(kept()[odd]).toBeUndefined();
+    // One kept as its key since: it stays as it is.
+    const since = { ...record, keep: 9 };
+    await store.update(here[1]!, () => since);
+    await store.restore(removed);
+    expect(await new BackupStore(() => file).get(here[0]!)).toEqual(record);
+    expect(await new BackupStore(() => file).get(here[1]!)).toEqual(since);
+    expect(kept()[odd]).toEqual(newer);
+    // None to forget: nothing to put back.
+    expect(await store.forgetFolder('/sites/elsewhere')).toEqual({ records: {}, others: {} });
+    // A put-back the disk refuses is still taken, and written with the next change.
+    await store.forgetFolder('/sites/storefront');
+    if (process.platform !== 'win32') {
+      chmodSync(dirname(file), 0o555);
+      try {
+        await expect(store.restore(removed)).rejects.toThrow();
+      } finally {
+        chmodSync(dirname(file), 0o755);
+      }
+      expect(await store.get(here[0]!)).toEqual(record);
+      // Written with the next write, even one that changes nothing, and never losing a record that can't be used.
+      await store.update(unrelated, (r) => r);
+      expect(await new BackupStore(() => file).get(here[0]!)).toEqual(record);
+      expect(kept()[odd]).toEqual(newer);
+      expect(kept()[unrelated]).toEqual(newer);
+    }
   });
 });
 
@@ -706,6 +1101,21 @@ describe('a copy the project changed during', () => {
     // Removed since.
     rmSync(join(source, 'siteorigin', 'pages', 'home.json'));
     expect(await changedDuringCopy(source, copy, later)).toBe(true);
+  });
+
+  // Another folder may have been read in its place meanwhile (#6449). Windows keeps a folder's change time otherwise.
+  it.skipIf(process.platform === 'win32')('is told by the project folder moved away and back since it began', async () => {
+    const source = temp('source');
+    writeFileSync(join(source, 'site.json'), '{}');
+    const copy = temp('copy');
+    copyTree(source, copy);
+    await new Promise((r) => setTimeout(r, 20));
+    const began = Date.now();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(await changedDuringCopy(source, copy, began)).toBe(false);
+    renameSync(source, `${source}-away`);
+    renameSync(`${source}-away`, source);
+    expect(await changedDuringCopy(source, copy, began)).toBe(true);
   });
 });
 

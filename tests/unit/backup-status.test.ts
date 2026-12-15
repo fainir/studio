@@ -18,7 +18,7 @@ import {
   syncedProvider,
   type Machine
 } from '../../src/main/project/backup-status';
-import { backupsOffMachine, backupSummary, type AutomaticBackup, type BackupStatus } from '@shared/backup';
+import { backupsOffMachine, backupSummary, lackingNote, type AutomaticBackup, type BackupStatus } from '@shared/backup';
 
 const dirs: string[] = [];
 const temp = () => {
@@ -302,10 +302,45 @@ describe('what the status says', () => {
     count: 3,
     failure: null,
     pruneProblem: null,
+    lacking: 0,
+    lastWith: [],
+    unheld: 0,
     running: false,
     ...over
   });
   const status = (over: Partial<BackupStatus> = {}): BackupStatus => ({ copies: [], automatic: null, ...over });
+
+  it('never calls a backup made without files the site uses good, and says which one has them (#6349)', () => {
+    const lacking = auto({ lacking: 10, lastWith: ['storefront-backup-2026-12-09T09-00-00Z-def456.zip'] });
+    expect(backupSummary(status({ automatic: lacking }))).toMatchObject({
+      tone: 'warn',
+      title: 'The newest backup is missing files the site uses.',
+      detail: expect.stringContaining('made without 10 files the site uses')
+    });
+    const failed = backupSummary(status({ automatic: { ...lacking, failure: { message: 'The drive is full.', at: 0 } } }));
+    expect(failed.tone).toBe('danger');
+    expect(failed.detail).toMatch(/^The drive is full\. The last backup was made /);
+    expect(failed.detail).not.toContain('last good backup');
+    expect(failed.detail).toContain(
+      'The last backup made with them, storefront-backup-2026-12-09T09-00-00Z-def456.zip, is kept as well until a backup has them again.'
+    );
+  });
+
+  it('names each backup kept for a file the newest lacks, and says how many none has (#6475)', () => {
+    expect(lackingNote(1, ['b.zip'], 0)).toMatch(
+      /Open Project health to put it back\. The last backup made with it, b\.zip, is kept as well until a backup has it again\.$/
+    );
+    expect(lackingNote(2, ['b.zip', 'a.zip'], 0)).toMatch(
+      /The last backups made with them, b\.zip and a\.zip, are kept as well until a backup has them again\.$/
+    );
+    expect(lackingNote(3, ['b.zip'], 2)).toMatch(
+      /The last backup made with some of them, b\.zip, is kept as well until a backup has them again\. No backup this computer made in the folder has the other 2\.$/
+    );
+    expect(lackingNote(5, ['d.zip', 'c.zip', 'b.zip', 'a.zip'], 1)).toContain(
+      'The last backups made with some of them, d.zip, c.zip, b.zip and 1 more, are kept as well until a backup has them again. No backup this computer made in the folder has the other one.'
+    );
+    expect(lackingNote(1, [], 1)).toMatch(/put it back\. No backup this computer made in the folder has it\.$/);
+  });
 
   it('warns when nothing is kept off this computer, of the editable project', () => {
     const s = backupSummary(status());

@@ -145,6 +145,37 @@ const ACF_REF = /^field_[A-Za-z0-9]+$/;
 /** A key that could be a field's own: neither WordPress's, a plugin's, nor a credential's. */
 const fieldKey = (key: string) => META_KEY.test(key) && !PLUGIN_KEYS.test(key) && !secretKey(key);
 
+/** The longest serialized list a database dump keeps of a field (#6126): as much as customFieldsOf reads of one. */
+const MAX_LIST_CHARS = 100_000;
+
+/**
+ * What a database dump keeps of meta row `key` = `value` for customFieldsOf (#6126), which a dump otherwise lets go of
+ * (WORDPRESS_META_KEYS); undefined for a row it reads nothing of. A key that could be a field's own keeps its value,
+ * trimmed as it is read. A value longer than any read stands in as one that reads the same, so a site's caches are never
+ * held whole: a serialized list as an empty one (a flexible content field's layouts still count its rows), anything else
+ * as a value that is no field's. Every other row customFieldsOf looks at keeps only what it looks at, never a value:
+ * ACF's `_key` reference beside a field (anything else there as empty, so the first row is still the one read), a row
+ * under a repeater's or group's name that is no field (`team_0_auth`), and a plugin's key that may count rows.
+ */
+export function dumpFieldMeta(key: string, value: string): string | undefined {
+  const trimmed = value.trim();
+  // Copied out when trimming shortened it, so a short value never holds a long cell of padding behind it.
+  const v = trimmed.length < value.length ? [...trimmed].join('') : trimmed;
+  if (fieldKey(key)) {
+    if (v.length <= MAX_FIELD_CHARS) return v;
+    const list = /^a:\d+:/.test(v);
+    return list && v.length <= MAX_LIST_CHARS ? v : list ? 'a:0:{}' : '{}';
+  }
+  if (key.startsWith('_')) return fieldKey(key.slice(1)) ? (ACF_REF.test(v) ? v : '') : undefined;
+  if (!META_KEY.test(key)) return undefined;
+  // A row of another (`<name>_<row>_<field>`): only that it is there counts.
+  if (/_\d+_./.test(key)) return '{}';
+  // A plugin's key whose value counts rows, or lists layouts; never a credential's, whatever it holds. Only a short count
+  // is kept as it is (a code or a PIN is longer, or starts with 0): any other value stands in as none, still the first.
+  if (secretKey(key)) return undefined;
+  return /^[1-9]\d{0,2}$/.test(v) ? v : /^a:\d+:/.test(v) ? 'a:0:{}' : '';
+}
+
 /**
  * What a review keeps (#3699) of meta `meta`, for customFieldsOf to read again as it read it the first time: each
  * custom field it read, as the post has it (every value of one it keeps more than once, `rows`: #6204), with ACF's

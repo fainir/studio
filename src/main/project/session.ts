@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import type { LiveNote, NoteChange } from '@shared/live/notes';
-import { promises as fs } from 'node:fs';
+import { existsSync, promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { type ComponentDefinition, type ProjectState, SCHEMA_VERSION } from '@shared/types';
 import { type BriefWriteGrant, briefWriteRefusal } from '@shared/brief';
@@ -84,7 +84,7 @@ import {
 } from '../codecheck-offload';
 import { cachedCodeNames } from '../code-names-cache';
 import type { DocVersions } from './turn-review';
-import { ensureDir, type Looked, readIfExists, readJson, safeJoin, sha, type StagedWrite, toJson } from './fsutil';
+import { atomicWrite, ensureDir, type Looked, readIfExists, readJson, safeJoin, sha, type StagedWrite, toJson } from './fsutil';
 import {
   ASSETS_DOC,
   DOC_DIR,
@@ -97,7 +97,24 @@ import {
   stateToAuthoredSources,
   stateToDocs
 } from './documents';
-import { CLI_CHANGE_CUT_SHORT, CLI_CHANGE_DURING_READ, cliChangeCutShort, cliJournalMark } from '../project-cli/transaction';
+import {
+  CLI_CHANGE_CUT_SHORT,
+  CLI_CHANGE_DURING_READ,
+  cliChangeCutShort,
+  cliJournalMark,
+  readHistory as readCliJournal
+} from '../project-cli/transaction';
+import {
+  absentFiles,
+  expectedDocuments,
+  isRecordedPath,
+  MISSING_AT_OPEN,
+  missingNote,
+  readSavedDocuments,
+  removedWithCli,
+  SAVED_DOCUMENTS_FILE,
+  savedDocumentsOf
+} from './saved-documents';
 import { perf, perfNow, timed } from '../perf';
 import { checkHeld, readFields, sameValue } from '@shared/held';
 import { archiveCloudCopy, cloudCopyFiles, comparedDigest, comparedText } from './cloud-copies';
@@ -131,6 +148,7 @@ import {
   DiskConflictError,
   foreignJournal,
   GuardRefusal,
+  HISTORY_UNREADABLE,
   historyRevision,
   LOCAL_DIR,
   LOCK_UNCHECKED,
@@ -167,8 +185,9 @@ import {
   ThemeUnavailableError
 } from './project-lock';
 import * as projectLocking from './session-lock';
+import { otherProjectIn } from './replaced-project';
 import * as canonicalConflicts from './session-conflicts';
-import type { ConvertOptions } from './session-conflicts';
+import type { ConvertOptions, PartialSave } from './session-conflicts';
 import * as canonicalWrites from './session-writes';
 import { CLEAN_HASHES } from './session-writes';
 import * as sessionCommands from './session-commands';
@@ -227,6 +246,8 @@ export type {
 export interface OpenOptions {
   /** Take the lock from the owner with this token (an unlock), or from any owner. */
   force?: boolean | string;
+  /** The project the folder must hold, by its ID (#6368): a different one there is refused, its name as `replacedBy`. */
+  projectId?: string;
   /**
    * Start the project's preview just before its generated files are published; stopped, and waited for, if it then
    * fails. `prepare` is told first, once anything a crash interrupted is recovered and before the documents are read,
@@ -835,6 +856,11 @@ export class ProjectSession extends EventEmitter {
   /** Holds read back from conflicts.json when the project opened. */
   private loadedHolds = new Set<string>();
   recoveryNotes: string[] = [];
+  /**
+   * Opening finished a save a crash cut short (its journal): files changed that no save was told of, so the opening owes
+   * an automatic backup as a save would (#6355).
+   */
+  finishedSaveOnOpen = false;
   /** What opening the project has to tell beside its recovery notes, the project on disk being as the app holds it (#3836). */
   openNotes: string[] = [];
   /** Copies of the versions the author chose against when settling conflicts, newest first (see SavedCopy). */
@@ -847,8 +873,20 @@ export class ProjectSession extends EventEmitter {
   readOnly: ReadOnlyInfo | null = null;
   /** History retention: the oldest groups are pruned past this many bytes of history blobs (spec 18.4). */
   historyByteLimit = 512 * 1024 * 1024;
+  /**
+   * History's file was there as the project opened but could not be read, or was empty (#6424). What it holds is unknown,
+   * so it is never written over and nothing its steps may name is collected: History is kept in memory alone until the
+   * project is opened again with the file readable.
+   */
+  private historyUnread = false;
+  /**
+   * The versions in History's store as the project opened with no History file (#6424): any of them may be a step of a
+   * list moved away just then, so none is collected while the project stays open, nor any file its steps may name.
+   */
+  private storedUnlisted: ReadonlySet<string> | null = null;
   private gcCountdown = 0;
   private heartbeat: NodeJS.Timeout | null = null;
+  /** The folder was found gone, or holding a different project (#6368): this session never writes or reads it again. */
   private folderGone = false;
   /** Run currently holding the writer lock. */
   /** `hashes`: the SHA-256 of each document's text as the run's markers last hashed it, by path. */
@@ -885,6 +923,8 @@ export class ProjectSession extends EventEmitter {
   }
   /** The last save that failed with nothing of it written, until a later save succeeds. */
   private failedSave: { label: string; message: string } | null = null;
+  /** Saves set aside part way by recovery (#6425), until the author has checked the files they may have left out of step. */
+  private partialSave: PartialSave | null = null;
   /** What became of each save that failed, by the error it threw: told apart as it failed, so a later one never says
    *  another's fate (see writeFailure). */
   private writeFailures = new WeakMap<object, WriteFailure>();
@@ -896,7 +936,8 @@ export class ProjectSession extends EventEmitter {
 
   constructor(public readonly dir: string) {
     super();
-    this.versions = new VersionStore(this.local('versions'), dir);
+    this.versions = new VersionStore(this.local('versions'), dir, () => this.settleMs);
+    this.versions.changed = () => this.emit('history');
   }
 
   local(...parts: string[]): string {
@@ -1012,6 +1053,9 @@ export class ProjectSession extends EventEmitter {
             now ? judgeLock(s.local('lock.json'), now, instanceId, false).owner : { host: 'another computer', token: NO_LOCK }
           );
         }
+        // A reopening of one project opens no other found in its folder (#6368), before anything is recovered or written.
+        const other = opts.projectId ? await otherProjectIn(dir, opts.projectId) : null;
+        if (other) throw Object.assign(new Error('A different project is in the folder.'), { replacedBy: other.name });
         await s.ensureLocalDirs();
         preparing();
         await s.openLocked(opts.preview, opts.shown, opts.sweepLater, opts.adoptTheme);
@@ -1155,6 +1199,7 @@ export class ProjectSession extends EventEmitter {
     s.history = usableHistory(historyFile);
     await s.versions.load().catch(() => undefined);
     await s.loadSavedCopies();
+    await s.loadPartialSave();
     const local = await readIfExists(s.local('state.json'));
     // The later of the two records: a save that records History records its revision there instead (HistoryFile.revision).
     // One recorded that isn't a whole number is none, as a reload takes it: the editor sends it back with each edit.
@@ -1192,11 +1237,15 @@ export class ProjectSession extends EventEmitter {
     const recovering = perf.span('session.open.recover');
     await s.loadSavedCopies();
     await s.loadConflicts();
+    // Before recovery, which adds to it: a save set aside part way at an earlier opening is told of until checked (#6425).
+    await s.loadPartialSave();
     // A change the project CLI (#4576) left part way is the CLI's to put back: opened, its files would read as an edit.
     if (await cliChangeCutShort(dir)) throw new ProjectFormatError(CLI_CHANGE_CUT_SHORT);
     // Both recoveries run before the documents are first read: a file a crash left broken may be one they restore.
-    await s.recoverJournal();
-    await s.recoverInterruptedRun();
+    if ((await s.recoverJournal()) === 'finished') s.finishedSaveOnOpen = true;
+    // An AI request it could not roll back yet is never taken for finished: the save is unfinished, so nothing more is
+    // written (no Undo, backup or sweep) until Retry or a later open rolls it back (#6442).
+    if ((await s.recoverInterruptedRun()) === 'unfinished') s.unsettled = true;
     recovering();
     // The update the author asked for, recorded before anything reads the lock: a lock changed since it was shown is
     // left as it is, and the project opens read-only again, saying why.
@@ -1207,8 +1256,31 @@ export class ProjectSession extends EventEmitter {
     // Whatever recovery restored (the configuration among it) is in place: the preview's checks that change nothing
     // run from here while the documents are read, so its start below waits on little (#4396).
     preview?.prepare?.(s);
+    // A History there but unreadable just now is never taken for none (#6424): opening says so, and nothing is collected.
+    const listed = await readHistoryFile(s.local('history', 'history.json'));
+    const historyText = listed || null;
+    s.historyUnread = listed === false;
+    if (s.historyUnread) s.openNotes.push(HISTORY_UNREADABLE);
+    else if (listed === null) s.storedUnlisted = await storedVersions(s.local('history', 'blobs'));
+    // A document saved before that is gone from the folder now is held as last saved before the documents are read, so
+    // it is read as the project's and its absence never passes for a change (#6376).
+    const missing = await s.holdMissingDocuments(historyText);
     const reading = perf.span('session.open.read');
-    const read = await readProject(dir, { overlay: s.pending, known: await s.stillScanned() });
+    // Missing as this open or an earlier one found: any may since have become inconsistent with the folder.
+    const held = s.conflicts.filter((c) => c.reason === MISSING_AT_OPEN).map((c) => c.path);
+    let read = await readProject(dir, { overlay: s.pending, known: await s.stillScanned() }).catch((e: unknown) => {
+      if (!held.length) throw e;
+      return null;
+    });
+    // Held, they leave the project unreadable or inconsistent (an entry moved to another collection, its ID there now; a
+    // page the page order no longer lists): let go, so the folder opens as it is, as it did before any was held.
+    if (!read || (held.length && s.fatalProblems(read.state).length)) {
+      for (const path of held) s.releaseConflict(path);
+      await s.saveConflicts();
+      missing.note = s.lostDocs.size ? missingNote([], s.lostDocs.size) : null;
+      read = await readProject(dir, { overlay: s.pending });
+    }
+    if (missing.note) s.recoveryNotes.push(missing.note);
     s.state = read.state;
     s.cloudCopies = read.cloudCopies;
     if (read.cloudCopies.length) s.openNotes.push(cloudCopiesNote(read.cloudCopies.length));
@@ -1216,7 +1288,7 @@ export class ProjectSession extends EventEmitter {
     s.docs = stateToDocs(s.state);
     reading({ docs: s.docs.size });
     const loading = perf.span('session.open.localState');
-    const historyFile = await readIfExists(s.local('history', 'history.json')).then((t) => (t ? (JSON.parse(t) as HistoryFile) : null));
+    const historyFile = historyText ? (JSON.parse(historyText) as HistoryFile) : null;
     s.history = usableHistory(historyFile);
     // Before the first sweep, which collects what no saved version names.
     await s.versions.load();
@@ -1273,6 +1345,81 @@ export class ProjectSession extends EventEmitter {
     const sweeping = perf.span('session.open.sweep');
     await s.sweep();
     sweeping();
+  }
+
+  /**
+   * Hold each document the project last saved that is missing from its folder now (#6376, saved-documents.ts) as a
+   * conflict with the version saved, and say so as the project opens: one removed in SiteOrigin Studio, or with the
+   * siteorigin command-line tool, never is. `historyText` is History's file as opening read it. Nothing is held when
+   * History or the record can't be read: the open goes on as it did before either was kept.
+   */
+  private async holdMissingDocuments(historyText: string | null): Promise<{ held: string[]; note: string | null }> {
+    const none = { held: [], note: null };
+    if (this.readOnly || this.historyUnread) return none;
+    let history: HistoryFile;
+    try {
+      history = usableHistory(historyText ? (JSON.parse(historyText) as HistoryFile) : null);
+    } catch {
+      return none;
+    }
+    const record = readSavedDocuments(await readIfExists(this.local(SAVED_DOCUMENTS_FILE)).catch(() => null));
+    const expected = expectedDocuments(record, history);
+    for (const path of removedWithCli(await readCliJournal(this.dir).catch(() => null), record?.cli ?? null)) expected.delete(path);
+    // Held already (conflicts.json): what Project health shows of it stands.
+    for (const path of this.pending.keys()) expected.delete(path);
+    if (!expected.size) return none;
+    const held: Array<{ path: string; text: string }> = [];
+    for (const path of await absentFiles(this.dir, [...expected.keys()])) {
+      const text = await this.getBlob(expected.get(path)!).catch(() => null);
+      // With no copy left to hold, it stays recorded and counted as missing until its file is back (missingHeld).
+      if (text === null) this.lostDocs.set(path, expected.get(path)!);
+      else {
+        this.holdConflict(path, text, MISSING_AT_OPEN);
+        held.push({ path, text });
+      }
+    }
+    if (held.length) await this.saveConflicts();
+    const note = held.length || this.lostDocs.size ? missingNote(held, this.lostDocs.size) : null;
+    return { held: held.map((h) => h.path), note };
+  }
+  /** Documents missing as the project opened whose version saved is gone from History's store, by path, with its hash. */
+  private lostDocs = new Map<string, string>();
+
+  /**
+   * Record the site's documents as saved (saved-documents.ts), each one's text stored first, as History's are. Not while
+   * an AI request is at work (its documents may yet be put back), a save is unfinished, or the project is another app's.
+   */
+  private async keepSavedDocuments(): Promise<void> {
+    // The record names History's steps: with History unread (#6424), the one on disk is left as it is.
+    if (this.readOnly || this.historyUnread || this.unsettled || this.activeRun || !(await this.stillOwner()) || (await this.checkFolder()))
+      return;
+    const hashes = this.designCache.leaves(this.docs);
+    const stored = this.designCache.stored;
+    const unknown = [...hashes].filter(([path, hash]) => isRecordedPath(path) && !stored.has(hash));
+    if (unknown.length) {
+      const there = new Set(await fs.readdir(this.local('history', 'blobs')).catch(() => [] as string[]));
+      const blobs = new Map<string, string>();
+      for (const [path, hash] of unknown) if (!there.has(`${hash}.json`)) blobs.set(hash, this.docs.get(path)!);
+      await this.storeBlobs(blobs);
+      for (const [, hash] of unknown) stored.add(hash);
+    }
+    // One missing with no copy to hold stays recorded while it is missing, so it is never taken for removed.
+    const lost = [...this.lostDocs].filter(([path]) => !existsSync(join(this.dir, path)) && !hashes.has(path));
+    this.lostDocs = new Map(lost);
+    const cli = (await readCliJournal(this.dir).catch(() => null))?.lastTransactionId ?? null;
+    const record = savedDocumentsOf(new Map([...hashes, ...lost]), this.history, this.revision, cli);
+    await atomicWrite(this.local(SAVED_DOCUMENTS_FILE), JSON.stringify(record));
+  }
+
+  /**
+   * The documents the project holds with SiteOrigin Studio's version whose files are not in its folder, by path: a
+   * backup, made from the folder, leaves each out (#6376), and the last one made with it is kept (#6475).
+   */
+  missingHeld(): string[] {
+    const paths: string[] = [];
+    for (const [path, builder] of this.pending) if (builder !== null && !existsSync(join(this.dir, path))) paths.push(path);
+    for (const path of this.lostDocs.keys()) if (!this.pending.has(path) && !existsSync(join(this.dir, path))) paths.push(path);
+    return paths.sort();
   }
 
   /**
@@ -1358,6 +1505,9 @@ export class ProjectSession extends EventEmitter {
   }
   checkFolder(): Promise<boolean> {
     return projectLocking.checkFolder(this.host);
+  }
+  private noteReplaced(other: string, claimed?: boolean): Promise<void> {
+    return projectLocking.noteReplaced(this.host, other, claimed);
   }
   private startHeartbeat(): void {
     return projectLocking.startHeartbeat(this.host);
@@ -1667,6 +1817,9 @@ export class ProjectSession extends EventEmitter {
   private loadSavedCopies(opts: { forWrite?: boolean } = {}): Promise<SavedCopy[]> {
     return canonicalConflicts.loadSavedCopies(this.host, opts);
   }
+  private loadPartialSave(): Promise<PartialSave | null> {
+    return canonicalConflicts.loadPartialSave(this.host);
+  }
   private generatedContent(path: string): Promise<string | Buffer | undefined> {
     return canonicalConflicts.generatedContent(this.host, path);
   }
@@ -1710,8 +1863,8 @@ export class ProjectSession extends EventEmitter {
   private markerFit(m: unknown, markerText: string): Promise<'fits' | 'other' | 'unfit'> {
     return canonicalConflicts.markerFit(this.host, m, markerText);
   }
-  private recoverInterruptedRun(strict = false): Promise<void> {
-    return canonicalConflicts.recoverInterruptedRun(this.host, strict);
+  private recoverInterruptedRun(strict = false, putBack?: Set<string>): Promise<'unfinished' | undefined> {
+    return canonicalConflicts.recoverInterruptedRun(this.host, strict, putBack);
   }
   private syncFoldersOf(paths: string[]): Promise<void> {
     return canonicalConflicts.syncFoldersOf(this.host, paths);
@@ -1857,7 +2010,16 @@ export class ProjectSession extends EventEmitter {
         message: UNSETTLED,
         ...(this.retryFailed ? { retryError: this.retryFailed } : {})
       };
-    return this.failedSave ? { kind: 'failed', ...this.failedSave } : null;
+    if (this.failedSave) return { kind: 'failed', ...this.failedSave };
+    return this.partialSave ? { kind: 'partial', message: partialSaveMessage(this.partialSave) } : null;
+  }
+
+  /**
+   * The author has checked the files a save set aside part way may have left out of step (#6425; SaveFailure
+   * `partial`): it is no longer told of, and backups and exports go on.
+   */
+  settlePartialSave(): Promise<{ ok: boolean; message?: string }> {
+    return canonicalConflicts.settlePartialSave(this.host);
   }
 
   /** Why the last Retry of the save that did not finish failed, until one finishes it (#3840). */
@@ -1900,6 +2062,8 @@ export class ProjectSession extends EventEmitter {
         const replayed = new Set<string>();
         try {
           if ((await this.recoverJournal(replayed)) === 'finished') this.retryFinished = true;
+          // And the project files the rollback of an AI request puts back (#6442), as a reopen's preview takes them.
+          await this.recoverInterruptedRun(true, replayed);
         } finally {
           // Also those of a replay that stopped part way: what it wrote is on disk, and the preview shows it.
           for (const f of replayed) {
@@ -1907,7 +2071,6 @@ export class ProjectSession extends EventEmitter {
             this.landing?.add(f);
           }
         }
-        await this.recoverInterruptedRun(true);
         // As opening reads it: files still in conflict as SiteOrigin Studio's version, found sound before anything is
         // generated from it. Its History, revision and generated manifest are read as they are, or not at all: one
         // that cannot be read now is never taken for none.
@@ -1944,6 +2107,11 @@ export class ProjectSession extends EventEmitter {
         this.state = shareUnchanged(this.state, this.docs, read.state, nextDocs);
         this.docs = nextDocs;
         this.history = history;
+        // Read whole now, History is the session's to write again (#6424).
+        if (Array.isArray(historyFile?.entries) && this.historyUnread) {
+          this.historyUnread = false;
+          this.openNotes = this.openNotes.filter((n) => n !== HISTORY_UNREADABLE);
+        }
         this.revision = revision;
         // What the files the website's are generated into say is this app's, as a reopen reads it: a claim made only
         // in memory by the save that stopped is not one.
@@ -4242,6 +4410,9 @@ export class ProjectSession extends EventEmitter {
     // A sweep not yet run is left to the next open, which sweeps first.
     if (this.sweepTimer) clearTimeout(this.sweepTimer);
     this.sweepTimer = null;
+    // The documents as they are left, recorded last of all (#6376) while the lock is this app's: best effort, so closing
+    // never waits on a failure.
+    if (this.lockState === 'held') void this.serialize(() => this.keepSavedDocuments()).catch(() => undefined);
     await this.writing.catch(() => undefined);
     await this.releaseLock();
     this.removeAllListeners();
@@ -4324,6 +4495,7 @@ type SessionSees = {
   fileMentions: ProjectSession['fileMentions'];
   finishSave: ProjectSession['finishSave'];
   folderGone: ProjectSession['folderGone'];
+  noteReplaced: ProjectSession['noteReplaced'];
   gateAssets: ProjectSession['gateAssets'];
   gcCountdown: ProjectSession['gcCountdown'];
   generate: ProjectSession['generate'];
@@ -4338,6 +4510,7 @@ type SessionSees = {
   heartbeat: ProjectSession['heartbeat'];
   history: ProjectSession['history'];
   historyByteLimit: ProjectSession['historyByteLimit'];
+  historyUnread: ProjectSession['historyUnread'];
   holdConflict: ProjectSession['holdConflict'];
   holdDeletedCode: ProjectSession['holdDeletedCode'];
   iconsAsked: ProjectSession['iconsAsked'];
@@ -4349,6 +4522,7 @@ type SessionSees = {
   installHistory: ProjectSession['installHistory'];
   introducedProblems: ProjectSession['introducedProblems'];
   journalInPlace: ProjectSession['journalInPlace'];
+  keepSavedDocuments: ProjectSession['keepSavedDocuments'];
   journalOf: ProjectSession['journalOf'];
   keptPageModules: ProjectSession['keptPageModules'];
   keptSamples: ProjectSession['keptSamples'];
@@ -4380,6 +4554,7 @@ type SessionSees = {
   noteMentions: ProjectSession['noteMentions'];
   notesPending: ProjectSession['notesPending'];
   otherAtRoute: ProjectSession['otherAtRoute'];
+  partialSave: ProjectSession['partialSave'];
   otherFiles: ProjectSession['otherFiles'];
   ownSave: ProjectSession['ownSave'];
   ownServerHook: ProjectSession['ownServerHook'];
@@ -4457,6 +4632,7 @@ type SessionSees = {
   stopHeartbeat: ProjectSession['stopHeartbeat'];
   storagePlan: ProjectSession['storagePlan'];
   storeBlobs: ProjectSession['storeBlobs'];
+  storedUnlisted: ProjectSession['storedUnlisted'];
   storeVersion: ProjectSession['storeVersion'];
   sweep: ProjectSession['sweep'];
   sweepDelayMs: ProjectSession['sweepDelayMs'];
@@ -4535,8 +4711,35 @@ async function assertKnownFormat(dir: string, read?: DocReader) {
   if (isOtherFormat(version)) throw foreignJournal(version);
 }
 
+/** What a save set aside part way left (#6425), in the save indicator's words (SaveFailure `partial`). */
+function partialSaveMessage(p: PartialSave): string {
+  if (p.paths?.length) return `The interrupted save may already have changed ${p.paths.join(', ')}.`;
+  const kept = p.asides.length ? ` What could be kept of it is in ${p.asides.join(', ')}.` : '';
+  return `Which files the interrupted save changed is not known.${kept}`;
+}
+
 function emptyHistory(): HistoryFile {
   return { schemaVersion: SCHEMA_VERSION, entries: [], cursor: 0 };
+}
+
+/**
+ * History's file as opening reads it (#6424): its text, null when there is none, or false when it is there but can't be
+ * read just now (denied, a disk error) or holds nothing (emptied by a sync, say). The app never writes it empty.
+ */
+async function readHistoryFile(path: string): Promise<string | null | false> {
+  try {
+    const text = await fs.readFile(path, 'utf8');
+    perf.count('files.read');
+    return text.trim() ? text : false;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'ENOENT' ? null : false;
+  }
+}
+
+/** The hashes of the versions History's store holds. */
+async function storedVersions(blobDir: string): Promise<Set<string>> {
+  const names = await fs.readdir(blobDir).catch(() => [] as string[]);
+  return new Set(names.flatMap((n) => /^([a-f0-9]{64})\.json$/.exec(n)?.[1] ?? []));
 }
 
 /** Undo steps hold whole documents, so they are only usable in the format they were written in. */

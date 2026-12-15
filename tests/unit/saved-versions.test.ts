@@ -14,6 +14,7 @@ import {
   mkdirSync,
   mkdtempSync,
   openSync,
+  promises as fsp,
   readdirSync,
   readFileSync,
   renameSync,
@@ -709,12 +710,13 @@ describe('saved versions', () => {
     expect(readFileSync(join(dir, '.siteorigin/versions/versions.json'), 'utf8')).toBe('{ not json');
   });
 
-  it('collects what a save that stopped before its list was written left behind', async () => {
+  it('removes old copies a save left on reopening, and keeps objects no list names that it did not write (#6381)', async () => {
     const { dir, s } = await make();
     await ok(s.saveVersion('Start'));
     const kept = objects(dir).sort();
+    // A save that stopped before its list was written, or a version of a list not back yet: nothing tells them apart.
     const stray = join(dir, '.siteorigin/versions/objects', 'f'.repeat(64));
-    writeFileSync(stray, 'left by a save that stopped');
+    writeFileSync(stray, 'named by no list here');
     const oldCopy = join(dir, '.siteorigin/versions/objects', '.aaaaaaaaaaaa.tmp');
     const newCopy = join(dir, '.siteorigin/versions/objects', '.bbbbbbbbbbbb.tmp');
     writeFileSync(oldCopy, 'an old copy');
@@ -723,11 +725,109 @@ describe('saved versions', () => {
     utimesSync(oldCopy, hourAgo, hourAgo);
     await s.close();
     const again = await reopen(dir);
-    expect(existsSync(stray)).toBe(false);
+    await again.collectGarbage();
+    expect(existsSync(stray)).toBe(true);
     expect(existsSync(oldCopy)).toBe(false);
     expect(existsSync(newCopy)).toBe(true);
-    expect(objects(dir).sort()).toEqual(kept);
+    expect(objects(dir).sort()).toEqual([...kept, 'f'.repeat(64)].sort());
     expect(again.versionsInfo().list).toHaveLength(1);
+  });
+
+  it('collects what a save that failed before its list was written left, while the project is open', async () => {
+    const { dir, s } = await make();
+    await ok(s.saveVersion('Start'));
+    const kept = objects(dir).sort();
+    await describe1(s, 'Never listed', 'Change');
+    vi.spyOn(VersionStore.prototype, 'add').mockRejectedValueOnce(new Error('The disk is full.'));
+    expect((await s.saveVersion('Failed')).ok).toBe(false);
+    expect(objects(dir).length).toBeGreaterThan(kept.length);
+    await s.collectGarbage();
+    expect(objects(dir).sort()).toEqual(kept);
+  });
+
+  it('keeps every version when the project opens without its list, and restores them once it is back (#6381)', async () => {
+    const { dir, s } = await make();
+    await describe1(s, 'Boardwalk Archived 907', 'Describe');
+    const pinned = await ok(s.saveVersion('Pinned'));
+    await ok(s.pinVersion(pinned.id!, true));
+    await describe1(s, 'Boardwalk today', 'Describe again');
+    await s.close();
+    const kept = objects(dir).sort();
+    const list = join(dir, '.siteorigin/versions/versions.json');
+    renameSync(list, `${list}.aside`);
+
+    // Opened without it: a new starting version and every sweep, and the versions it named stay stored.
+    const without = await reopen(dir);
+    expect(without.versionsInfo().list).toEqual([]);
+    expect(await without.recordStartingVersion()).toBe(true);
+    await without.collectGarbage();
+    expect(objects(dir)).toEqual(expect.arrayContaining(kept));
+    // Deleting the starting version takes only what it wrote itself, never what it holds of the versions not listed.
+    const [starting] = without.versionsInfo().list;
+    await ok(without.deleteVersion(starting.id));
+    expect(objects(dir)).toEqual(expect.arrayContaining(kept));
+    await without.close();
+
+    // The list back, as a sync service brings it late: the pinned version reviews and restores whole.
+    renameSync(`${list}.aside`, list);
+    const back = await reopen(dir);
+    const { review } = await ok(back.reviewVersion(pinned.id!));
+    expect(review!.problem).toBeUndefined();
+    await ok(back.restoreVersion(pinned.id!, review!.revision));
+    expect(back.state.site.description).toBe('Boardwalk Archived 907');
+  });
+
+  it('keeps a list put back after the project opened without it, rather than starting a new one (#6381)', async () => {
+    const { dir, s } = await make();
+    const pinned = await ok(s.saveVersion('Pinned'));
+    await ok(s.pinVersion(pinned.id!, true));
+    await s.close();
+    const list = join(dir, '.siteorigin/versions/versions.json');
+    const text = readFileSync(list, 'utf8');
+    rmSync(list);
+    const without = await reopen(dir);
+    let told = 0;
+    without.on('history', () => told++);
+    // Back before the starting version is saved, as a sync service brings it a moment late.
+    writeFileSync(list, text);
+    expect(await without.recordStartingVersion()).toBe(false);
+    expect(told).toBeGreaterThan(0);
+    expect(readFileSync(list, 'utf8')).toBe(text);
+    expect(without.versionsInfo().list.map((v) => v.id)).toEqual([pinned.id]);
+    expect(without.recoveryNotes).toEqual([]);
+  });
+
+  it('keeps the versions an older copy of the list does not name, and restores them once the current one is back (#6381)', async () => {
+    const { dir, s } = await make();
+    const first = await ok(s.saveVersion('First'));
+    await s.close();
+    const list = join(dir, '.siteorigin/versions/versions.json');
+    const older = readFileSync(list);
+    const later = await reopen(dir);
+    await describe1(later, 'Private supper Archived 907', 'Describe');
+    const pinned = await ok(later.saveVersion('Pinned'));
+    await ok(later.pinVersion(pinned.id!, true));
+    await describe1(later, 'Private supper today', 'Describe again');
+    await later.close();
+    const kept = objects(dir).sort();
+    const current = readFileSync(list);
+
+    writeFileSync(list, older);
+    const stale = await reopen(dir);
+    expect(stale.versionsInfo().list.map((v) => v.id)).toEqual([first.id]);
+    await stale.collectGarbage();
+    expect(objects(dir).sort()).toEqual(kept);
+    await stale.close();
+
+    writeFileSync(list, current);
+    const back = await reopen(dir);
+    const { review } = await ok(back.reviewVersion(pinned.id!));
+    expect(review!.problem).toBeUndefined();
+    await ok(back.restoreVersion(pinned.id!, review!.revision));
+    expect(back.state.site.description).toBe('Private supper Archived 907');
+    // A deliberate deletion in a later opening still frees what only that version held.
+    const r = await ok(back.deleteVersion(first.id!));
+    expect(r.freed).toBeGreaterThan(0);
   });
 
   it('refuses an empty or overlong name', async () => {
@@ -1115,6 +1215,50 @@ describe('saved versions, guarded further', () => {
     await describe1(again, 'Later', 'Later');
     await ok(again.restoreVersion(second.id!, again.revision));
     expect((await again.reviewVersion(first.id!)).review!.problem).toBeUndefined();
+  });
+
+  it('stores an object again when its bytes were damaged in place after this opening checked them, size and all', async () => {
+    const { dir, s } = await make();
+    const first = await ok(s.saveVersion('First'));
+    // A second version reuses every object the first wrote, checking it as it does.
+    await ok(s.saveVersion('Second'));
+    const index = JSON.parse(readFileSync(join(dir, '.siteorigin/versions/versions.json'), 'utf8'));
+    const site = join(dir, '.siteorigin/versions/objects', index.versions[0].docs['siteorigin/site.json']);
+    const good = readFileSync(site);
+    // A sync client or a storage error changes one byte later on, with the project still open (#6378).
+    await new Promise((r) => setTimeout(r, 50));
+    writeFileSync(site, good.toString('utf8').replace('Portfolio', 'Portfolia'));
+    expect(readFileSync(site).length).toBe(good.length);
+    const third = await ok(s.saveVersion('Third'));
+    expect(readFileSync(site).equals(good)).toBe(true);
+    expect((await s.reviewVersion(third.id!)).review!.problem).toBeUndefined();
+    expect((await s.reviewVersion(first.id!)).review!.problem).toBeUndefined();
+    await describe1(s, 'Later', 'Later');
+    await ok(s.restoreVersion(third.id!, s.revision));
+  });
+
+  it('writes a damaged object again when the same bytes are stored after it was checked', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'so-versions-store-'));
+    dirs.push(root);
+    const store = new VersionStore(join(root, '.siteorigin', 'versions'), root, () => 0);
+    const bytes = Buffer.alloc(4096, 7);
+    const h = await store.putBuffer(bytes);
+    const object = join(root, '.siteorigin', 'versions', 'objects', h);
+    const opened = vi.spyOn(fsp, 'open');
+    const objectReads = () => opened.mock.calls.filter(([p]) => p === object).length;
+    await new Promise((r) => setTimeout(r, 20));
+    // Its own write is read once more, and the stat it was checked under, settled by then, is kept.
+    expect(await store.putBuffer(bytes)).toBe(h);
+    expect(objectReads()).toBe(1);
+    // Left alone, it is reused unread.
+    expect(await store.putBuffer(bytes)).toBe(h);
+    expect(objectReads()).toBe(1);
+    await new Promise((r) => setTimeout(r, 50));
+    writeFileSync(object, Buffer.alloc(4096, 8));
+    expect(await store.putBuffer(bytes)).toBe(h);
+    expect(objectReads()).toBe(2);
+    expect(readFileSync(object).equals(bytes)).toBe(true);
+    expect((await store.read(h)).equals(bytes)).toBe(true);
   });
 });
 

@@ -570,7 +570,9 @@ export function expectedFolder(parent: string, name: string): string {
  * Extract the project in `file` into a new folder in `parent`, named `name` (or `name-2`, `name-3`, … when that is
  * taken), and return its path. The files go to a private folder beside it first; the name is claimed only once every
  * file is written and checked, so a folder that is there already, or appears meanwhile, is never written into or
- * replaced. `beforePublish` runs once the empty folder is claimed, before the project appears in it. Aborting `signal`
+ * replaced. `beforePublish` runs once the empty folder is claimed, before the project appears in it; what it returns is
+ * called (and waited for) when the project then doesn't land in that folder after all: a failed or called-off move, or
+ * someone else's files in it. Aborting `signal`
  * any time before the final move removes everything written; the ZIP file itself is only read. With `handover` the
  * project is marked as handed over (#2405), or as the backup it is (#5898), before it moves into place, so it never appears without its mark.
  */
@@ -581,7 +583,7 @@ export async function unpackProject(
   name: string,
   opts: {
     signal?: AbortSignal;
-    beforePublish?: (dir: string) => Promise<void>;
+    beforePublish?: (dir: string) => Promise<(() => Promise<void>) | void>;
     onProgress?: (done: number, total: number) => void;
     handover?: boolean;
   } = {}
@@ -590,6 +592,15 @@ export async function unpackProject(
   const total = filesToWrite(project.entries, project.root);
   const base = folderBase(name);
   const tmp = await fs.mkdtemp(join(parent, '.siteorigin-open-'));
+  // What was done for each folder claimed that the project never landed in, undone once the private folder is gone (the
+  // space it took freed, should a full disk be why): the project may come back to it (#6472).
+  const undos: Array<() => Promise<void>> = [];
+  const undo = async () => {
+    for (const u of undos.splice(0))
+      await Promise.resolve()
+        .then(u)
+        .catch(() => undefined);
+  };
   try {
     await extractEntries(file, project.entries, project.root, tmp, signal, onProgress && ((done) => onProgress(done, total)));
     // A backup's own mark says when it was made, and stays (#5898).
@@ -603,13 +614,16 @@ export async function unpackProject(
         if ((e as NodeJS.ErrnoException).code === 'EEXIST') continue;
         throw e;
       }
+      let prepared: (() => Promise<void>) | void = undefined;
       try {
-        await beforePublish?.(dest);
+        prepared = await beforePublish?.(dest);
         // The last chance to call it off is just before the move (after Windows lets go of the claim): from the move
         // on, the project is in place.
         await replaceEmptyFolder(tmp, dest, () => signal?.throwIfAborted());
+        await undo();
         return dest;
       } catch (e) {
+        if (prepared) undos.push(prepared);
         // Someone else's files arrived in the claimed folder: they stay, and the next name is tried. A move that failed
         // with the name still free (Windows reports a file held open in the private folder as EPERM) is no collision.
         if ((e as NodeJS.ErrnoException).code === 'EEXIST' && (await occupied(dest))) continue;
@@ -624,6 +638,7 @@ export async function unpackProject(
       () => true,
       () => false
     );
+    await undo();
     if (!removed) throw new ZipError(`Some unpacked files could not be removed. Delete the folder "${tmp}" yourself.`);
     throw e;
   }

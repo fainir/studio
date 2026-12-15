@@ -57,6 +57,7 @@ const LINKS = {
   'panels/SiteCode.tsx': 2,
   'panels/SiteSearchFields.tsx': 1,
   'panels/StockPhotoDialog.tsx': 3,
+  'panels/VisitorRoute.tsx': 1,
   'panels/chat/ResultCard.tsx': 1,
   'panels/media-hosts/HostedMedia.tsx': 1,
   'panels/media-hosts/HostedPreview.tsx': 1

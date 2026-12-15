@@ -23,12 +23,15 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream, promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { BACKUP_KEEP_MAX } from '@shared/backup';
+import { BACKUP_KEEP_MAX, isBackupKeep } from '@shared/backup';
 import { slugify } from '@shared/routes';
+import type { ProjectState } from '@shared/types';
 import { zipDirectory } from '../zip';
 import { extractEntries, isLocalState, readProjectZip } from '../unzip';
 import { coreValidation } from '../../pipeline/validate';
+import { assetUsages } from '../../pipeline/apply';
 import { readProject } from './documents';
+import { findMissingAssetFiles } from './asset-files';
 import { atomicWrite, safeJoin, syncDir } from './fsutil';
 import { markHandover } from './handover-marker';
 import { isPrivateFileName } from './private-files';
@@ -43,6 +46,15 @@ export interface BackupFile {
   mtime: number;
   sha256: string;
   at: number;
+  /**
+   * The files the site uses it was made without (#6349), by their paths in the project: library images' originals and
+   * smaller copies, documents, videos, recordings and fonts missing or damaged in the project as it was copied, as
+   * Project health counts them, and the documents the project held that its folder was missing (#6376). Absent when it
+   * has them all. One lacking a file never displaces the newest backup made with it (pruneBackups, #6475).
+   */
+  lacking?: string[];
+  /** The files of library items the site doesn't use it was made without: never said, but never taken to be in it. */
+  absent?: string[];
 }
 
 /** The automatic backups of one project on this computer (its folder and ID: backupKey). */
@@ -114,9 +126,10 @@ export async function changedDuringCopy(source: string, copy: string, since: num
     if (!st || st.mtimeMs >= since || st.ctimeMs >= since) return true;
     if (e.isDirectory() && (await changedDuringCopy(source, copy, since, inner))) return true;
   }
-  // A file added to a folder since changes the folder's time.
+  // A file added to a folder since changes the folder's time; moving one, the project's own among them (moved out and
+  // back while it was copied, #6449), changes its status time.
   const top = await fs.lstat(join(source, rel)).catch(() => null);
-  return !top || top.mtimeMs >= since;
+  return !top || top.mtimeMs >= since || top.ctimeMs >= since;
 }
 
 export async function sha256(file: string): Promise<string> {
@@ -184,9 +197,10 @@ async function removeLocalState(root: string, rel = ''): Promise<void> {
 
 /**
  * Whether the project unpacked at `dir` opens as File › Open Project would open it: its documents read, its generated
- * files' manifest read, and none of the problems that stop a project with inconsistent documents from opening.
+ * files' manifest read, and none of the problems that stop a project with inconsistent documents from opening. Returns
+ * what it read.
  */
-async function checkOpens(dir: string): Promise<void> {
+async function checkOpens(dir: string): Promise<ProjectState> {
   const { state } = await readProject(dir);
   const manifest = await fs.readFile(join(dir, 'siteorigin', 'generated-manifest.json'), 'utf8').catch(() => null);
   // Empty or absent, opening starts from none; otherwise it takes what it parses as the generated files' record.
@@ -230,6 +244,44 @@ async function checkOpens(dir: string): Promise<void> {
         .map((d) => d.message)
         .join(' ')}`
     );
+  return state;
+}
+
+/**
+ * The files the site uses the project unpacked at `dir` is without (BackupFile.lacking), by path: each missing or
+ * damaged file of a library image, document, video, recording or font the site uses, as Project health counts it as a
+ * problem, and each project code component's file.
+ */
+async function lackingFiles(dir: string, state: ProjectState): Promise<{ lacking: string[]; absent: string[] }> {
+  const used = assetUsages(state);
+  // Only those the site uses are looked at: an unused picture's copies are never read.
+  const assets = Object.fromEntries(Object.entries(state.assets.assets).filter(([id]) => used[id]));
+  const missing = await findMissingAssetFiles(dir, assets);
+  const paths = new Set<string>();
+  const fileOf = new Map(Object.values(assets).map((a) => [a.id, a.file]));
+  for (const m of missing) {
+    const file = fileOf.get(m.assetId);
+    if (m.original && typeof file === 'string') paths.add(file);
+    for (const v of m.variants) paths.add(v);
+  }
+  // A project code component whose file is gone (#6419): deleted outside the app, its code is only in the editor and in
+  // older backups, whatever the watcher has said of it by the time they would be pruned.
+  const gone = async (rel: string) => {
+    try {
+      // A folder or a link in its place holds no code to load either.
+      return !(await fs.lstat(safeJoin(dir, rel))).isFile();
+    } catch {
+      return true;
+    }
+  };
+  for (const c of Object.values(state.components)) if (c.sourcePath && (await gone(c.sourcePath))) paths.add(c.sourcePath);
+  // Those of library items the site doesn't use, only looked at (BackupFile.absent): one used again later is known to
+  // be in no backup made while it was gone (#6475).
+  const absent = new Set<string>();
+  for (const [id, a] of Object.entries(state.assets.assets))
+    for (const rel of used[id] ? [] : [a?.file, ...(a?.variants ?? []).map((v) => v?.file)])
+      if (typeof rel === 'string' && (await gone(rel))) absent.add(rel);
+  return { lacking: [...paths].sort(), absent: [...absent].sort() };
 }
 
 /**
@@ -275,7 +327,7 @@ export async function writeBackup(opts: {
     const check = join(staging, 'check');
     await fs.mkdir(check);
     await extractEntries(zip, read.entries, read.root, check, signal);
-    await checkOpens(check);
+    const { lacking, absent } = await lackingFiles(check, await checkOpens(check));
     signal?.throwIfAborted();
     const digest = await sha256(zip);
     // Into the folder under a name no backup has, then compared with what was checked, then named.
@@ -317,7 +369,17 @@ export async function writeBackup(opts: {
       () => false
     );
     const st = await fs.stat(final);
-    return { folder, name, size: st.size, mtime: st.mtimeMs, sha256: digest, at: Date.now(), synced };
+    return {
+      folder,
+      name,
+      size: st.size,
+      mtime: st.mtimeMs,
+      sha256: digest,
+      at: Date.now(),
+      ...(lacking.length ? { lacking } : {}),
+      ...(absent.length ? { absent } : {}),
+      synced
+    };
   } finally {
     await removeTree(staging);
   }
@@ -389,7 +451,7 @@ export function asWritten(st: { isFile(): boolean; size: number; mtimeMs: number
  * as they are. Only plain files named as written (no folder in the name), each still as written (asWritten), none of
  * them read: one changed, moved or replaced since is no longer this app's, and is forgotten, not removed; one not there
  * (a drive taken out) stays recorded. Newest is last recorded, whatever the clock said; `keep` is asked before each
- * removal, so a number raised meanwhile is kept to. Stops once
+ * removal, so a number raised meanwhile is kept to, and one that can't be kept (isBackupKeep) removes none. Stops once
  * `signal` aborts (backups turned off or moved meanwhile). Returns every file still recorded, and why any couldn't be
  * removed.
  */
@@ -422,11 +484,19 @@ export async function pruneBackups(
   // The newest still as they were written stay. None is read: a cloud drive may hold the older ones online only, and
   // reading them would download them all again.
   let good = 0;
+  // The files every backup kept so far was made without. For each, the newest backup made with it stays too, past the
+  // number kept (#6349): a backup made after a file went missing never displaces the last one that has it, whatever
+  // else that one lacks (#6475).
+  let need: Set<string> | null = null;
   for (const f of [...present].reverse()) {
     const file = join(folder, f.name);
-    if (good < keeping() || signal?.aborted) {
-      good++;
+    // A number that can't be kept (a record damaged since: none, a fraction, one out of range) removes nothing (#6459).
+    const keep = keeping();
+    const newest = !isBackupKeep(keep) || good < keep || !!signal?.aborted;
+    if (newest || (need && hasSome(f, need))) {
+      if (newest) good++;
       kept.push(f);
+      need = need ? lackedBy(need, f) : new Set(f.lacking);
       continue;
     }
     try {
@@ -449,53 +519,149 @@ export async function pruneBackups(
   };
 }
 
+/** Of `need`, the files `f` was made without too. */
+const lackedBy = (need: ReadonlySet<string>, f: BackupFile) =>
+  new Set([...(f.lacking ?? []), ...(f.absent ?? [])].filter((p) => need.has(p)));
+
+/** Whether `f` was made with any of `need`: it lacks fewer than all of them. */
+const hasSome = (f: BackupFile, need: ReadonlySet<string>) => lackedBy(need, f).size < need.size;
+
+/**
+ * Of a folder's backups, newest first, those after the first that have what it was made without (#6475): for each file
+ * it lacks, the newest made with it, each named once; and how many of those files none of them was made with.
+ */
+export function lastWith(newestFirst: readonly BackupFile[]): { holders: BackupFile[]; unheld: number } {
+  const [newest, ...older] = newestFirst;
+  let need = new Set(newest?.lacking);
+  const holders: BackupFile[] = [];
+  for (const f of older) {
+    if (!need.size) break;
+    if (!hasSome(f, need)) continue;
+    holders.push(f);
+    need = lackedBy(need, f);
+  }
+  return { holders, unheld: need.size };
+}
+
 /** The record of a project's backups is kept by its ID and folder: a copy of it elsewhere has backups of its own. */
 export const backupKey = (projectId: string, dir: string) => `${projectId}\n${dir}`;
+
+/** The project folder a record's key (backupKey) is for. */
+const backupKeyFolder = (key: string) => key.slice(key.indexOf('\n') + 1);
+
+/**
+ * The records of automatic backups couldn't be read as they are now (unreadable, or not whole: cut short, emptied or
+ * changed by hand), so nothing is taken from them or written over them until they can be (#6462).
+ */
+export class BackupRecordsUnreadable extends Error {
+  constructor(file: string, why: string) {
+    super(
+      `This computer’s backup settings couldn’t be read (${why}), so no project’s backups are changed until they can be. They are in ${file}.`
+    );
+    this.name = 'BackupRecordsUnreadable';
+  }
+}
+
+/** The records as read: those that can be used, and the others, kept as they are (never used, never lost). */
+export interface Records {
+  records: Record<string, BackupRecord>;
+  others: Record<string, unknown>;
+}
 
 /**
  * This computer's records of every project's automatic backups, in one file of the app's own (`project-backups.json`
  * in its data folder), never in the project: where backups go is this computer's choice, and a project synced to
  * another computer or handed over doesn't take it along. Writes are one at a time, each of the records as they are.
+ * Only a change writes them, and each write keeps every other project's record, one that can't be used included: a
+ * project without backups never writes over the others' (#6462).
  */
 export class BackupStore {
   /** The records as read once, then as changed: one read however many ask at once, so no change lands in a copy. */
-  private cache: Promise<Record<string, BackupRecord>> | null = null;
+  private cache: Promise<Records> | null = null;
+  /** Records taken but not yet written (a write that failed): while there are any, every update writes them. */
+  private unwritten = new Set<string>();
   private writes: Promise<unknown> = Promise.resolve();
+  /** Updates queued or being written. */
+  private queued = 0;
 
   constructor(private readonly file: () => string) {}
 
-  private load(): Promise<Record<string, BackupRecord>> {
-    this.cache ??= fs.readFile(this.file(), 'utf8').then(
+  /** Whether an update is still to be written: the app waits for it as it quits. */
+  get busy(): boolean {
+    return this.queued > 0;
+  }
+
+  /** Once every update queued so far is written, or failed. */
+  settled(): Promise<void> {
+    return this.writes.then(() => undefined);
+  }
+
+  /** Whether `key`'s record is on disk as taken: not one taken from a write that failed and not written since (#6453). */
+  written(key: string): boolean {
+    return !this.unwritten.has(key);
+  }
+
+  private load(): Promise<Records> {
+    const file = this.file();
+    this.cache ??= fs.readFile(file, 'utf8').then(
       (text) => {
-        let parsed: { projects?: unknown } | null = null;
+        let parsed: unknown;
         try {
-          parsed = JSON.parse(text) as { projects?: unknown };
+          parsed = JSON.parse(text);
         } catch {
-          // Damaged: read as no records, as a missing file is.
+          parsed = undefined;
         }
-        const projects = parsed && typeof parsed.projects === 'object' && parsed.projects ? parsed.projects : {};
-        return Object.fromEntries(Object.entries(projects).filter(([, r]) => validRecord(r))) as Record<string, BackupRecord>;
+        const projects = (parsed as { projects?: unknown } | undefined)?.projects;
+        // Not whole (a read cut short, or a file emptied or damaged): read again next time, never taken as no records,
+        // since writing those would lose every other project's.
+        if (!isObject(parsed) || !isObject(projects)) {
+          this.cache = null;
+          throw new BackupRecordsUnreadable(file, 'the file isn’t whole');
+        }
+        const records: Record<string, BackupRecord> = {};
+        const others: Record<string, unknown> = {};
+        for (const [k, r] of Object.entries(projects)) {
+          // A number kept that JSON can't write back (`1e400` read as Infinity, written as null) is kept as one that
+          // can't be kept, removing nothing (pruneBackups), so the record outlives the next write (#6459).
+          if (validRecord(r)) records[k] = Number.isFinite(r.keep) ? r : { ...r, keep: 0 };
+          else others[k] = r;
+        }
+        return { records, others };
       },
       (e: NodeJS.ErrnoException) => {
-        // None there (no such file, or a file where a folder of its path would be): no records yet.
-        if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return {};
-        // Couldn't be read now: read again next time, never taken as no records (writing those would lose every
-        // other project's).
+        // None there (no such file, or a file where a folder of its path would be): no records yet, read again next time,
+        // so a file put back meanwhile (one set right by hand) is read, never written over.
+        if (e.code === 'ENOENT' || e.code === 'ENOTDIR') {
+          this.cache = null;
+          return { records: {}, others: {} };
+        }
+        // Couldn't be read now: read again next time, never taken as no records.
         this.cache = null;
-        throw e;
+        throw new BackupRecordsUnreadable(file, e.code ?? e.message);
       }
     );
     return this.cache;
   }
 
+  /** Write `records`, with the others read that aren't `dropped` or replaced by one of them, then take them. */
+  private async write(read: Records, records: Record<string, BackupRecord>, dropped: string[] = []): Promise<void> {
+    const others = Object.fromEntries(Object.entries(read.others).filter(([k]) => !(k in records) && !dropped.includes(k)));
+    await atomicWrite(this.file(), JSON.stringify({ projects: { ...others, ...records } }, null, 2), { mode: 0o600 });
+    read.others = others;
+    this.unwritten.clear();
+    // Written: kept as read from now on.
+    this.cache ??= Promise.resolve(read);
+  }
+
   async get(key: string): Promise<BackupRecord | null> {
-    return (await this.load())[key] ?? null;
+    return (await this.load()).records[key] ?? null;
   }
 
   /**
-   * Change one project's record (null removes it) and write the records. A change the author asked for (`asked`) is
-   * taken only once written, so one that failed changes nothing; what a backup records is taken at once, so a backup
-   * that couldn't be recorded still counts in this app run (its time and failure pace the next try).
+   * Change one project's record (null removes it) and write the records, unless the change leaves it as it was (the
+   * same record returned). A change the author asked for (`asked`) is taken only once written, so one that failed
+   * changes nothing; what a backup records is taken at once, so a backup that couldn't be recorded still counts in this
+   * app run (its time and failure pace the next try).
    */
   async update(
     key: string,
@@ -503,8 +669,11 @@ export class BackupStore {
     opts: { asked?: boolean } = {}
   ): Promise<BackupRecord | null> {
     const run = this.writes.then(async () => {
-      const all = await this.load();
-      const next = change(all[key] ?? null);
+      const read = await this.load();
+      const all = read.records;
+      const was = all[key] ?? null;
+      const next = change(was);
+      if (next === was && !this.unwritten.size) return next;
       const after = { ...all };
       if (next) after[key] = next;
       else delete after[key];
@@ -512,15 +681,92 @@ export class BackupStore {
         if (next) all[key] = next;
         else delete all[key];
       };
-      if (!opts.asked) take();
-      await atomicWrite(this.file(), JSON.stringify({ projects: after }, null, 2), { mode: 0o600 });
+      if (!opts.asked) {
+        take();
+        this.unwritten.add(key);
+        // Counted in this app run whether or not it is written: what was read is kept as changed (no file read as none).
+        this.cache ??= Promise.resolve(read);
+      }
+      // Dropped only when a record is removed: a change that leaves none as there was none keeps one that can't be used.
+      await this.write(read, after, next || !was ? [] : [key]);
       if (opts.asked) take();
       return next;
+    });
+    this.queued++;
+    this.writes = run.catch(() => undefined).finally(() => this.queued--);
+    return run;
+  }
+
+  /**
+   * Give the record kept as `from` to `to` (a project whose folder moved, #6364), and write the records. Nothing changes
+   * when there is none as `from`, or `to` has one of its own already (one that can't be used is replaced): whether it was moved.
+   */
+  async move(from: string, to: string): Promise<boolean> {
+    const run = this.writes.then(async () => {
+      const read = await this.load();
+      const all = read.records;
+      const record = all[from];
+      if (from === to || !record || all[to]) return false;
+      const after = { ...all, [to]: record };
+      delete after[from];
+      await this.write(read, after);
+      all[to] = record;
+      delete all[from];
+      return true;
+    });
+    this.writes = run.catch(() => undefined);
+    return run;
+  }
+
+  /**
+   * Remove the record of every project kept for the project folder `dir`, whatever its ID (a folder just made there holds
+   * none of them), and write the records if there was one. Taken only once written, so a removal that failed changes nothing.
+   * Returns what was removed, for `restore` to put back should no project land in the folder after all (#6472).
+   */
+  async forgetFolder(dir: string): Promise<Records> {
+    const run = this.writes.then(async () => {
+      const read = await this.load();
+      const all = read.records;
+      const gone = [...Object.keys(all), ...Object.keys(read.others)].filter((k) => backupKeyFolder(k) === dir);
+      const removed: Records = { records: {}, others: {} };
+      if (!gone.length) return removed;
+      for (const k of gone) {
+        if (all[k]) removed.records[k] = all[k];
+        else removed.others[k] = read.others[k];
+      }
+      const after = Object.fromEntries(Object.entries(all).filter(([k]) => !gone.includes(k)));
+      await this.write(read, after, gone);
+      for (const k of gone) delete all[k];
+      return removed;
+    });
+    this.writes = run.catch(() => undefined);
+    return run;
+  }
+
+  /**
+   * Put back what `forgetFolder` removed (#6472), each only where nothing has been kept as its key since, and write the
+   * records. Taken before the write, as what a backup records is, so one the disk refuses now is written with the next change.
+   */
+  async restore(removed: Records): Promise<void> {
+    const run = this.writes.then(async () => {
+      const read = await this.load();
+      const all = read.records;
+      const free = (k: string) => !all[k] && !(k in read.others);
+      const records = Object.entries(removed.records).filter(([k]) => free(k));
+      const others = Object.entries(removed.others).filter(([k]) => free(k));
+      if (!records.length && !others.length) return;
+      for (const [k, r] of records) all[k] = r;
+      for (const [k, r] of others) read.others[k] = r;
+      for (const [k] of [...records, ...others]) this.unwritten.add(k);
+      this.cache ??= Promise.resolve(read);
+      await this.write(read, { ...all });
     });
     this.writes = run.catch(() => undefined);
     return run;
   }
 }
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 function validRecord(r: unknown): r is BackupRecord {
   const x = r as BackupRecord;
@@ -539,7 +785,8 @@ function validRecord(r: unknown): r is BackupRecord {
         typeof f.size === 'number' &&
         typeof f.mtime === 'number' &&
         typeof f.sha256 === 'string' &&
-        typeof f.at === 'number'
+        typeof f.at === 'number' &&
+        [f.lacking, f.absent].every((x) => x === undefined || (Array.isArray(x) && x.every((p) => typeof p === 'string')))
     )
   );
 }

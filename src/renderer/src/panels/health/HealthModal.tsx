@@ -431,6 +431,8 @@ export function HealthModal() {
   // try (the AI still working, the project's lock): why one that ran failed is in the save's failure (retryError).
   const [retrying, setRetrying] = useState(false);
   const [retryRefused, setRetryRefused] = useState<{ opening: string; message: string } | null>(null);
+  // Marking the files of a save set aside part way as checked (#6425) while it runs.
+  const [markingChecked, setMarkingChecked] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
   // What the last action did, said in the footer: its row may be gone by the time it finishes. `saved`: the file whose
   // version it put under Saved copies, which the receipt leads to; `undo`: how to take it back, offered beside it.
@@ -836,6 +838,18 @@ export function HealthModal() {
       if (!r.ok) setRetryRefused({ opening, message: r.message });
     } finally {
       setRetrying(false);
+    }
+  };
+  const settlePartial = async () => {
+    if (markingChecked) return;
+    setMarkingChecked(true);
+    try {
+      const r = await api.project
+        .settlePartialSave(snap.workspaceKey)
+        .catch((e: unknown) => ({ ok: false, message: e instanceof Error ? e.message : String(e) }));
+      if (!r.ok) toast(r.message ?? 'That could not be marked as checked. Try again.', 'error');
+    } finally {
+      setMarkingChecked(false);
     }
   };
   // What the last attempt here was told leads (a refusal main gave without trying, for this opening alone, cleared as the
@@ -1675,10 +1689,19 @@ export function HealthModal() {
                       {retrying && <Spinner decorative />}
                       {retrying ? 'Retrying…' : 'Retry'}
                     </button>
+                  ) : snap.saveFailure!.kind === 'partial' && !readOnly ? (
+                    <button
+                      className={`btn btn-sm${markingChecked ? ' running' : ''}`}
+                      aria-disabled={markingChecked || undefined}
+                      onClick={() => void settlePartial()}
+                    >
+                      {markingChecked && <Spinner decorative />}
+                      Mark as checked
+                    </button>
                   ) : undefined
                 }
                 details={
-                  snap.saveFailure!.kind === 'failed' ? (
+                  snap.saveFailure!.kind !== 'unfinished' ? (
                     <ErrorDetails text={snap.saveFailure!.message} />
                   ) : (
                     <div className="health-inline-result" role="status">

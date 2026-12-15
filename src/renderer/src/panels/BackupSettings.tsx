@@ -61,7 +61,7 @@ export function BackupStatusLine({
             openProjectSettings('backups');
           }}
         >
-          {status.automatic ? 'Backup settings…' : 'Set up backups…'}
+          {status.automatic || status.unreadable ? 'Backup settings…' : 'Set up backups…'}
         </button>
       )}
     </div>
@@ -79,7 +79,7 @@ export function BackupSettingsCard() {
   const held = !!status.unavailable || busy !== null;
   const act = async (
     kind: NonNullable<typeof busy>,
-    run: () => Promise<{ ok: boolean; message?: string; canceled?: true }>,
+    run: () => Promise<{ ok: boolean; message?: string; warning?: string; canceled?: true }>,
     done?: string
   ) => {
     setBusy(kind);
@@ -90,6 +90,8 @@ export function BackupSettingsCard() {
       const r = await run();
       if (!current()) return;
       if (!r.ok && !r.canceled) setError(r.message ?? 'That didn’t work. Try again.');
+      // Made, but without files the site uses: said as a problem, which stays until dismissed.
+      else if (r.ok && r.warning) toast(`Backup made, with files missing. ${r.warning}`, 'error');
       else if (r.ok && done) toast(done);
     } catch (e) {
       if (current()) setError(e instanceof Error ? e.message : String(e));
@@ -155,12 +157,18 @@ export function BackupSettingsCard() {
               <select
                 id="project-backup-keep"
                 className="input"
-                value={auto.keep}
+                value={auto.keep ?? ''}
                 disabled={held}
                 onChange={(e) =>
                   void act('schedule', () => api.project.setBackupSchedule(opening, auto.intervalHours, Number(e.target.value)))
                 }
               >
+                {/* The number recorded can't be kept (#6459): none is shown chosen until the owner picks one. */}
+                {auto.keep === null && (
+                  <option value="" disabled>
+                    Choose how many
+                  </option>
+                )}
                 {keepChoices(auto.keep).map((n) => (
                   <option key={n} value={n}>
                     {n === 1 ? 'The newest only' : `The newest ${n}`}
@@ -205,12 +213,16 @@ export function BackupSettingsCard() {
 }
 
 /** What keeping `n` backups does as the next one is made, and what that leaves to recover. */
-const keepHint = (n: number) =>
-  `Each new backup, once safely written, removes the ones ${n === 1 ? 'made before it' : `older than the newest ${n}`}. You can’t go back further than the backups left in the folder.`;
+const keepHint = (n: number | null) =>
+  n === null
+    ? 'The number of backups kept recorded on this computer can’t be used, so no backup is removed until you choose how many to keep.'
+    : `Each new backup, once safely written, removes the ones ${n === 1 ? 'made before it' : `older than the newest ${n}`}. You can’t go back further than the backups left in the folder.`;
 
 /** The numbers of backups offered to keep, with the one set now among them. */
-function keepChoices(now: number): number[] {
-  return [...new Set([...BACKUP_KEEPS, now])].filter((n) => n >= BACKUP_KEEP_MIN && n <= BACKUP_KEEP_MAX).sort((a, b) => a - b);
+function keepChoices(now: number | null): number[] {
+  return [...new Set([...BACKUP_KEEPS, ...(now === null ? [] : [now])])]
+    .filter((n) => n >= BACKUP_KEEP_MIN && n <= BACKUP_KEEP_MAX)
+    .sort((a, b) => a - b);
 }
 const BACKUP_KEEPS = [1, 2, 3, 5, 7, 10, 14, 20, 30, 50];
 

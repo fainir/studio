@@ -16,11 +16,13 @@ import {
   type EntryQuery,
   pinState,
   type PinState,
-  hasCollections
+  hasCollections,
+  placedQuery,
+  SKIP_SHOWN_PROP
 } from '@shared/entry-feed';
 import { findEntry } from '@shared/collections';
 import { openPost } from '../../lib/actions';
-import { resolveRef, placedFeedRows, sampleQuery } from '@shared/model';
+import { resolveRef, placedFeedRows, sampleQuery, sampleTree, treeFor } from '@shared/model';
 
 /** Open the Content panel, where a collection's entries are written and published, or a blog is started. */
 function openContentPanel() {
@@ -202,7 +204,10 @@ export function ComputedList({
   const inLayout = place?.ref.owner.kind === 'template';
   const sample =
     templateMode && inLayout && !place!.ref.instancePath.length ? { entryId: templateMode.entryId, nodeId: place!.ref.nodeId } : undefined;
-  const raw = placedFeedRows(state, schema, place?.ref.owner, properties, props, sample) as unknown as Array<{
+  // The placement itself when it is on its page or layout, not inside a design: a feed there may leave out what the
+  // feeds above it list (#5748).
+  const placementId = place && !place.ref.instancePath.length ? place.ref.nodeId : undefined;
+  const raw = placedFeedRows(state, schema, place?.ref.owner, properties, props, sample, placementId) as unknown as Array<{
     id: string;
     title: string;
     date?: string;
@@ -216,10 +221,21 @@ export function ComputedList({
     // placement reads it there (a category read from that entry, say).
     const layoutId = inLayout ? place!.ref.owner.id : undefined;
     const shown = layoutId && sample?.entryId ? sampleQuery(state, layoutId, sample.entryId, sample.nodeId, properties) : undefined;
-    const query = shown ?? entryQuery(properties, props);
+    const chosen = shown ?? entryQuery(properties, props);
     // A layout read of the entry with no entry to read it on: the rows are every entry's, so no count is given.
     const unread = !!layoutId && !shown && ENTRY_QUERY_PROPS.some((k) => isEntryBinding(props[k]));
     const where = layoutId ? { entry: { collectionId: layoutId, entryId: sample?.entryId ?? '' } } : {};
+    // Less what the feeds placed above it list, where it asks to and its page is known (#5748): the count, the fixes
+    // and the summary all read it so.
+    const pageTree =
+      !chosen.skipShown || !place || place.ref.owner.kind === 'component'
+        ? undefined
+        : layoutId
+          ? sample?.entryId
+            ? sampleTree(state, layoutId, sample.entryId)
+            : undefined
+          : treeFor(state, place.ref.owner);
+    const query = placedQuery(state, pageTree, placementId, chosen, where);
     const collection = feedCollection(state, query, where);
     const named = collection?.settings.name ?? 'the blog';
     // Every entry that could show here, before the placement's own number and the list's limit; and the same with the
@@ -281,6 +297,23 @@ export function ComputedList({
       unlisted: `The pinned entry, “${pinned?.entry.title}”, has no page on the site.`,
       here: 'The pinned entry is the one this page shows, and a list leaves that one out.'
     };
+    // Every entry it could show is one a feed above it lists, which it leaves out (#5748): showing them here too fills it.
+    const skippedAll =
+      !!query.except?.length &&
+      !!collection &&
+      listedEntries(state, { ...query, except: undefined }, where, Number.isFinite(limit) ? limit : undefined).entries.length > 0;
+    const skippedEmpty: ComputedEmpty = {
+      text: 'Every entry it could show is already listed by a section above it, and this list leaves those out.',
+      ...(setProps && !bound(SKIP_SHOWN_PROP)
+        ? { action: { label: 'Show them here too', run: () => setProps({ [SKIP_SHOWN_PROP]: false }, 'Show entries shown above') } }
+        : {})
+    };
+    // What else it leaves out, for the line under its rows.
+    const skips = !!query.skipShown && !query.entry;
+    const leftOut = [
+      ...(inLayout ? ['the entry whose page shows the list'] : []),
+      ...(skips ? ['the entries listed by sections above it'] : [])
+    ];
     const empty: ComputedEmpty = !hasCollections(state)
       ? {
           text: 'This site has no blog or other collection yet. Start one in Content.',
@@ -312,31 +345,36 @@ export function ComputedList({
             ? filterFix({ category: '' }, 'Show every category', `${named} has no category called “${query.category}”.`)
             : missingTerm('tags', query.tag)
               ? filterFix({ tag: '' }, 'Show every tag', `${named} has no tag called “${query.tag}”.`)
-              : !published
-                ? {
-                    text: `Nothing in ${named} is published yet. Drafts don’t show.`,
-                    action: { label: 'Open Content', run: openContentPanel }
-                  }
-                : withHere > 0 &&
-                    (query.category || query.tag) &&
-                    fix(both ? { category: '', tag: '' } : query.category ? { category: '' } : { tag: '' }, 'x')
-                  ? filterFix(
-                      both ? { category: '', tag: '' } : query.category ? { category: '' } : { tag: '' },
-                      both ? 'Clear both filters' : query.category ? 'Show every category' : 'Show every tag',
-                      `The only published entry ${[inWords, taggedWords].filter(Boolean).join(' and ')} is the one this page shows, and a list leaves that one out.`
-                    )
-                  : withHere > 0
-                    ? {
-                        text: `The only published entry${query.category || query.tag ? ` ${[inWords, taggedWords].filter(Boolean).join(' and ')}` : ` in ${named}`} is the one this page shows, and a list leaves that one out. ${another}`,
-                        action: { label: 'Open Content', run: openContentPanel }
-                      }
-                    : query.category || query.tag
-                      ? filterFix(
-                          both ? { category: '', tag: '' } : query.category ? { category: '' } : { tag: '' },
-                          both ? 'Clear both filters' : query.category ? 'Show every category' : 'Show every tag',
-                          `${named} has nothing published ${[inWords, taggedWords].filter(Boolean).join(' and ')}.`
-                        )
-                      : { text: `Nothing in ${named} can show here. ${another}`, action: { label: 'Open Content', run: openContentPanel } };
+              : skippedAll
+                ? skippedEmpty
+                : !published
+                  ? {
+                      text: `Nothing in ${named} is published yet. Drafts don’t show.`,
+                      action: { label: 'Open Content', run: openContentPanel }
+                    }
+                  : withHere > 0 &&
+                      (query.category || query.tag) &&
+                      fix(both ? { category: '', tag: '' } : query.category ? { category: '' } : { tag: '' }, 'x')
+                    ? filterFix(
+                        both ? { category: '', tag: '' } : query.category ? { category: '' } : { tag: '' },
+                        both ? 'Clear both filters' : query.category ? 'Show every category' : 'Show every tag',
+                        `The only published entry ${[inWords, taggedWords].filter(Boolean).join(' and ')} is the one this page shows, and a list leaves that one out.`
+                      )
+                    : withHere > 0
+                      ? {
+                          text: `The only published entry${query.category || query.tag ? ` ${[inWords, taggedWords].filter(Boolean).join(' and ')}` : ` in ${named}`} is the one this page shows, and a list leaves that one out. ${another}`,
+                          action: { label: 'Open Content', run: openContentPanel }
+                        }
+                      : query.category || query.tag
+                        ? filterFix(
+                            both ? { category: '', tag: '' } : query.category ? { category: '' } : { tag: '' },
+                            both ? 'Clear both filters' : query.category ? 'Show every category' : 'Show every tag',
+                            `${named} has nothing published ${[inWords, taggedWords].filter(Boolean).join(' and ')}.`
+                          )
+                        : {
+                            text: `Nothing in ${named} can show here. ${another}`,
+                            action: { label: 'Open Content', run: openContentPanel }
+                          };
     const filters = [inWords, taggedWords].filter(Boolean).join(', ');
     // A layout with no entry to show it on: which entries appear depends on that entry, so none are listed as if they did.
     const unresolved = !!layoutId && !shown;
@@ -377,7 +415,7 @@ export function ComputedList({
                     : `Fills itself from ${named}${filters ? `, ${filters}` : ''}, ${ordered ? 'in collection order' : 'newest first'}.`
           }
           opens={single ? 'Select the entry to open it in Content.' : 'Select one to open it in Content.'}
-          rule={`Drafts are left out${inLayout ? ', and so is the entry whose page shows the list' : ''}.`}
+          rule={`Drafts are left out${leftOut.length ? `, and so ${skips ? 'are' : 'is'} ${leftOut.join(' and ')}` : ''}.`}
           empty={empty}
         />
       </div>

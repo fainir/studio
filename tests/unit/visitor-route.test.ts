@@ -1,0 +1,167 @@
+/**
+ * The editor's side of Get started's route to the site's form (#5878): a practice send in Preview kept as a rehearsal
+ * for the page it was on, what the live site sends to noted while the host is up to date, the owner's word that a real
+ * one arrived kept for the destination it went through, all for the opening they happened in, and kept in its
+ * workspace file. The editor itself sends nothing.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ProjectSnapshot } from '@shared/api';
+import type { FirstStepsOutcome, FirstStepsRecord, VisitorActionRecord } from '@shared/first-steps';
+import type { PreviewAt, VisitorHost, VisitorRoute } from '@pipeline/visitor-action';
+import type { ProjectState } from '@shared/types';
+import { createStarterState } from '@catalogue/starters';
+import { installComponent, makeInstance } from '@engine/install';
+import { applyOperations } from '@pipeline/apply';
+import { firstStepsStart } from '@shared/first-steps';
+
+const saved: unknown[] = [];
+vi.stubGlobal('window', {
+  builder: {
+    project: {
+      saveLocalState: async (state: unknown) => void saved.push(state),
+      apply: () => new Promise(() => undefined)
+    }
+  },
+  platform: 'darwin',
+  addEventListener: () => undefined,
+  removeEventListener: () => undefined
+});
+vi.stubGlobal('requestAnimationFrame', (f: () => void) => setTimeout(f, 0));
+
+interface EditorState {
+  snapshot: ProjectSnapshot | null;
+  firstSteps: FirstStepsRecord | null;
+}
+const load = (path: string) => import(/* @vite-ignore */ path);
+const store = (await load('../../src/renderer/src/store')) as {
+  getState: () => EditorState;
+  setState: (p: Partial<EditorState> & Record<string, unknown>) => void;
+};
+// Typed here, not by importing the module, so the type check's node project never takes in the renderer.
+const lib = (await load('../../src/renderer/src/lib/visitor-route')) as {
+  visitorHostOf: (snap: Pick<ProjectSnapshot, 'publishStatus'> | null | undefined) => VisitorHost | null;
+  routeFor: (
+    state: ProjectState,
+    record: VisitorActionRecord | undefined,
+    outcome: FirstStepsOutcome | undefined,
+    host: VisitorHost | null
+  ) => VisitorRoute;
+  currentRoute: () => VisitorRoute | null;
+  updateVisitor: (patch: Partial<VisitorActionRecord>) => void;
+  noteFormPractised: (opening: string | undefined, at: PreviewAt | null) => void;
+  noteLiveDestinations: () => void;
+  confirmVisitorAction: (opening: string | undefined, print: string) => { undo: () => void } | null;
+};
+
+const OPENING = 'opening#1';
+const QUOTES = { provider: 'endpoint', endpoint: 'https://forms.example.com/f/quotes' };
+
+/** A site with a quote form on its Quote page, with `props`. */
+function site(props: Record<string, unknown>): { state: ProjectState; nodeId: string } {
+  const state = applyOperations(createStarterState('blank', 'Harbour Plumbing', false), [
+    { type: 'page.create', pageId: 'pg_quote', title: 'Quote', route: '/quote/' }
+  ]).state;
+  const def = state.components[installComponent(state, 'contact.form')];
+  const node = makeInstance(def, props);
+  state.pages.pg_quote.nodes[node.id] = node;
+  state.pages.pg_quote.rootIds.push(node.id);
+  return { state, nodeId: node.id };
+}
+
+function open(state: ProjectState, publishStatus: ProjectSnapshot['publishStatus'] = null) {
+  store.setState({
+    snapshot: { state, revision: 1, workspaceKey: OPENING, publishStatus } as unknown as ProjectSnapshot,
+    firstSteps: { start: firstStepsStart(state, []) }
+  });
+}
+
+const visitor = () => store.getState().firstSteps?.visitor;
+
+describe('the editor’s record of the form’s route (#5878)', () => {
+  beforeEach(() => {
+    saved.length = 0;
+    store.setState({ snapshot: null, firstSteps: null });
+  });
+
+  it('keeps a practice send as a rehearsal only on a page that shows the form, once it can send', () => {
+    const unset = site({});
+    open(unset.state);
+    lib.noteFormPractised(OPENING, { pageId: 'pg_quote' });
+    expect(visitor()?.rehearsed).toBeUndefined();
+
+    const { state } = site(QUOTES);
+    open(state);
+    lib.noteFormPractised(OPENING, { pageId: state.site.homePageId });
+    lib.noteFormPractised(OPENING, null);
+    expect(visitor()?.rehearsed).toBeUndefined();
+    // Another opening's practice is none of this one's.
+    lib.noteFormPractised('opening#2', { pageId: 'pg_quote' });
+    expect(visitor()?.rehearsed).toBeUndefined();
+    lib.noteFormPractised(OPENING, { pageId: 'pg_quote' });
+    expect(visitor()?.rehearsed).toBe(lib.currentRoute()!.print);
+    expect(lib.currentRoute()!.stage).toBe('rehearsed');
+    // Kept in the project's workspace file, the only thing the editor sends anywhere.
+    expect(saved.at(-1)).toEqual({ firstSteps: store.getState().firstSteps });
+  });
+
+  it('keeps the owner’s word for the destination it went through, only while the live site sends there, with an Undo', () => {
+    const unset = site({});
+    open(unset.state);
+    expect(lib.confirmVisitorAction(OPENING, '[]')).toBeNull();
+    expect(visitor()?.confirmed).toBeUndefined();
+
+    const { state, nodeId } = site(QUOTES);
+    const url = 'https://harbour-plumbing.example.net/';
+    const status = (s: 'live' | 'changes') => ({ hostTarget: { provider: 'netlify', url, state: s } }) as ProjectSnapshot['publishStatus'];
+    open(state, status('changes'));
+    const [dest] = lib.currentRoute()!.places.map((p) => p.print);
+    // The live site was never seen up to date: a test now could go somewhere else.
+    expect(lib.currentRoute()!.stage).toBe('unpublished');
+    expect(lib.confirmVisitorAction(OPENING, dest)).toBeNull();
+    // Up to date: what the forms send to now is what the live site has.
+    store.setState({ snapshot: { ...store.getState().snapshot!, publishStatus: status('live') } });
+    lib.noteLiveDestinations();
+    expect(visitor()?.live).toEqual({ contact: lib.currentRoute()!.print });
+    expect(lib.currentRoute()!.stage).toBe('live');
+    expect(lib.confirmVisitorAction('opening#2', dest)).toBeNull();
+    // A destination none of the forms has is not confirmed.
+    expect(lib.confirmVisitorAction(OPENING, '["contact","endpoint","https://elsewhere.example.com/"]')).toBeNull();
+    const done = lib.confirmVisitorAction(OPENING, dest);
+    expect(done).toEqual({ undo: expect.any(Function) });
+    expect(Object.keys(visitor()?.confirmed ?? {})).toEqual([dest]);
+    expect(lib.currentRoute()!.stage).toBe('confirmed');
+
+    // Where it sends changed, and isn't published: the live site still sends to the old endpoint.
+    const moved = structuredClone(state);
+    const node = moved.pages.pg_quote.nodes[nodeId];
+    if (node.kind !== 'instance') throw new Error('the quote form is a placement');
+    node.props.endpoint = 'https://forms.example.com/f/new-quotes';
+    store.setState({ snapshot: { ...store.getState().snapshot!, state: moved, publishStatus: status('changes') } });
+    lib.noteLiveDestinations();
+    expect(lib.currentRoute()!.stage).toBe('unpublished');
+    // Published: a fresh test is asked for.
+    store.setState({ snapshot: { ...store.getState().snapshot!, publishStatus: status('live') } });
+    lib.noteLiveDestinations();
+    expect(lib.currentRoute()!.stage).toBe('changed');
+
+    // Undo takes back that confirmation alone, keeping one made since; then nothing is left.
+    lib.updateVisitor({ confirmed: { ...visitor()?.confirmed, '["contact","web3forms","k"]': '2026-12-14T09:05:00.000Z' } });
+    done!.undo();
+    expect(Object.keys(visitor()?.confirmed ?? {})).toEqual(['["contact","web3forms","k"]']);
+    lib.updateVisitor({ confirmed: undefined });
+    expect('confirmed' in visitor()!).toBe(false);
+  });
+
+  it('reads the host from the publish status, and works the route out once for the same project', () => {
+    expect(lib.visitorHostOf(null)).toBeNull();
+    expect(
+      lib.visitorHostOf({
+        publishStatus: { hostTarget: { provider: 'netlify', url: 'https://x.example.net/', checkFailed: 'HTTP 500' } }
+      } as unknown as ProjectSnapshot)
+    ).toEqual({ provider: 'netlify', url: 'https://x.example.net/', checkFailed: 'HTTP 500' });
+    const { state } = site(QUOTES);
+    const a = lib.routeFor(state, undefined, undefined, { provider: 'netlify' });
+    expect(lib.routeFor(state, undefined, undefined, { provider: 'netlify' })).toBe(a);
+    expect(lib.routeFor(state, undefined, 'live', { provider: 'netlify' })).not.toBe(a);
+  });
+});

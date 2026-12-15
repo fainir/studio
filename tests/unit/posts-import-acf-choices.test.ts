@@ -391,7 +391,11 @@ describe('ACF select and radio choices (#6205)', () => {
   it('keeps every value of a repeated select, each with ACF’s label, as a list of choices (#6204)', async () => {
     const twice = (id: number, title: string, slug: string, values: string[]) =>
       home(id, title, slug, values.map((v) => meta('floor_label', v)).join('') + meta('_floor_label', 'field_floor'));
-    const file = wxr([twice(1, 'Grove cottage', 'grove-cottage', ['g', 'lg']), twice(2, 'Mill loft', 'mill-loft', ['lg']), ...definitions()]);
+    const file = wxr([
+      twice(1, 'Grove cottage', 'grove-cottage', ['g', 'lg']),
+      twice(2, 'Mill loft', 'mill-loft', ['lg']),
+      ...definitions()
+    ]);
     const { plan, state } = await importInto(createStarterState('business', 'Studio', false), file);
     expect(postImportPreview('r', plan).customFields!.find((f) => f.key === 'floor_label')).toMatchObject({ type: 'enum', list: true });
     const options = [NONE, { value: 'g', label: 'Ground floor' }, { value: 'lg', label: 'Lower ground' }];

@@ -1422,7 +1422,7 @@ export function assetDropRefusal(assetId: string, snap: ProjectSnapshot | null =
  * Put a library image in one image on the page (see lib/image-drop): an empty one is filled, a chosen one replaced for
  * that use alone, with the image's suggested alt text. One change, written only on `revision`, the project the drag
  * found the image in; the element is then selected with its inspector open at the field, while the author is still
- * where it was dropped. Returns whether the image was put there.
+ * where it was dropped. A drop on the image it shows already changes nothing. Returns whether the image is there.
  */
 export async function dropAsset(assetId: string, target: ImageTarget, revision: number): Promise<boolean> {
   const start = getState();
@@ -1434,8 +1434,11 @@ export async function dropAsset(assetId: string, target: ImageTarget, revision: 
   }
   const field = target.field;
   if (!field) return false;
-  const name = snap.state.assets.assets[assetId].name.trim() || 'the image';
+  // The picture it shows already is left alone, as the image picker leaves it: the ID written again would take the
+  // library's suggested alt text in place of this use's own, and its Decorative choice with it.
+  if (target.shows === assetId) return true;
   const owner = target.owner;
+  const name = snap.state.assets.assets[assetId].name.trim() || 'the image';
   const r = await commitOps(
     imageDropOps(owner, field, assetId),
     target.unfilled ? `Place ${name}` : `Replace with ${name}`,

@@ -136,7 +136,15 @@ export function PartInspector({
       ? { entryId: templateMode.entryId, nodeId: parent.nodeId }
       : undefined;
   const feedRows = listSchema?.feed
-    ? placedFeedRows(state, listSchema, parent?.owner, def.properties, inst.props as Record<string, unknown>, sample)
+    ? placedFeedRows(
+        state,
+        listSchema,
+        parent?.owner,
+        def.properties,
+        inst.props as Record<string, unknown>,
+        sample,
+        parent && !parent.instancePath.length ? parent.nodeId : undefined
+      )
     : undefined;
   // A list the outer design fills in from one of its own properties is not this placement's to list here.
   const ownList = listProp ? (inst.props[listProp] ?? listSchema?.default) : undefined;

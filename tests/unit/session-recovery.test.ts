@@ -290,11 +290,532 @@ describe('an interrupted save that cannot be read (#1435)', () => {
     expect((await reopen(dir)).state.site.name).toBe('Persist');
   });
 
-  it('opens a project whose journal is read but empty, as before', async () => {
+  it('opens a project whose journal is empty, setting it aside as a save that may have been part way (#6425)', async () => {
     const { dir, s } = await make();
     await s.close();
     writeFileSync(join(dir, '.siteorigin', 'journal.json'), '');
-    expect((await reopen(dir)).state.site.name).toBe('Persist');
+    const again = await reopen(dir);
+    expect(again.state.site.name).toBe('Persist');
+    expect(again.recoveryNotes.join(' ')).toMatch(/Part of it may already be in your files/);
+    expect(again.saveFailure).toMatchObject({ kind: 'partial' });
+    expect(existsSync(join(dir, '.siteorigin', 'journal.json'))).toBe(false);
+    const aside = readdirSync(join(dir, '.siteorigin/recovery')).filter((f) => f.startsWith('journal-'));
+    expect(aside.map((f) => readFileSync(join(dir, '.siteorigin/recovery', f), 'utf8'))).toEqual(['']);
+  });
+});
+
+/**
+ * A save of three documents (#6425) stopped after the first two were replaced, before the third: its journal and the
+ * versions it was writing as the crash left them.
+ */
+async function stoppedPartWay() {
+  const { dir, s } = await make();
+  const [first, second] = s.state.site.pageOrder;
+  await s.close();
+  const paths = [`siteorigin/pages/${first}.json`, `siteorigin/pages/${second}.json`, SITE];
+  const before = paths.map((p) => readFileSync(join(dir, p), 'utf8'));
+  const after = before.map((t, i) =>
+    toJson({ ...JSON.parse(t), ...(i < 2 ? { title: `Sunrise at 8 (${i})` } : { description: 'Sunrise at 8' }) })
+  );
+  for (const t of after) writeFileSync(join(dir, '.siteorigin/history/blobs', `${sha(t)}.json`), t);
+  const journal = JSON.stringify({
+    schemaVersion: SCHEMA_VERSION,
+    writes: paths.map((path, i) => ({ path, blob: sha(after[i]), before: sha(before[i]) })),
+    deletes: []
+  });
+  writeFileSync(join(dir, '.siteorigin/journal.json'), journal);
+  writeFileSync(join(dir, paths[0]), after[0]);
+  writeFileSync(join(dir, paths[1]), after[1]);
+  return { dir, paths, before, after, journal };
+}
+
+describe('an interrupted save stopped part way (#6425)', () => {
+  it('stops opening on a version it cannot read just now, keeping the save to finish once it can', async () => {
+    const { dir, paths, before, after, journal } = await stoppedPartWay();
+    const real = fsp.readFile.bind(fsp) as (...args: unknown[]) => Promise<unknown>;
+    let failed = 0;
+    vi.spyOn(fsp, 'readFile').mockImplementation((async (...args: unknown[]) => {
+      if (!failed && String(args[0]).endsWith(`${sha(after[0])}.json`)) {
+        failed++;
+        throw Object.assign(new Error('injected read failure'), { code: 'EIO' });
+      }
+      return real(...args);
+    }) as typeof fsp.readFile);
+    await expect(reopen(dir)).rejects.toThrow(/could not be read just now/);
+    expect(failed).toBe(1);
+    vi.restoreAllMocks();
+    // Nothing was set aside or changed: the journal waits for an opening that can finish it.
+    expect(readFileSync(join(dir, '.siteorigin/journal.json'), 'utf8')).toBe(journal);
+    expect(readFileSync(join(dir, paths[2]), 'utf8')).toBe(before[2]);
+    expect(existsSync(join(dir, '.siteorigin/recovery/partial-save.json'))).toBe(false);
+    const again = await reopen(dir);
+    for (const [i, p] of paths.entries()) expect(readFileSync(join(dir, p), 'utf8')).toBe(after[i]);
+    expect(again.state.site.description).toBe('Sunrise at 8');
+    expect(again.saveFailure).toBeNull();
+    expect(existsSync(join(dir, '.siteorigin/journal.json'))).toBe(false);
+  });
+
+  it('sets a damaged journal aside saying part of it may be in the files, and says so until they are checked', async () => {
+    const { dir, journal } = await stoppedPartWay();
+    writeFileSync(join(dir, '.siteorigin/journal.json'), journal.slice(0, journal.length / 2));
+    const again = await reopen(dir);
+    const notes = again.recoveryNotes.join(' ');
+    expect(notes).toMatch(/Part of it may already be in your files/);
+    expect(notes).not.toMatch(/not changed/);
+    expect(again.saveFailure).toMatchObject({ kind: 'partial' });
+    // Where what is left of it was kept is said.
+    const aside = readdirSync(join(dir, '.siteorigin/recovery')).filter((f) => f.startsWith('journal-'));
+    expect(aside).toHaveLength(1);
+    expect(readFileSync(join(dir, '.siteorigin/recovery', aside[0]), 'utf8')).toBe(journal.slice(0, journal.length / 2));
+    expect(again.saveFailure!.message).toContain(`.siteorigin/recovery/${aside[0]}`);
+    await again.close();
+    // Every opening says so until the files are checked.
+    const later = await reopen(dir);
+    expect(later.saveFailure).toMatchObject({ kind: 'partial' });
+    expect(await later.settlePartialSave()).toEqual({ ok: true });
+    expect(later.saveFailure).toBeNull();
+    await later.close();
+    expect((await reopen(dir)).saveFailure).toBeNull();
+  });
+
+  it('names the files a save missing data may already have changed, and says nothing changed when none had', async () => {
+    const { dir, paths, after } = await stoppedPartWay();
+    rmSync(join(dir, '.siteorigin/history/blobs', `${sha(after[2])}.json`));
+    // One it replaced has been saved again since by another editor, with other formatting: it is still not as it was.
+    writeFileSync(join(dir, paths[0]), JSON.stringify(JSON.parse(after[0])));
+    const again = await reopen(dir);
+    const notes = again.recoveryNotes.join(' ');
+    expect(notes).toContain(`It may already have changed ${paths[0]}, ${paths[1]},`);
+    expect(notes).not.toMatch(/not changed/);
+    expect(again.saveFailure).toMatchObject({ kind: 'partial', message: expect.stringContaining(paths[1]) });
+
+    const untouched = await stoppedPartWay();
+    writeFileSync(join(untouched.dir, untouched.paths[0]), untouched.before[0]);
+    writeFileSync(join(untouched.dir, untouched.paths[1]), untouched.before[1]);
+    rmSync(join(untouched.dir, '.siteorigin/history/blobs', `${sha(untouched.after[2])}.json`));
+    const clean = await reopen(untouched.dir);
+    expect(clean.recoveryNotes.join(' ')).toMatch(/Your files were not changed/);
+    expect(clean.saveFailure).toBeNull();
+  });
+
+  it('sets aside a journal naming a file it should not touch as one that may have been part way', async () => {
+    const { dir, paths, after } = await stoppedPartWay();
+    writeFileSync(
+      join(dir, '.siteorigin/journal.json'),
+      JSON.stringify({
+        schemaVersion: SCHEMA_VERSION,
+        writes: [paths[0], paths[0]].map((path) => ({ path, blob: sha(after[0]), before: null })),
+        deletes: []
+      })
+    );
+    const again = await reopen(dir);
+    expect(again.recoveryNotes.join(' ')).toMatch(/Part of it may already be in your files/);
+    expect(again.saveFailure).toMatchObject({ kind: 'partial' });
+  });
+
+  it('stops opening on a version of a finished AI change it cannot read just now, never undoing the change for it', async () => {
+    const { dir, s } = await make();
+    expect(await s.beginRun('run_t')).toBeNull();
+    const ops = [{ type: 'site.update' as const, name: 'AI name' }];
+    expect((await s.apply({ operations: ops }, { label: 'AI', source: 'ai', runId: 'run_t', history: false })).ok).toBe(true);
+    // The app stops once the completion's journal is in place, before History is.
+    const rename = fsp.rename.bind(fsp);
+    vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
+      if (String(to).endsWith('history.json')) throw Object.assign(new Error('injected crash'), { code: 'EIO' });
+      return rename(from, to);
+    });
+    await s.completeRun('AI: test').catch(() => undefined);
+    vi.restoreAllMocks();
+    const journal = JSON.parse(readFileSync(join(dir, '.siteorigin/journal.json'), 'utf8'));
+    expect(journal.finishRun).toBe('run_t');
+    const step = journal.history.entries.find((e: { runId?: string }) => e.runId === 'run_t');
+    const blob = (Object.values(step.docs)[0] as { after: string }).after;
+    const real = fsp.readFile.bind(fsp) as (...args: unknown[]) => Promise<unknown>;
+    vi.spyOn(fsp, 'readFile').mockImplementation((async (...args: unknown[]) => {
+      if (String(args[0]).endsWith(`${blob}.json`)) throw Object.assign(new Error('injected read failure'), { code: 'EIO' });
+      return real(...args);
+    }) as typeof fsp.readFile);
+    await expect(reopen(dir, 'test', { force: true })).rejects.toThrow(/could not be read just now/);
+    vi.restoreAllMocks();
+    expect(existsSync(join(dir, '.siteorigin/journal.json'))).toBe(true);
+    const again = await reopen(dir, 'test', { force: true });
+    expect(again.state.site.name).toBe('AI name');
+    expect(again.historyInfo().entries.find((e) => e.runId === 'run_t')?.applied).toBe(true);
+  });
+});
+
+describe('a held version that cannot be read just now (#6430)', () => {
+  const CONFLICTS = '.siteorigin/conflicts.json';
+  const blobAt = (dir: string, text: string) => join(dir, '.siteorigin/history/blobs', `${sha(text)}.json`);
+
+  /**
+   * Two documents held in conflict on record, as a closed project leaves them: site.json, whose file has since been put
+   * back to SiteOrigin Studio's version, and a page whose file another author changed.
+   */
+  async function twoHolds() {
+    const { dir, s } = await make();
+    const pagePath = `siteorigin/pages/${Object.keys(s.state.pages)[0]}.json`;
+    await s.close();
+    const siteText = readFileSync(join(dir, SITE), 'utf8');
+    const draft = toJson({ ...read(dir, pagePath), title: 'Private supper Correct 805' });
+    write(dir, pagePath, { ...read(dir, pagePath), title: 'Other author 42' });
+    const other = readFileSync(join(dir, pagePath), 'utf8');
+    writeFileSync(blobAt(dir, siteText), siteText);
+    writeFileSync(blobAt(dir, draft), draft);
+    const record = toJson({
+      conflicts: [
+        { path: SITE, reason: 'Changed outside SiteOrigin Studio.', builder: sha(siteText) },
+        { path: pagePath, reason: 'Changed outside SiteOrigin Studio.', builder: sha(draft) }
+      ]
+    });
+    writeFileSync(join(dir, CONFLICTS), record);
+    return { dir, pagePath, draft, other, record };
+  }
+
+  /**
+   * A page added outside the app while SiteOrigin Studio holds the site without it: both held on record, the page as a
+   * removal (SiteOrigin Studio's version has no such file).
+   */
+  async function removalHeld() {
+    const { dir, s } = await make();
+    const siteBefore = readFileSync(join(dir, SITE), 'utf8');
+    await s.apply({ operations: [{ type: 'page.create', title: 'Added elsewhere' }] }, { label: 'x' });
+    const pageId = Object.values(s.state.pages).find((p) => p.title === 'Added elsewhere')!.id;
+    const pagePath = `siteorigin/pages/${pageId}.json`;
+    await s.close();
+    writeFileSync(blobAt(dir, siteBefore), siteBefore);
+    writeFileSync(
+      join(dir, CONFLICTS),
+      toJson({
+        conflicts: [
+          { path: SITE, reason: 'Changed outside SiteOrigin Studio.', builder: sha(siteBefore) },
+          { path: pagePath, reason: 'Changed outside SiteOrigin Studio.', builder: null }
+        ]
+      })
+    );
+    return { dir, pagePath, page: readFileSync(join(dir, pagePath), 'utf8') };
+  }
+
+  it('does not open, and forgets no choice, while the version held for another file cannot be read', async () => {
+    const { dir, pagePath, draft, other, record } = await twoHolds();
+    const restore = denyAccess(blobAt(dir, draft), 'read');
+    try {
+      await expect(reopen(dir)).rejects.toThrow(/could not be read, so the project was not opened/);
+    } finally {
+      restore();
+    }
+    // Settling site.json saved nothing over the record: the draft's choice is still there to make.
+    expect(readFileSync(join(dir, CONFLICTS), 'utf8')).toBe(record);
+    expect(readFileSync(join(dir, pagePath), 'utf8')).toBe(other);
+    const again = await reopen(dir);
+    expect(again.conflicts.map((c) => c.path)).toEqual([pagePath]);
+    expect((await again.compareConflict(pagePath)).builder).toEqual({ state: 'text', text: draft });
+    expect(readFileSync(join(dir, CONFLICTS), 'utf8')).toContain(sha(draft));
+  });
+
+  it('skips a held version with something other than a file in its place, as one gone, and opens', async () => {
+    const { dir, pagePath, draft } = await twoHolds();
+    rmSync(blobAt(dir, draft));
+    mkdirSync(blobAt(dir, draft));
+    const again = await reopen(dir);
+    expect(again.conflicts.map((c) => c.path)).not.toContain(pagePath);
+  });
+
+  it('never takes a file an interrupted AI run created, and that cannot be read just now, for one already removed', async () => {
+    const { dir, s } = await runWithExternalEdit(true);
+    const pagePath = `siteorigin/pages/${Object.values(s.state.pages).find((p) => p.title === 'AI page')!.id}.json`;
+    const page = readFileSync(join(dir, pagePath), 'utf8');
+    // Crash mid-run, and the page the run created cannot be read as the project reopens.
+    const restore = denyAccess(join(dir, pagePath), 'read');
+    try {
+      await reopen(dir).then(
+        (again) => again.close(),
+        () => undefined
+      );
+    } finally {
+      restore();
+    }
+    // Whatever that opening did, the page is not let go of as removed: it is held, or the run is undone once it can be read.
+    const again = await reopen(dir);
+    const held = again.conflicts.some((c) => c.path === pagePath && c.builderMissing);
+    const undone = !existsSync(join(dir, pagePath));
+    expect(held || undone).toBe(true);
+    if (held) expect(readFileSync(join(dir, pagePath), 'utf8')).toBe(page);
+  });
+
+  it('does not open while the list of files in conflict cannot be read, and leaves it as it was', async () => {
+    const { dir, pagePath, record } = await twoHolds();
+    const restore = denyAccess(join(dir, CONFLICTS), 'read');
+    try {
+      await expect(reopen(dir)).rejects.toThrow(/list of files in conflict .* could not be read/);
+    } finally {
+      restore();
+    }
+    expect(readFileSync(join(dir, CONFLICTS), 'utf8')).toBe(record);
+    expect((await reopen(dir)).conflicts.map((c) => c.path)).toEqual([pagePath]);
+  });
+
+  it('never takes a file it cannot read for one put back to a removal SiteOrigin Studio holds', async () => {
+    const { dir, pagePath } = await removalHeld();
+    const restore = denyAccess(join(dir, pagePath), 'read');
+    try {
+      // However the opening goes with the page unreadable, the removal is still held on record.
+      await reopen(dir).then(
+        (s) => s.close(),
+        () => undefined
+      );
+    } finally {
+      restore();
+    }
+    const record = JSON.parse(readFileSync(join(dir, CONFLICTS), 'utf8'));
+    expect(record.conflicts).toContainEqual(expect.objectContaining({ path: pagePath, builder: null }));
+    const again = await reopen(dir);
+    expect(again.conflicts).toContainEqual(expect.objectContaining({ path: pagePath, builderMissing: true }));
+  });
+
+  it('keeps holding a file it cannot read when the project reads its files back', async () => {
+    const { dir, pagePath, page } = await removalHeld();
+    const s = await reopen(dir);
+    expect(s.conflicts.map((c) => c.path).sort()).toEqual([pagePath, SITE].sort());
+    const restore = denyAccess(join(dir, pagePath), 'read');
+    try {
+      await s.reloadFromDisk();
+    } finally {
+      restore();
+    }
+    expect(s.conflicts).toContainEqual(expect.objectContaining({ path: pagePath, builderMissing: true }));
+    expect(JSON.parse(readFileSync(join(dir, CONFLICTS), 'utf8')).conflicts).toContainEqual(
+      expect.objectContaining({ path: pagePath, builder: null })
+    );
+    expect(readFileSync(join(dir, pagePath), 'utf8')).toBe(page);
+  });
+});
+
+describe('an interrupted AI change whose checkpoint cannot be read as the project opens (#6442)', () => {
+  const MARKER = '.siteorigin/sessions/active-run.json';
+  /** An ordinary edit, then an AI request that renamed the site and stopped with the app (its marker still there). */
+  async function crashedRun() {
+    const { dir, s } = await make();
+    const home = s.state.site.homePageId;
+    expect((await s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Mine' }] }, { label: 'Describe' })).ok).toBe(
+      true
+    );
+    await s.beginRun('run_unread');
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'site.update', name: 'Draft name' }] },
+          { label: 'AI', source: 'ai', runId: 'run_unread', history: false }
+        )
+      ).ok
+    ).toBe(true);
+    const before = read(dir, MARKER).paths[SITE].before as string;
+    await s.releaseLock();
+    return { dir, home, blob: join(dir, '.siteorigin', 'history', 'blobs', `${before}.json`) };
+  }
+
+  it('is never taken for finished: the save is unfinished until Retry rolls it back', async () => {
+    const { dir, home, blob } = await crashedRun();
+    const readable = denyAccess(blob, 'read');
+    let again: ProjectSession;
+    try {
+      again = await reopen(dir);
+      // Left as it is, and still recorded as interrupted: never offered as a conflict that is not there.
+      expect(existsSync(join(dir, MARKER))).toBe(true);
+      expect(read(dir, SITE).name).toBe('Draft name');
+      expect(again.conflicts).toEqual([]);
+      expect(again.saveUnfinished).toBe(true);
+      expect(again.recoveryNotes.join(' ')).toMatch(/could not be read/);
+      expect(again.recoveryNotes.join(' ')).not.toMatch(/changed outside/);
+      // Nothing is decided for the owner meanwhile: no Undo of the earlier edit, no new change.
+      expect((await again.undo()).ok).toBe(false);
+      expect(again.state.pages[home].seo.description).toBe('Mine');
+      expect((await again.apply({ operations: [{ type: 'site.update', name: 'Other' }] }, { label: 'x' })).ok).toBe(false);
+      // A Retry while it still cannot be read says so, and leaves the run to roll back.
+      const retried = await again.retrySave();
+      expect(retried.ok).toBe(false);
+      expect(retried.ok === false && retried.message).toMatch(/could not be read/);
+      expect(retried.ok === false && retried.message).not.toMatch(/written to/);
+      expect(existsSync(join(dir, MARKER))).toBe(true);
+      expect(read(dir, SITE).name).toBe('Draft name');
+    } finally {
+      readable();
+    }
+    expect((await again.retrySave()).ok).toBe(true);
+    expect(again.saveUnfinished).toBe(false);
+    expect(again.state.site.name).toBe('Persist');
+    expect(read(dir, SITE).name).toBe('Persist');
+    expect(existsSync(join(dir, MARKER))).toBe(false);
+    expect(again.state.pages[home].seo.description).toBe('Mine');
+  });
+
+  it('rolls it back on a later reopen once it can be read', async () => {
+    const { dir, blob } = await crashedRun();
+    const readable = denyAccess(blob, 'read');
+    try {
+      const again = await reopen(dir);
+      expect(again.saveUnfinished).toBe(true);
+      await again.close();
+    } finally {
+      readable();
+    }
+    expect(existsSync(join(dir, MARKER))).toBe(true);
+    const later = await reopen(dir);
+    expect(later.saveUnfinished).toBe(false);
+    expect(later.state.site.name).toBe('Persist');
+    expect(read(dir, SITE).name).toBe('Persist');
+    expect(existsSync(join(dir, MARKER))).toBe(false);
+  });
+
+  it('keeps a run whose record cannot be read as unfinished too', async () => {
+    const { dir } = await crashedRun();
+    const readable = denyAccess(join(dir, MARKER), 'read');
+    let again: ProjectSession;
+    try {
+      again = await reopen(dir);
+      expect(again.saveUnfinished).toBe(true);
+      expect(again.recoveryNotes.join(' ')).toMatch(/could not be read/);
+      expect(read(dir, SITE).name).toBe('Draft name');
+    } finally {
+      readable();
+    }
+    expect(existsSync(join(dir, MARKER))).toBe(true);
+    expect((await again.retrySave()).ok).toBe(true);
+    expect(read(dir, SITE).name).toBe('Persist');
+    expect(existsSync(join(dir, MARKER))).toBe(false);
+  });
+
+  it('changes none of its files until every one can be rolled back, so its documents stay in step', async () => {
+    const { dir, s } = await make();
+    await s.beginRun('run_page');
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'page.create', title: 'AI page' }] },
+          { label: 'AI', source: 'ai', runId: 'run_page', history: false }
+        )
+      ).ok
+    ).toBe(true);
+    const marker = read(dir, MARKER);
+    const page = Object.keys(marker.paths).find((p) => p.startsWith('siteorigin/pages/') && marker.paths[p].before === null)!;
+    await s.releaseLock();
+    // The page order the run wrote names the page it added: removing the page alone would leave it naming none.
+    const readable = denyAccess(join(dir, '.siteorigin/history/blobs', `${marker.paths[SITE].before}.json`), 'read');
+    let again: ProjectSession;
+    try {
+      again = await reopen(dir);
+      expect(again.saveUnfinished).toBe(true);
+      expect(existsSync(join(dir, page))).toBe(true);
+    } finally {
+      readable();
+    }
+    expect((await again.retrySave()).ok).toBe(true);
+    expect(existsSync(join(dir, page))).toBe(false);
+    expect(Object.values(again.state.pages).some((p) => p.title === 'AI page')).toBe(false);
+  });
+
+  it('puts back a project file the run changed with Retry, and tells the preview', async () => {
+    const { dir, s } = await make();
+    const quote = 'src/routes/api/quote/+server.js';
+    mkdirSync(join(dir, 'src/routes/api/quote'), { recursive: true });
+    writeFileSync(join(dir, quote), 'v1');
+    await s.beginRun('run_quote');
+    expect(await s.writeRunFiles('run_quote', [{ path: quote, expected: 'v1', next: 'v2' }])).toEqual({ ok: true });
+    const before = read(dir, MARKER).files[quote].before as string;
+    await s.releaseLock();
+    const readable = denyAccess(join(dir, '.siteorigin/history/blobs', `${before}.json`), 'read');
+    let again: ProjectSession;
+    try {
+      again = await reopen(dir);
+      expect(again.saveUnfinished).toBe(true);
+      expect(readFileSync(join(dir, quote), 'utf8')).toBe('v2');
+    } finally {
+      readable();
+    }
+    const told: string[][] = [];
+    again.on('run-files', (paths: string[]) => told.push(paths));
+    expect((await again.retrySave()).ok).toBe(true);
+    expect(readFileSync(join(dir, quote), 'utf8')).toBe('v1');
+    expect(told.flat()).toContain(quote);
+  });
+
+  it('never waits on a version it does not need: one of a file already back as it was', async () => {
+    const { dir, s } = await make();
+    const quote = 'src/routes/api/quote/+server.js';
+    mkdirSync(join(dir, 'src/routes/api/quote'), { recursive: true });
+    writeFileSync(join(dir, quote), 'v1');
+    await s.beginRun('run_back');
+    expect(await s.writeRunFiles('run_back', [{ path: quote, expected: 'v1', next: 'v2' }])).toEqual({ ok: true });
+    expect(await s.writeRunFiles('run_back', [{ path: quote, expected: 'v2', next: 'v1' }])).toEqual({ ok: true });
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'site.update', name: 'Draft name' }] },
+          { label: 'AI', source: 'ai', runId: 'run_back', history: false }
+        )
+      ).ok
+    ).toBe(true);
+    const blob = join(dir, '.siteorigin/history/blobs', `${read(dir, MARKER).files[quote].before}.json`);
+    await s.releaseLock();
+    const readable = denyAccess(blob, 'read');
+    try {
+      const again = await reopen(dir);
+      expect(again.saveUnfinished).toBe(false);
+      expect(again.state.site.name).toBe('Persist');
+    } finally {
+      // Named by nothing once the run is rolled back, it may be collected.
+      if (existsSync(blob)) readable();
+    }
+    expect(existsSync(join(dir, MARKER))).toBe(false);
+    expect(readFileSync(join(dir, quote), 'utf8')).toBe('v1');
+  });
+
+  it('never holds a page it removed as missing: Retry puts it back', async () => {
+    const { dir, s } = await make();
+    expect((await s.apply({ operations: [{ type: 'page.create', title: 'Team', route: '/team/' }] }, { label: 'Add page' })).ok).toBe(true);
+    const team = Object.values(s.state.pages).find((p) => p.title === 'Team')!.id;
+    await s.close();
+    // Recorded as saved by the sweep of an opening.
+    const s2 = await reopen(dir);
+    await s2.beginRun('run_page_gone');
+    const ops = [
+      { type: 'page.remove' as const, pageId: team },
+      { type: 'site.update' as const, name: 'Draft name' }
+    ];
+    expect((await s2.apply({ operations: ops }, { label: 'AI', source: 'ai', runId: 'run_page_gone', history: false })).ok).toBe(true);
+    const before = read(dir, MARKER).paths[SITE].before as string;
+    await s2.releaseLock();
+    const readable = denyAccess(join(dir, '.siteorigin/history/blobs', `${before}.json`), 'read');
+    let again: ProjectSession;
+    try {
+      again = await reopen(dir);
+      expect(again.saveUnfinished).toBe(true);
+      expect(again.conflicts).toEqual([]);
+    } finally {
+      readable();
+    }
+    expect((await again.retrySave()).ok).toBe(true);
+    expect(again.conflicts).toEqual([]);
+    expect(existsSync(join(dir, `siteorigin/pages/${team}.json`))).toBe(true);
+    expect(again.state.pages[team]?.title).toBe('Team');
+    expect(again.state.site.name).toBe('Persist');
+  });
+
+  it('takes a folder in the place of its record as damaged, and opens as before', async () => {
+    const { dir, s } = await make();
+    await s.close();
+    mkdirSync(join(dir, MARKER));
+    const again = await reopen(dir);
+    expect(again.saveUnfinished).toBe(false);
+    expect(again.state.site.name).toBe('Persist');
+  });
+
+  it('rolls back as before when it can be read', async () => {
+    const { dir } = await crashedRun();
+    const again = await reopen(dir);
+    expect(again.saveUnfinished).toBe(false);
+    expect(again.state.site.name).toBe('Persist');
+    expect(existsSync(join(dir, MARKER))).toBe(false);
   });
 });
 
@@ -700,7 +1221,11 @@ describe('history retention and garbage collection (spec 18.4)', () => {
     // Pruned to what fits, not to a single group.
     expect(entries.length).toBeGreaterThanOrEqual(2);
     expect(entries[entries.length - 1].label).toBe('Edit 5');
-    expect(blobs(dir).length).toBeLessThanOrEqual(entries.length + 1);
+    // The pruned steps' blobs are gone: what is left is the kept steps' and the documents' as saved (#6376).
+    const saved = Object.values(
+      (JSON.parse(readFileSync(join(dir, '.siteorigin/saved-documents.json'), 'utf8')) as { docs: Record<string, string> }).docs
+    );
+    expect(blobs(dir).filter((b) => !saved.some((h) => b.startsWith(h))).length).toBeLessThanOrEqual(entries.length + 1);
     expect((await s.undo()).ok).toBe(true);
   });
 

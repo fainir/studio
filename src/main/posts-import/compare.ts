@@ -415,7 +415,11 @@ function comparison(ctx: CompareContext, limit: CompareLimit, pictureKeys: reado
       runs.push({ here: h, incoming: n, ...(same ? { same: true as const } : {}) });
     }
   };
-  const done = (custom?: { same: number; left: number; more: number }): { differs: PostImportDifference[]; compare?: PostImportComparison } => ({
+  const done = (custom?: {
+    same: number;
+    left: number;
+    more: number;
+  }): { differs: PostImportDifference[]; compare?: PostImportComparison } => ({
     differs: ORDER.filter((d) => differs.has(d)),
     ...(fields.length || runs.length || more || custom?.more
       ? {

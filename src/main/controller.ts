@@ -219,8 +219,11 @@ import { LibraryCoordinator } from './controller/library';
 import { PostsImport } from './controller/posts-import';
 import { SourceCoordinator } from './controller/sources';
 import { MediaHostCoordinator } from './controller/media-hosts';
-import { BackupRaced, ProjectBackups, type BackupResult } from './controller/backups';
+import { BACKUP_CONFLICT, BACKUP_FOLDER_REPLACED, BackupRaced, ProjectBackups, type BackupResult } from './controller/backups';
 import { BackupStore, changedDuringCopy } from './project/backup-archive';
+import { otherProjectIn, replacedBackupMessage } from './project/replaced-project';
+import { projectDisplayName } from '@shared/project-name';
+import { folderIdentity } from './site-folder-update';
 import { offMachineCopies, sameDisk, syncedProvider } from './project/backup-status';
 import { copyProjectSource, leaveOutRetiredAssets, writeExportedSources } from './export';
 import { READ_ONLY } from './controller/shared';
@@ -571,6 +574,15 @@ export class Controller {
   /** The open project's automatic backups, and whether it has a copy off this computer (#5514). */
   private readonly backups: ProjectBackups;
 
+  /** Whether the records of automatic backups are still being written: the app waits for them as it quits (#6453). */
+  get backupRecordsBusy(): boolean {
+    return this.backups.writing;
+  }
+
+  backupRecordsSettled(): Promise<void> {
+    return this.backups.recordsSettled();
+  }
+
   private projectBackups(): ProjectBackups {
     return new ProjectBackups({
       store: new BackupStore(() => join(app.getPath('userData'), 'project-backups.json')),
@@ -580,29 +592,56 @@ export class Controller {
         const session = s as ProjectSession;
         if (this.aiBusy()) return 'Wait for the AI to finish, then back up again.';
         if (session.saveUnfinished) return 'A save did not finish. Choose Retry in Project health, then back up again.';
+        // The last backup made before it is the one that holds the site whole (#6425): never pruned for one that may not.
+        if (session.saveFailure?.kind === 'partial')
+          return 'Part of an interrupted save may be in your files, so a backup now could replace the last one made before it. Check them in Project health, then back up again.';
         if (session.saveFailure) return 'A change could not be saved, so a backup would leave it out. Project health says what went wrong.';
+        // A document with two versions to choose between (#6419): a backup copies only the one in the folder, and
+        // pruning would remove the older backups that still hold the other, so none is made until the owner chooses. A
+        // generated file's conflict is left out: the folder holds its edited text and the documents it is made from.
+        if (session.conflicts.some((c) => c.kind === 'canonical')) return BACKUP_CONFLICT;
         return null;
       },
+      // Documents saved before and missing from the folder now (#6376): a backup made from the folder is without them.
+      missing: (s) => (s as ProjectSession).missingHeld(),
       // As Duplicate project copies the project, brief and to-do list and all, but with the files copied outside its writer
       // queue, so a large project's copy never holds a save or a close: a copy a change landed during is thrown away
       // (BackupRaced) and made again. Its sources' settings and retired files are as the project held them as it began.
       capture: async (s, dest, signal) => {
         const session = s as ProjectSession;
         const mark = () => ({ revision: session.revision, epoch: this.lifecycle.changeEpochs.get(session) ?? 0 });
-        // The AI at work, or a save unfinished: what is on disk may not last (an AI request can be called off), so
-        // nothing copied while it is counts. Asked in both turns, as either can start while the files are copied.
-        const unsettled = () => this.aiBusy() || !!session.saveUnfinished || !!session.saveFailure;
+        // The AI at work, a save unfinished or a file in conflict: what is on disk may not last (an AI request can be
+        // called off, a conflict decided the other way), so nothing copied while it is counts. Asked in both turns, as either can start while the files are copied.
+        const unsettled = () =>
+          this.aiBusy() || !!session.saveUnfinished || !!session.saveFailure || session.conflicts.some((c) => c.kind === 'canonical');
         const begun = await session.exclusive(async () => {
           if (this.session !== session) throw new Error('The project was closed before it was backed up.');
+          // Before the lock says whose it is: a folder put in its place from here on is told below.
+          const folder = await folderIdentity(session.dir);
           if (unsettled()) throw new BackupRaced();
           if (!(await session.stillOwner())) throw new Error(session.readOnly?.reason ?? READ_ONLY);
           const sources = await this.sources.sourcesCopyProblem(session);
           if (sources) throw new Error(sources);
-          return { ...mark(), state: session.state, at: Date.now() };
+          return { ...mark(), state: session.state, at: Date.now(), folder };
         });
+        // A different project in the folder (#6449), said as this backup not made: a copy of it is never this project's
+        // backup, nor counted with its backups and pruned for.
+        const replaced = async (dir: string) => {
+          const other = await otherProjectIn(dir, begun.state.manifest.projectId);
+          if (other) throw new Error(replacedBackupMessage(other.name, projectDisplayName(begun.state)));
+        };
         signal.throwIfAborted();
         await copyProjectSource(session.dir, dest, { keepPrivate: true });
         signal.throwIfAborted();
+        // A folder put in this one's place as the copy began, part way through or since has none of its files written
+        // since, so nothing below would tell (#6449). Told by the copy's project (one there only while it was made), the
+        // folder's own (its files replaced around this app's lock, which still reads as its own) and the folder itself
+        // (an older copy of this project, under its ID). None of them reads the lock, so none can fail a good copy on it.
+        await replaced(dest);
+        await replaced(session.dir);
+        const folder = begun.folder && (await folderIdentity(session.dir));
+        // Not there to look at (a drive's moment of trouble) is made again, as a change is.
+        if (folder !== begun.folder) throw folder ? new Error(BACKUP_FOLDER_REPLACED) : new BackupRaced();
         // Whichever writer it was (a save, the AI, an endpoint, another app): a file written since the copy began. A disk
         // that keeps file times only to the second can hide one written in the same second; the revision, below, still
         // tells this app's own saves.
@@ -611,6 +650,8 @@ export class Controller {
         await leaveOutRetiredAssets(dest, begun.state);
         // Every write queued while the files were copied has landed by the time this turn comes.
         const same = await session.exclusive(async () => {
+          // Found taken over or replaced meanwhile (the heartbeat): never backed up as the project it no longer is.
+          if (session.readOnly) throw new Error(session.readOnly.reason);
           const now = mark();
           return this.session === session && !unsettled() && now.revision === begun.revision && now.epoch === begun.epoch;
         });
@@ -1123,6 +1164,10 @@ export class Controller {
 
   retrySave(opening: unknown): Promise<RetrySaveResult> {
     return this.lifecycle.retrySave(opening);
+  }
+
+  settlePartialSave(opening: unknown): Promise<{ ok: boolean; message?: string }> {
+    return this.lifecycle.settlePartialSave(opening);
   }
 
   reloadFromDisk(): Promise<{ ok: boolean; message?: string }> {

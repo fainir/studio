@@ -13,6 +13,9 @@ import { type DocReader, MANIFEST_FILE } from './documents';
 import { lookAt, stampOf } from './stable-read';
 import { type ScannedDoc, settledReader } from './settled-scan';
 import { makeLocalFolder } from '../runtime/cloud-files';
+import { projectDisplayName } from '@shared/project-name';
+import type { ProjectState } from '@shared/types';
+import { otherProjectIn, replacedInfo } from './replaced-project';
 import type { ReadOnlyInfo } from './session-types';
 import { LOCAL_DIR } from './session-shared';
 import {
@@ -41,6 +44,36 @@ const FOLDER_GONE: ReadOnlyInfo = {
   canUnlock: false
 };
 
+/** The project in this session's folder, when it is a different one from the session's own (#6368). */
+async function otherProjectHere(session: LockHost): Promise<{ name: string } | null> {
+  // An opening that lost its lock before reading the project has no ID to compare.
+  const mine = (session.state as ProjectState | undefined)?.manifest.projectId;
+  return mine ? otherProjectIn(session.dir, mine) : null;
+}
+
+/**
+ * A different project found in this session's folder (#6368): the session is made what a folder gone makes it,
+ * read-only for good and saying why, so it never writes again, never reads the other project as its own, and has
+ * nothing to unlock. A lock of its own still in the folder (the files were replaced around it) is taken out under the
+ * claim, as closing would, so the other project is not left locked.
+ */
+export async function noteReplaced(session: LockHost, other: string, claimed = !!session.fence?.claimed) {
+  if (session.folderGone) return;
+  session.folderGone = true;
+  session.readOnly = replacedInfo(other, projectDisplayName(session.state));
+  session.stopHeartbeat();
+  if (session.lockState === 'held' && claimed) {
+    const lockPath = session.local('lock.json');
+    const seen = await readLock(lockPath).catch(() => null);
+    if (seen && parseLock(seen.text)?.token === session.lockToken) await removeIfUnchanged(lockPath, seen).catch(() => undefined);
+  }
+  if (session.lockState === 'held') session.lockState = 'released';
+  session.lockToken = null;
+  // As for a takeover: whatever is writing into the folder, or running there, stops.
+  session.emit('lock-lost');
+  session.emit('history');
+}
+
 /**
  * What opening and locking a project needs of the project session: ProjectSession itself, as its delegates hand it
  * over (session.ts checks that it has each of these).
@@ -56,6 +89,7 @@ export interface LockHost {
   heartbeat: NodeJS.Timeout | null;
   lastBeat: number;
   local: (...parts: string[]) => string;
+  noteReplaced: (other: string, claimed?: boolean) => Promise<void>;
   lockOwner: string | null;
   lockState: 'none' | 'held' | 'released';
   lockToken: string | null;
@@ -64,6 +98,7 @@ export interface LockHost {
   scanned: Map<string, ScannedDoc> | null;
   serialize: <T>(fn: () => Promise<T>, writes?: boolean) => Promise<T>;
   readonly settleMs: number;
+  readonly state: ProjectState;
   startHeartbeat: () => void;
   stopHeartbeat: () => void;
   withOwnClaim: <T>(fn: (claimed: boolean) => Promise<T>) => Promise<T>;
@@ -238,9 +273,13 @@ export async function withOwnClaim<T>(session: LockHost, fn: (claimed: boolean) 
       session.lockState === 'held'
         ? await claimLock(session.local('lock.json'), session.lockToken!, { holder: session.lockToken!, waitMs: 1000 }).catch(
             async (e: unknown) => {
-              // There is nowhere to make a claim in a folder that is gone.
+              // There is nowhere to make a claim in a folder that is gone, nor one to make in another project's (#6368),
+              // which may hold none of this app's local folders.
               if (await session.checkFolder()) return null;
-              throw e;
+              const other = await otherProjectHere(session);
+              if (!other) throw e;
+              await session.noteReplaced(other.name);
+              return null;
             }
           )
         : null;
@@ -268,8 +307,9 @@ export async function fenced<T>(session: LockHost, fn: () => Promise<T>): Promis
 }
 
 /**
- * Whether the project folder is gone: moved, renamed or deleted while open. Once found gone, this session never writes
- * again (that would make a folder at the old address) and is read-only, saying why, even if the folder comes back.
+ * Whether the project folder is gone: moved, renamed or deleted while open, or found holding a different project
+ * (noteReplaced). Once found gone, this session never writes again (that would make a folder at the old address) and is
+ * read-only, saying why, even if the folder comes back.
  */
 export async function checkFolder(session: LockHost): Promise<boolean> {
   if (session.folderGone) return true;
@@ -336,6 +376,14 @@ export async function checkLock(session: LockHost, claimed = !!session.fence?.cl
   // missing lock was released by a successor (or deleted). Either way this session must not write again, and is
   // never the one to re-create it.
   if (!seen || l!.token !== session.lockToken) {
+    // A different project put where this one was (#6368) is not this project's lock taken or removed: unlocking it
+    // would edit the other project, and reading it would make it this one.
+    const other = await otherProjectHere(session);
+    if (session.lockState !== 'held') return 'unknown';
+    if (other) {
+      await session.noteReplaced(other.name);
+      return 'lost';
+    }
     session.stopHeartbeat();
     session.lockState = 'released';
     session.lockToken = null;
@@ -350,6 +398,9 @@ export async function checkLock(session: LockHost, claimed = !!session.fence?.cl
     session.emit('history');
     return 'lost';
   }
+  // Still this session's lock, but around a different project's files (#6368), looked for at each heartbeat: no more.
+  const replaced = beat ? await otherProjectHere(session) : null;
+  if (replaced && session.lockState === 'held') return (await session.noteReplaced(replaced.name, claimed), 'lost');
   // Only the time changes, never the content, and only under the claim, so a heartbeat never touches a lock that
   // replaced this one. Each beat is later than the last even if this computer's clock steps back.
   if (beat) {

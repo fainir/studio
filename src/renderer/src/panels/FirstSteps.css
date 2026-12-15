@@ -299,6 +299,107 @@
     color: var(--text-2);
     text-wrap: pretty;
   }
+  /* The route to the site's form (#5878), under its step or the finished list: its places, how far it got, and what
+     to do next. */
+  .gs-step.open {
+    background: var(--hover);
+  }
+  .gs-route {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-block: 6px 8px;
+    padding-inline: 31px 6px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .get-started-done .gs-route {
+    align-self: stretch;
+    padding-inline-start: 0;
+  }
+  .gs-route p {
+    margin: 0;
+    text-wrap: pretty;
+  }
+  .gs-route-goal {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .gs-route-ask {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .gs-route-places {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .gs-route-places li {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .gs-route-mark {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 14px;
+    height: 16px;
+  }
+  .gs-route-mark svg {
+    width: 13px;
+    height: 13px;
+  }
+  .gs-route-places li.set .gs-route-mark {
+    color: var(--accent-text);
+  }
+  .gs-route-places li.open .gs-route-mark {
+    color: var(--amber);
+  }
+  .gs-route-place {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .gs-route-label {
+    color: var(--text);
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 6px;
+  }
+  .gs-route-reach {
+    color: var(--text-3);
+  }
+  .gs-route-dest {
+    unicode-bidi: plaintext;
+    overflow-wrap: anywhere;
+  }
+  .gs-route-places li .btn {
+    flex: none;
+  }
+  .gs-route-stage {
+    color: var(--text);
+  }
+  .gs-route-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .gs-route-actions .btn {
+    max-width: 100%;
+  }
+  .gs-route-actions .btn .label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   @media (prefers-reduced-motion: reduce) {
     .get-started-meter span {
       transition: none;

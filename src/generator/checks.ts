@@ -65,7 +65,17 @@ import { entryRoute, findEntry, hasArchivePages, hasDetailPages, type SiteEntry 
 import { resolveArchivePreset } from '@shared/archive-presets';
 import { listCellLabel, listCellText, listFieldRows } from '@shared/list-field';
 import { archivePages, hasArchiveLayout } from '@shared/archives';
-import { ENTRY_QUERY_PROPS, entryQuery, feedCollection, feedRows, listsEntries, pinState } from '@shared/entry-feed';
+import {
+  ENTRY_QUERY_PROPS,
+  entryQuery,
+  feedCollection,
+  feedRows,
+  listedEntries,
+  listsEntries,
+  pinState,
+  placedQuery,
+  SKIP_SHOWN_PROP
+} from '@shared/entry-feed';
 import { withChoiceSources } from '@shared/form-choice-sources';
 import {
   SO_ID_ATTR,
@@ -386,7 +396,8 @@ export function effectiveProps(
   scope: Scope,
   entry?: { collectionId: string; entryId: string },
   listed?: (link: unknown) => boolean,
-  archive?: { collectionId: string }
+  archive?: { collectionId: string },
+  tree?: NodeTree
 ): Record<string, unknown> {
   const props: Record<string, unknown> = {};
   // An archive page's lists read its collection as `$current`, as the generator writes them (its entry feeds, none).
@@ -407,7 +418,13 @@ export function effectiveProps(
     // never bound or stored. It shows what the placement's own values chose.
     if (schema.type === 'list' && schema.feed) {
       // Shaped as the list's own items, as the generator writes them: its ID and declared fields only.
-      const query = entryQuery(def.properties, n.props);
+      // On the page itself (`tree`), leaving out what the feeds above it list when it asks to, as the generator does (#5748).
+      // What the placement chose, by the definition it places (a shipped section is walked as its outline).
+      const chose = entryQuery(
+        (Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : def).properties,
+        n.props
+      );
+      const query = placedQuery(state, tree, n.id, chose, { entry });
       // A password protected collection's entries are left out where the generator leaves them out (#5515).
       const rows = keptBack(state, feedCollection(state, query, { entry }), place) ? [] : feedRows(state, schema, { entry, query });
       props[name] = (listed ? rows.filter((row) => listed(row.pageLink)) : rows).map((row) => ({
@@ -706,7 +723,7 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
         const def = placed?.kind === 'code' ? (visit.outline?.(placed) ?? placed) : placed;
         if (!def || frame.defs.has(def.id)) break;
         // Designs placed from a page get that page's rows handed down (`so_pages`), as the generator writes them.
-        const props = effectiveProps(state, def, n, frame.scope, entry, visit.listed, archive);
+        const props = effectiveProps(state, def, n, frame.scope, entry, visit.listed, archive, frame.def ? undefined : frame.tree);
         if (def.kind === 'managed' && def.tree) {
           const trail = `${frame.scope.trail ?? ''}/${n.id}${frame.scope.item ? `[${String(frame.scope.item.id ?? '')}]` : ''}`;
           // A component inside a design reads the placement's own fields only through the bindings it is given.
@@ -1830,6 +1847,13 @@ function pinFix(
   return `${pinned} ${reason}: ${why === 'draft' ? 'publish it, pin another' : 'pin another'} or set it back to Automatic`;
 }
 
+/** What a feed calls its choice to leave out what the sections above it list (#5748). */
+function skipLabel(def: ComponentDefinition): string {
+  const prop = Object.hasOwn(def.properties, SKIP_SHOWN_PROP) ? def.properties[SKIP_SHOWN_PROP] : undefined;
+  const label: unknown = prop?.label;
+  return typeof label === 'string' && label.trim() ? label.trim() : 'Leave out entries shown above';
+}
+
 /** What fills a design's content list, for a finding about it being empty. */
 function listFix(
   state: ProjectState,
@@ -1837,7 +1861,8 @@ function listFix(
   prop: string,
   schema: Extract<PropSchema, { type: 'list' }>,
   pictures = true,
-  entry?: { collectionId: string; entryId: string }
+  entry?: { collectionId: string; entryId: string },
+  tree?: NodeTree
 ): { what: string; fix: string } {
   const what = ((typeof schema.label === 'string' && schema.label.trim()) || 'items').toLowerCase();
   if (n.listSources && Object.hasOwn(n.listSources, prop))
@@ -1845,6 +1870,18 @@ function listFix(
   const def = schema.feed === 'entries' ? state.components[n.definitionId] : undefined;
   const pinned = def ? pinFix(state, def, n.props, entry) : undefined;
   if (pinned) return { what, fix: pinned };
+  // Every entry it could show is one a section above it lists, which it leaves out (#5748).
+  if (def && tree && Object.hasOwn(tree.nodes, n.id) && tree.nodes[n.id] === n) {
+    const query = entryQuery(def.properties, n.props);
+    if (
+      placedQuery(state, tree, n.id, query, entry ? { entry } : {}).except?.length &&
+      listedEntries(state, query, entry ? { entry } : {}).entries.length
+    )
+      return {
+        what,
+        fix: `Every entry it could show is listed by a section above it: turn off ${skipLabel(def)}, or publish another entry`
+      };
+  }
   if (schema.feed) return { what, fix: `It fills itself from the site’s ${what}: add some` };
   if (schema.pageTeaser) return { what, fix: 'Choose the pages it links to' };
   if (pictures && Object.values(schema.fields).some((f) => f.type === 'image')) return { what, fix: `Choose its ${what} from Assets` };
@@ -1945,7 +1982,8 @@ export function emptySections(state: ProjectState, tree: NodeTree, entry?: { col
         list.prop,
         list.schema,
         placed.kind !== 'code' || PICTURE_SECTIONS.has(placed.componentId),
-        entry
+        entry,
+        tree
       );
       const connected = n.listSources && Object.hasOwn(n.listSources, list.prop) ? list.prop : undefined;
       const connectedNeeds = connected === undefined ? undefined : list.schema.pageTeaser?.link;
@@ -3437,6 +3475,8 @@ export interface RenderedImage {
   field: ImageField | null;
   /** No image is chosen, or the one chosen is no longer in Assets. */
   unfilled: boolean;
+  /** The library image it shows, one inherited from a linked page or a design's default included. */
+  shows?: string;
   /** Left out of the page until it has an image (see Visit.hiddenImage): its parent element in the design shows it. */
   box?: string;
   /**
@@ -3482,6 +3522,9 @@ const imageChosen = (state: ProjectState, v: unknown): boolean => {
   const id = (v as ImageValue | undefined)?.assetId;
   return typeof id === 'string' && !!id && Object.hasOwn(state.assets.assets, id);
 };
+
+/** `shows` of a RenderedImage, for the image value it renders. */
+const showing = (state: ProjectState, v: unknown) => (imageChosen(state, v) ? { shows: (v as ImageValue).assetId! } : {});
 
 /** The repeats above a node in a design, outermost first. */
 export function repeatsAbove(tree: NodeTree, nodeId: string): string[] {
@@ -4124,6 +4167,7 @@ export function renderedImages(state: ProjectState, tree: NodeTree): RenderedIma
       repeats: def?.tree ? repeatsAbove(def.tree, n.id) : [],
       field,
       reads,
+      ...showing(state, value),
       unfilled: hidden || !imageChosen(state, value),
       ...(box ? { box } : {}),
       ...(scope.shownIn
@@ -4197,6 +4241,7 @@ export function renderedImages(state: ProjectState, tree: NodeTree): RenderedIma
             field: at && !files.some((f) => elsewhere.has(f)) ? at : null,
             reads: at,
             unfilled: false,
+            ...showing(state, (r as Record<string, unknown>)[list.field]),
             code: { drawn: true, files, item: true },
             name: schema.fields[list.field]?.label?.trim() || 'Image',
             ...(typeof title === 'string' && title.trim() ? { item: title.trim() } : {})
@@ -4216,6 +4261,7 @@ export function renderedImages(state: ProjectState, tree: NodeTree): RenderedIma
         field: { nodeId: n.id, prop },
         reads: { nodeId: n.id, prop },
         unfilled: !chosen,
+        ...showing(state, value),
         // The page names a picture by its file (see resolveImage): the picture under the pointer is this one only if
         // it shows one of this image's files.
         code: { drawn: showsWithSoImage(def.source ?? '', prop), files: filesOf(value) },

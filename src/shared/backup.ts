@@ -38,7 +38,11 @@ export type OffMachineCopy =
 export interface AutomaticBackup {
   folder: string;
   intervalHours: number;
-  keep: number;
+  /**
+   * How many backups are kept in the folder; null when the number this computer recorded isn't one that can be kept
+   * (isBackupKeep: a record damaged since), so none is removed until the owner chooses one (#6459).
+   */
+  keep: number | null;
   /** The cloud drive the folder syncs to, when it is inside one. */
   provider: string | null;
   /** The folder is on the same disk as the project (null: the folder or the project couldn't be looked at). */
@@ -52,8 +56,23 @@ export interface AutomaticBackup {
   failure: { message: string; at: number } | null;
   /** Why older backups couldn't be removed after the last one was written. */
   pruneProblem: string | null;
+  /** How many files the site uses the newest backup was made without (missing or damaged in the project then). */
+  lacking: number;
+  /**
+   * While the newest backup lacks files, the newest in the folder made with each of them, which are kept too (#6475),
+   * newest first, and how many of those files none in the folder was made with.
+   */
+  lastWith: string[];
+  unheld: number;
   /** A backup is being made now. */
   running: boolean;
+  /** Why the automatic backup that is due is held, while it is (a file in conflict, a save that failed, the AI at work). */
+  waiting?: string;
+  /**
+   * Why this computer couldn't record that the changes saved since the last backup still need one, while it can't
+   * (#6453): should the app quit before that backup is made, the next opening wouldn't know it is owed.
+   */
+  unrecorded?: string;
 }
 
 export interface BackupStatus {
@@ -65,6 +84,8 @@ export interface BackupStatus {
   unavailable?: string;
   /** Still being looked at, just after the project opened: nothing is said yet. */
   checking?: true;
+  /** Why this computer's records of backups couldn't be read, while they can't: nothing is changed in them till then. */
+  unreadable?: string;
 }
 
 export type BackupTone = 'ok' | 'warn' | 'danger';
@@ -86,13 +107,53 @@ export function backupSummary(status: BackupStatus): { tone: BackupTone; title: 
       ? `The project is checked in to a Git repository with a remote at ${c.host}. Commit and push to keep that copy up to date.`
       : `The project folder is in ${c.provider}, which keeps a copy while it syncs.`
   );
+  if (status.unreadable)
+    return {
+      tone: 'danger',
+      title: 'Backup settings couldn’t be read.',
+      detail: [
+        status.unreadable,
+        'They are read again a while from now, and the backups already made stay where they are.',
+        ...(auto ? [autoLine(auto)] : []),
+        ...places
+      ].join(' ')
+    };
   if (auto?.failure)
     return {
       tone: 'danger',
       title: 'The last automatic backup failed.',
-      detail: [auto.failure.message, auto.lastAt ? `The last good backup was made ${when(auto.lastAt)}.` : null, ...places]
+      detail: [
+        auto.failure.message,
+        // Held since (#6419): why the retry isn't made either.
+        auto.waiting && !auto.running ? auto.waiting : null,
+        auto.unrecorded ?? null,
+        // One made without files the site uses isn't called good: what it lacks, and the one that has them, are said.
+        auto.lastAt ? `The last ${auto.lacking ? '' : 'good '}backup was made ${when(auto.lastAt)}.` : null,
+        auto.lacking ? lackingNote(auto.lacking, auto.lastWith, auto.unheld) : null,
+        ...places
+      ]
         .filter(Boolean)
         .join(' ')
+    };
+  // Owed, but not on record (#6453): a quit before the next backup would leave the changes saved since out of it.
+  if (auto?.unrecorded && !auto.running)
+    return {
+      tone: 'warn',
+      title: 'A backup is owed, but couldn’t be recorded.',
+      detail: [auto.unrecorded, auto.waiting ?? null, autoLine(auto), ...places].filter(Boolean).join(' ')
+    };
+  // Held until the owner acts (#6419): the backups in the folder are as they were, and no newer one protects the project.
+  if (auto?.waiting && !auto.running)
+    return {
+      tone: 'warn',
+      title: 'A backup is due, but it is waiting.',
+      detail: [auto.waiting, autoLine(auto), ...places].join(' ')
+    };
+  if (auto?.lacking && !auto.running)
+    return {
+      tone: 'warn',
+      title: 'The newest backup is missing files the site uses.',
+      detail: [autoLine(auto), ...places].join(' ')
     };
   if (backupsOffMachine(auto)) {
     // A cloud drive's folder is off this computer; another disk is only as far from it as the disk is kept.
@@ -135,5 +196,32 @@ function autoLine(auto: AutomaticBackup): string {
     : auto.lastAt !== null
       ? `The last backup was made ${when(auto.lastAt)}. The folder holds ${auto.count} of this project’s backups.`
       : 'No backup has been made yet.';
-  return `${intervalLabel(auto.intervalHours)}, a ZIP file of the project goes to ${where}, and the newest ${auto.keep} are kept. ${now}${auto.pruneProblem ? ` ${auto.pruneProblem}` : ''}`;
+  const lacking = auto.lacking && !auto.running ? ` ${lackingNote(auto.lacking, auto.lastWith, auto.unheld)}` : '';
+  const kept =
+    auto.keep === null
+      ? 'no backup is removed until you choose how many to keep in Backup settings: the number recorded on this computer can’t be used'
+      : `the newest ${auto.keep} are kept`;
+  return `${intervalLabel(auto.intervalHours)}, a ZIP file of the project goes to ${where}, and ${kept}. ${now}${lacking}${auto.pruneProblem ? ` ${auto.pruneProblem}` : ''}`;
+}
+
+/**
+ * What is said of a backup made without `lacking` files the site uses (#6349), of `lastWith`, the newest backups recorded
+ * that were made with them (kept past the number set, #6475), and of how many of them none was made with (`unheld`).
+ */
+export function lackingNote(lacking: number, lastWith: readonly string[], unheld: number): string {
+  const one = lacking === 1;
+  const them = one ? 'it' : 'them';
+  const files = one ? 'a file the site uses' : `${lacking} files the site uses`;
+  const what = `The newest backup was made without ${files}: ${one ? 'it is' : 'they are'} missing or damaged in the project. Open Project health to put ${them} back.`;
+  if (!lastWith.length) return `${what} No backup this computer made in the folder has ${them}.`;
+  const several = lastWith.length > 1;
+  const names =
+    lastWith.length <= 3
+      ? several
+        ? `${lastWith.slice(0, -1).join(', ')} and ${lastWith.at(-1)}`
+        : lastWith[0]
+      : `${lastWith.slice(0, 3).join(', ')} and ${lastWith.length - 3} more`;
+  const kept = `The last ${several ? 'backups' : 'backup'} made with ${unheld ? 'some of them' : them}, ${names}, ${several ? 'are' : 'is'} kept as well until a backup has ${them} again.`;
+  if (!unheld) return `${what} ${kept}`;
+  return `${what} ${kept} No backup this computer made in the folder has the ${unheld === 1 ? 'other one' : `other ${unheld}`}.`;
 }

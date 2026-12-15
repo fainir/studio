@@ -275,7 +275,16 @@ const firstStepsRecord = shape({
   online: opt(bool),
   outcome: opt(oneOf('exported', 'pushed', 'live')),
   folded: opt(bool),
-  hidden: opt(bool)
+  hidden: opt(bool),
+  visitor: opt(
+    shape({
+      goal: opt(oneOf('contact', 'signup')),
+      dismissed: opt(bool),
+      rehearsed: opt(str),
+      live: opt(shape({ contact: opt(str), signup: opt(str) })),
+      confirmed: opt(recordOf(str))
+    })
+  )
 });
 /**
  * The editor's state of an opening, as much of it as changed (LocalWorkspaceState): checked in full, since it is merged
@@ -583,8 +592,9 @@ export const IPC = {
   'project:resync': ch('project.resync'),
   'project:reloadFromDisk': ch('project.reloadFromDisk'),
   'project:retrySave': ch('project.retrySave', str),
+  'project:settlePartialSave': ch('project.settlePartialSave', str),
   'project:chooseBackupFolder': ch('project.chooseBackupFolder', str),
-  'project:setBackupSchedule': ch('project.setBackupSchedule', str, int, int),
+  'project:setBackupSchedule': ch('project.setBackupSchedule', str, int, nullable(int)),
   'project:turnOffBackups': ch('project.turnOffBackups', str),
   'project:backUpNow': ch('project.backUpNow', str),
   'project:apply': ch(
