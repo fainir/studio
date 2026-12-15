@@ -5,7 +5,20 @@
 import { listStart, settleListStarts } from '../../shared/list-starts';
 import { typedText } from '../../shared/typed-text';
 import { bridge, MAX_COMMIT_CHARS, RICH_COPY_NODES } from './state.js';
-import { descOf, findAll, keepTyped, markMoved, marksText, plainText, sameDesc, send, shownText, TEXT_ATTR, typeableText } from './dom.js';
+import {
+  commandHeld,
+  descOf,
+  findAll,
+  keepTyped,
+  markMoved,
+  marksText,
+  plainText,
+  sameDesc,
+  send,
+  shownText,
+  TEXT_ATTR,
+  typeableText
+} from './dom.js';
 import { scheduleRects } from './rects.js';
 import { stopKeeping } from './keep-in-view.js';
 import { endScrolling, stopShowing } from './scroll-to.js';
@@ -663,7 +676,9 @@ function onEditKey(e) {
   matchStyleKey(e);
   // Each repeat of a held key too, once the browser has moved the caret.
   if (CARET_KEYS.has(e.key)) requestAnimationFrame(keepCaretClear);
-  const mod = e.metaKey || e.ctrlKey;
+  const mod = commandHeld(e);
+  // Either modifier, for the keys that act only without one, and for Control+Enter, which finishes an edit everywhere.
+  const held = e.metaKey || e.ctrlKey;
   const k = e.key.toLowerCase();
   if (mod && !e.altKey && !e.shiftKey && (k === 'b' || k === 'i' || k === 'u')) {
     e.preventDefault();
@@ -681,7 +696,7 @@ function onEditKey(e) {
     return;
   }
   // The formatting toolbar is the next stop after the text; Tab from there leaves the edit.
-  if (e.key === 'Tab' && !e.shiftKey && !mod && !e.altKey && bridge.toolbar) {
+  if (e.key === 'Tab' && !e.shiftKey && !held && !e.altKey && bridge.toolbar) {
     e.preventDefault();
     focusToolbar();
     return;
@@ -692,10 +707,10 @@ function onEditKey(e) {
   } else if (e.key === 'Enter' && !bridge.editing.rich) {
     // Shift+Enter starts a new line in a field that keeps its lines, as the browser types one. Otherwise, with Shift
     // too, Enter ends the edit: a one-line field is saved as one line, so no line break goes into it.
-    if (e.shiftKey && bridge.editing.multiline && !mod && !e.altKey) return;
+    if (e.shiftKey && bridge.editing.multiline && !held && !e.altKey) return;
     e.preventDefault();
     endEditByKey(commitEdit);
-  } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+  } else if (e.key === 'Enter' && held) {
     e.preventDefault();
     endEditByKey(commitEdit);
   }
