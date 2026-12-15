@@ -168,4 +168,23 @@ describe('a later page the archive no longer has', () => {
     );
     expect(traceRedirect(s, '/old/ana/')?.end).toMatchObject({ kind: 'archive', to: '/journal/author/ana/' });
   });
+
+  it('gives way to an author’s page delivered again when the collection moves with author pages on', () => {
+    const kept = run(journal(), perPage(12), add('/journal/author/ana/page/2/', '/journal/author/ana/'));
+    const moved = run(exported(run(kept, perPage(1))), move('/notes/'));
+    expect(sent(moved)).toMatchObject({ '/journal/author/ana/page/2/': '/notes/author/ana/page/2/' });
+  });
+
+  it('keeps leading to the index when the same change moves the collection and gives the page up again', () => {
+    const kept = run(journal(), perPage(12), add('/journal/page/2/', '/journal/'));
+    const restored = exported(run(kept, perPage(1)));
+    const both = run(restored, { type: 'collection.update', collectionId: 'posts', route: '/notes/', pageSize: 12 } as EditOperation);
+    expect(sent(both)).toMatchObject({ '/journal/page/2/': '/notes/' });
+  });
+
+  it('ends at an author’s later page it was sent to once that page is gone, never on to another author', () => {
+    const s = run(journal(), perPage(1), add('/journal/page/9/', '/journal/author/ana/page/2/'));
+    const gone = run(s, perPage(12), add('/journal/author/ana/page/2/', '/journal/author/sam/'));
+    expect(traceRedirect(gone, '/journal/page/9/')?.end.kind).toBe('missing');
+  });
 });

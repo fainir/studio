@@ -80,6 +80,7 @@ import {
   authorArchiveTail,
   isTermArchiveAddress,
   isLaterArchivePage,
+  isLaterIndexPage,
   isRetiringArchiveAddress,
   termArchiveAwaiter,
   termArchiveTail,
@@ -593,7 +594,9 @@ function keepArchiveAddresses(
     const gives =
       typeof r.from === 'string' &&
       shown.has(r.from.toLowerCase()) &&
-      isRetiringArchiveAddress(from, r.from, read) &&
+      // A later page's only while the page is there at the new address: one the same change retires keeps its own.
+      (isTermArchiveAddress(from, r.from, read) ||
+        (isLaterIndexPage(from, r.from) && after.has(`${prefix}${r.from.slice(from.length)}`.toLowerCase()))) &&
       publishedArchiveAt(state, r.from) === collectionId;
     // An imported old site's is set aside (#5961), still following the page it leads to.
     if (gives) return withoutAddress(r).flatMap(follow);
@@ -652,7 +655,13 @@ function keepArchiveAddresses(
     const was = list.find((r) => isKeptAlias(r) && r.archiveOf === collectionId && r.from.toLowerCase() === route);
     // A later page kept by hand once the author's series gave it up keeps leading where it was sent (#6384): only one a
     // move kept, leading to the same page, is replaced.
-    if (was && at.page > 1 && !((authorArchiveTail(prefix, splitRedirectTarget(was.to as string).path)?.page ?? 1) > 1)) continue;
+    if (
+      was &&
+      at.page > 1 &&
+      !after.has(to.toLowerCase()) &&
+      !((authorArchiveTail(prefix, splitRedirectTarget(was.to as string).path)?.page ?? 1) > 1)
+    )
+      continue;
     const target = was ? splitRedirectTarget(was.to as string) : { query: '', hash: '' };
     moves.push({
       from: route,

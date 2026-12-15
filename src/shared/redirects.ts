@@ -22,6 +22,7 @@
 import {
   archivePages,
   authorArchiveAwaiter,
+  authorArchiveTail,
   archiveTerms,
   isLaterIndexPage,
   isTermArchiveAddress,
@@ -480,6 +481,12 @@ function redirectGraph(state: ProjectState, view: RedirectView, list: SiteRedire
       (isTermArchiveAddress(settings.route, at, archiveFolders(settings)) || isLaterIndexPage(settings.route, at))
     );
   };
+  // So does a hand-kept one of those leading to a later page of an author's archive; an author's own old addresses lead
+  // on through each other (#4339).
+  const laterAuthorPageOf = (collectionId: string, at: string) => {
+    const route = Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId]?.settings?.route : undefined;
+    return typeof route === 'string' && (authorArchiveTail(route, at)?.page ?? 1) > 1;
+  };
   const awaitsArchive = (collectionId: string, at: string, from: string) =>
     !!(awaited ??= termArchiveAwaiter(state))(collectionId, at, from) ||
     !!(awaitedAuthor ??= authorArchiveAwaiter(state))(collectionId, at);
@@ -550,10 +557,13 @@ function redirectGraph(state: ProjectState, view: RedirectView, list: SiteRedire
     if (place?.to === path) return { ok: true, ...own, ...place };
     // A collection's own old address leading to the address of one of its terms' archive pages, or of a later page of
     // its index (#6384), ends there, never on through another old address the collection keeps at it (#5734): that one
-    // is for whatever had the address before, a term renamed since or a page the series gave up. An author's is
-    // followed on, as an imported author's old addresses lead through each other (#4339). It waits for the page while the archive waits for a published post, and leads
+    // is for whatever had the address before, a term renamed since or a page the series gave up. It waits for the page while the archive waits for a published post, and leads
     // nowhere while the archive has no such page. A redirect of the author's own there is followed as any other.
-    if (r.archiveOf !== undefined && rules.get(at)?.archiveOf === r.archiveOf && retiringAddressOf(r.archiveOf, at))
+    if (
+      r.archiveOf !== undefined &&
+      rules.get(at)?.archiveOf === r.archiveOf &&
+      (retiringAddressOf(r.archiveOf, at) || (laterAuthorPageOf(r.archiveOf, at) && retiringAddressOf(r.archiveOf, key)))
+    )
       return { ok: false, kind: awaitsArchive(r.archiveOf, at, r.from) ? 'pending' : 'missing', to };
     if (rules.get(at)?.from === path) return { next: at };
     // The website has nothing at a draft's address: a redirect ending there is left out with it (see publishedState).
