@@ -112,7 +112,10 @@ type Source = keyof typeof SOURCES;
  * The services this walk covers: these eight. Simple Analytics, Pirsch, Rybbit, Microsoft Clarity and PostHog are
  * not walked yet; each needs its real script served here, a reader for its reports and the answers its script waits for.
  */
-type CoveredId = Extract<IntegrationId, 'fathom' | 'plausible' | 'umami' | 'cloudflare' | 'googleAnalytics' | 'ahrefs' | 'datafast' | 'cabin'>;
+type CoveredId = Extract<
+  IntegrationId,
+  'fathom' | 'plausible' | 'umami' | 'cloudflare' | 'googleAnalytics' | 'ahrefs' | 'datafast' | 'cabin'
+>;
 
 /** Each service's settings on the site. */
 const SETTINGS: Record<CoveredId, Record<string, string>> = {

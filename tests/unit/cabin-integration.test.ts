@@ -40,7 +40,13 @@ describe('Cabin Analytics', () => {
     expect([addedIntegrations(s.site), integrationSettings(s.site, 'cabin')]).toEqual([['cabin'], {}]);
     expect(projectSummary(s, 1).site).toHaveProperty('integrations', { cabin: {} });
     const i = integration('cabin');
-    expect([i.name, i.category, setsCookies(i, {}), i.fields, i.pageChanges]).toEqual(['Cabin Analytics', 'cookieless', false, [], undefined]);
+    expect([i.name, i.category, setsCookies(i, {}), i.fields, i.pageChanges]).toEqual([
+      'Cabin Analytics',
+      'cookieless',
+      false,
+      [],
+      undefined
+    ]);
     expect(run(s, cabin(null)).site.integrations).toBeUndefined();
     expect(validateOperation(cabin({ domain: 'riverside.test' })).ok).toBe(false);
     s.site.integrations = { cabin: { domain: 'riverside.test' } } as never;

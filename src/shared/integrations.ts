@@ -2266,7 +2266,9 @@ export function integrationProblem(site: Pick<SiteDoc, 'integrations'>, id: Inte
   const unknown = unknownSetting(id, settings);
   if (unknown !== null) {
     const keys = integration(id).fields.map((f) => f.key);
-    return keys.length ? `“${unknown}” is not one of its settings (${keys.join(', ')}).` : `It has no settings, so “${unknown}” cannot be used: remove it and add it again.`;
+    return keys.length
+      ? `“${unknown}” is not one of its settings (${keys.join(', ')}).`
+      : `It has no settings, so “${unknown}” cannot be used: remove it and add it again.`;
   }
   for (const field of integration(id).fields) {
     const value = (settings as Record<string, unknown>)[field.key];
