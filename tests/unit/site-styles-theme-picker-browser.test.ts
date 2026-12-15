@@ -231,13 +231,9 @@ describe.skipIf(!browserInstalled)('Site styles’ Change theme (#4992)', { time
     await load([foundation], fresh([]));
     const change = page.getByRole('button', { name: 'Change theme' });
     const state = () =>
-      change.evaluate((b: HTMLElement) => ({
-        id: b.id,
-        expanded: b.getAttribute('aria-expanded'),
-        controls: b.getAttribute('aria-controls'),
-        marks: b.querySelectorAll('.disclosure-mark, svg').length,
-        text: b.textContent
-      }));
+      evaluate<{ id: string; expanded: string | null; controls: string | null; marks: number; text: string | null }>(
+        `(() => { const b = document.querySelector('.ss-theme-change'); return { id: b.id, expanded: b.getAttribute('aria-expanded'), controls: b.getAttribute('aria-controls'), marks: b.querySelectorAll('.disclosure-mark, svg').length, text: b.textContent }; })()`
+      );
     /** The chooser the button names, read from the button as it stands now. */
     const chooser = async () => {
       const { id, controls } = await state();
