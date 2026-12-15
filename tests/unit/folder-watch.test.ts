@@ -1207,6 +1207,29 @@ describe('a tree told of changes by one shared watch (#6517)', { timeout: 30_000
     expect(errors).toEqual([]);
   });
 
+  it('ends with the failure of a listener told of a change in a folder not watched yet, never throwing it', async () => {
+    const dir = temp();
+    mkdirSync(join(dir, 'a', 'b'), { recursive: true });
+    const made = sharedWatches();
+    const read = holdRead((path) => path === dir);
+    const failure = new Error('listener failed');
+    const w = watchTree(
+      dir,
+      () => {
+        throw failure;
+      },
+      { tree: true, shared: true }
+    );
+    watches.push(w);
+    const errors: unknown[] = [];
+    w.on('error', (e) => void errors.push(e));
+    await read.held;
+    expect(() => made[0].watch.emit('change', 'rename', join('a', 'b', 'brief.txt'))).not.toThrow();
+    read.release();
+    await vi.waitFor(() => expect(errors).toEqual([failure]));
+    expect(made[0].watch.close).toHaveBeenCalledTimes(1);
+  });
+
   it.runIf(process.platform === 'darwin')('reports changes in nested folders through the real shared watch', async () => {
     const dir = temp();
     mkdirSync(join(dir, 'a', 'b'), { recursive: true });

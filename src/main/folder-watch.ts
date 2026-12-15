@@ -255,9 +255,17 @@ class TreeWatch extends EventEmitter implements FolderWatch {
     const watcher = fs.watch(this.root, { recursive: true }, (event, file) => {
       if (this.closed || this.shared !== watcher) return;
       const name = file === null ? null : String(file);
-      // A name outside the tree (Windows tells of the watched folder going by its full path) is about the folder itself.
-      if (name === null || isAbsolute(name) || name === '') return this.tell(this.root, event);
-      this.tell(join(this.root, name), event);
+      try {
+        // A name outside the tree (Windows tells of the watched folder going by its full path) is about the folder itself.
+        this.tell(name === null || isAbsolute(name) || name === '' ? this.root : join(this.root, name), event);
+      } catch (e) {
+        // The listener's failure ends the watch rather than reaching the event loop, as in onEvent.
+        try {
+          this.fail(e);
+        } catch {
+          // A `close` listener failing as the watch ends: the watch has ended all the same.
+        }
+      }
     });
     // As the watch of the folder itself failing: its going, when it has gone, and otherwise the end of the watch.
     watcher.on('error', (e) => {
