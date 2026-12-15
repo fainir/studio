@@ -1420,7 +1420,7 @@ describe('project lock', () => {
     expect(readdirSync(join(dir, '.siteorigin')).filter((f) => f.startsWith('lock.json.'))).toEqual([]);
   });
 
-  it('never passes over an empty claim in an ordinary open, which leaves it to an unlock', async () => {
+  it('refuses an ordinary open while an empty claim is younger than the grace, offering an unlock', async () => {
     const { dir, s } = await make();
     await s.close();
     writeFileSync(lockFile(dir), JSON.stringify({ pid: 2 ** 22 + 4321, host: hostname(), instance: 'crashed', token: 'eeee' }));
@@ -1450,17 +1450,30 @@ describe('project lock', () => {
       });
     };
 
-    it('is passed over by an unlock only once it has stayed empty for the grace, and never by an ordinary claim', async () => {
+    it('is passed over only once it has stayed empty for the grace', async () => {
       const { dir, s } = await make();
       await s.close();
       writeFileSync(`${lockFile(dir)}.gggg.claim.1`, '');
-      // Just made, it may be a writer about to fill it in: not even an unlock passes over it at once.
+      // Just made, it may be a writer about to fill it in: not even an unlock passes over it at once, nor a while later.
       expect(await claimLock(lockFile(dir), 'gggg', { holder: 'me', ownerGone: true })).toBeNull();
       running(400);
-      // An ordinary claim waits the whole stale period, however long it is willing to wait short of that.
-      expect(await claimLock(lockFile(dir), 'gggg', { holder: 'me', waitMs: 60_000 })).toBeNull();
+      expect(await claimLock(lockFile(dir), 'gggg', { holder: 'me', waitMs: 3000 })).toBeNull();
       expect(readdirSync(join(dir, '.siteorigin')).filter((f) => f.startsWith('lock.json.'))).toEqual(['lock.json.gggg.claim.1']);
-      expect(await claimLock(lockFile(dir), 'gggg', { holder: 'me', ownerGone: true, waitMs: 8000 })).toBe(`${lockFile(dir)}.gggg.claim.2`);
+      expect(await claimLock(lockFile(dir), 'gggg', { holder: 'me', waitMs: 8000 })).toBe(`${lockFile(dir)}.gggg.claim.2`);
+    });
+
+    it('is not taken for passed over by a third claimant while the slow writer it hid writes', async () => {
+      const { dir, s } = await make();
+      await s.close();
+      // The writer filled in its claim after an unlock made the next one, and that unlock stopped before it looked again.
+      writeFileSync(`${lockFile(dir)}.jjjj.claim.1`, live('jjjj'));
+      writeFileSync(`${lockFile(dir)}.jjjj.claim.2`, JSON.stringify({ pid: 2 ** 22 + 4321, host: hostname(), holder: 'gone' }));
+      expect(await claimLock(lockFile(dir), 'jjjj', { holder: 'third', ownerGone: true })).toBeNull();
+      expect(
+        readdirSync(join(dir, '.siteorigin'))
+          .filter((f) => f.startsWith('lock.json.'))
+          .sort()
+      ).toEqual(['lock.json.jjjj.claim.1', 'lock.json.jjjj.claim.2']);
     });
 
     it('is given up by a writer that was only slow, when an unlock passed over it before it wrote', async () => {
