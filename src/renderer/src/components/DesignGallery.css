@@ -80,7 +80,8 @@
     flex-direction: row;
     gap: 7px;
     height: 30px;
-    padding: 0 11px 0 9px;
+    padding-block: 0;
+    padding-inline: 9px 11px;
     background: var(--raised);
     color: var(--text);
     font-size: 13px;
