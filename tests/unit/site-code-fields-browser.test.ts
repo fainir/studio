@@ -529,6 +529,23 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     ]);
   });
 
+  it('adds Cabin, which has no setting, with a link to its installation guide (#5758)', async () => {
+    await mount('integrations', site());
+    await page.getByRole('button', { name: 'Add Cabin Analytics' }).click();
+    const form = page.locator('#integration-cabin-add');
+    expect(await form.locator('input').count()).toBe(0);
+    // With nothing to type in, focus goes to the button that adds it.
+    await expect.poll(() => page.evaluate('document.activeElement?.textContent')).toBe('Add Cabin Analytics');
+    expect(await form.getByRole('button', { name: /^Installation guide/ }).count()).toBe(1);
+    await form.getByRole('button', { name: 'Add Cabin Analytics' }).click();
+    expect(await patches()).toEqual([{ integrations: { cabin: {} } }]);
+    await mount('integrations', site({ integrations: { cabin: {} } }));
+    expect(await page.locator('#integration-cabin-summary').textContent()).toBe('Set up, No cookies');
+    await settingsOf('Cabin Analytics');
+    await page.getByRole('button', { name: 'Remove Cabin Analytics' }).click();
+    expect((await patches()).at(-1)).toEqual({ integrations: { cabin: null } });
+  });
+
   it('adds Simple Analytics with nothing typed, and keeps it added when its hostname is cleared (#3609)', async () => {
     await mount('integrations', site());
     await page.getByRole('button', { name: 'Add Simple Analytics' }).click();
@@ -647,6 +664,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     'GoatCounter',
     'Ahrefs Web Analytics',
     'DataFast',
+    'Cabin Analytics',
     'Microsoft Clarity',
     'PostHog',
     'Google Analytics',
@@ -654,7 +672,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     'Pinterest Tag',
     'TikTok Pixel'
   ];
-  const COOKIELESS = ALL.slice(0, 11);
+  const COOKIELESS = ALL.slice(0, 12);
 
   it('says which purpose each service waits for once an advertising one is added, and how to ask where it loads at once (#5774)', async () => {
     const integrations = { googleAnalytics: { measurementId: 'G-AB12CD34EF' }, googleAds: { conversionId: 'AW-123456789' } };
@@ -708,7 +726,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
       'Pinterest Tag',
       'TikTok Pixel'
     ]);
-    expect(await regions()).toEqual(['Added 2', 'Available to add 15']);
+    expect(await regions()).toEqual(['Added 2', 'Available to add 16']);
     expect(await headings()).toEqual(['Visit counts without cookies', 'Heatmaps and recordings', 'Advertising and Google']);
   });
 
@@ -731,7 +749,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await listed()).toEqual(['Google Analytics', 'Google Ads', 'Pinterest Tag', 'TikTok Pixel']);
     expect(await headings()).toEqual(['Advertising and Google']);
     // Nothing added, so only what is on offer is counted: what matches of all there is.
-    expect(await regions()).toEqual(['Available to add 4 of 17']);
+    expect(await regions()).toEqual(['Available to add 4 of 18']);
     await finds('umami', []);
     expect(await page.getByText('No services match “umami” in this category.').count()).toBe(1);
     await page.getByRole('button', { name: 'Show all services' }).click();

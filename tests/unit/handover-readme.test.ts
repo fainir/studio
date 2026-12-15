@@ -217,6 +217,13 @@ describe('the handover section of an exported README', () => {
     for (const leak of ['zddEQ4e6', 'a1b2c3d4e5f6']) expect(text).not.toContain(leak);
   });
 
+  it('lists Cabin Analytics when added (#5758)', () => {
+    const s = handoverSite();
+    expect(projectHandover(s, trees(s))).not.toContain('Cabin');
+    s.site.integrations = { cabin: {} };
+    expect(projectHandover(s, trees(s))).toContain('- Cabin Analytics: the service’s own account holds the data\n');
+  });
+
   it('lists Ahrefs Web Analytics when added, without its key (#5757)', () => {
     const s = handoverSite();
     expect(projectHandover(s, trees(s))).not.toContain('Ahrefs');

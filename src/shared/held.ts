@@ -1007,7 +1007,15 @@ function typedIntegration(op: EditOperation): { id: IntegrationId; keys: string[
   const id = ids.length === 1 ? ids[0] : undefined;
   if (!isIntegrationId(id)) return null;
   const given = Object.keys(op.integrations[id] ?? {}).filter((k) => (op.integrations![id] as Record<string, unknown>)[k] !== undefined);
-  return { id, keys: given.length ? given : [integration(id).fields[0].key] };
+  // A removal of a service with no setting names none.
+  return {
+    id,
+    keys: given.length
+      ? given
+      : integration(id)
+          .fields.slice(0, 1)
+          .map((f) => f.key)
+  };
 }
 
 /** Those settings' values as one text, the empty ones left out. */
