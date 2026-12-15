@@ -3,6 +3,7 @@ import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { sitePublisher } from '@shared/site-identity';
+import { generateProject } from '@generator/index';
 import { contentTarget, findContent, literalResult, planReplace, type ContentMatch } from '@shared/find-content';
 
 const PHONE = '+47 22 55 01 90';
@@ -325,6 +326,27 @@ describe('Find and replace in a local business’s postal address and price rang
       addressLocality: 'Cape Town'
     });
     expect(findContent(after, OLD)).toEqual([]);
+  });
+
+  it('replaces the street part alone, leaving the address line as written', () => {
+    const s = moved();
+    const part = findContent(s, OLD).filter((m) => m.field.label === 'Street address');
+    const { after } = replaced(s, part, NEW);
+    expect(after.site.identity).toMatchObject({ streetAddress: `${NEW}, Gardens`, address: `${OLD}, Gardens, Cape Town` });
+  });
+
+  it('exports the new street and price range in the pages’ structured data after replacing every match', () => {
+    let s = applyOperations(moved(), [{ type: 'site.update', baseUrl: 'https://quill.example' }]).state;
+    s = replaced(s, findContent(s, OLD), NEW).after;
+    s = replaced(s, findContent(s, 'R26,500'), 'R29,500').after;
+    const pages = [...generateProject(s).values()].filter((file) => file.includes('LocalBusiness'));
+    expect(pages.length).toBeGreaterThan(0);
+    for (const page of pages) {
+      expect(page).not.toContain(OLD);
+      expect(page).not.toContain('R26,500');
+      expect(page).toContain(`${NEW}, Gardens`);
+      expect(page).toContain('R2,625–R29,500');
+    }
   });
 
   it('replaces the price range', () => {
