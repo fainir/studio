@@ -106,6 +106,12 @@ export function visitorGoals(state: ProjectState): VisitorGoal[] {
 
 const trimmed = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 
+/** An address as the route names it: its host and path. */
+function addressWords(address: string): string {
+  const u = new URL(address);
+  return `${u.host}${u.pathname === '/' ? '' : u.pathname}`;
+}
+
 /** Where a form sends, as a fingerprint and in words: its service or newsletter provider and what says where to. */
 function destinationOf(f: WebsiteForm, goal: VisitorGoal): { print: string; words: string } {
   const provider = serviceOf(f);
@@ -117,8 +123,12 @@ function destinationOf(f: WebsiteForm, goal: VisitorGoal): { print: string; word
     const values = form
       ? [form.kind, form.url, ...Object.values(form.data ?? {})]
       : newsletter.settings.map((s) => trimmed(f.props[s.prop]));
-    // A form set up by pasted code is named by what was read from it, never by the code.
-    const named = form?.data ? Object.entries(form.data).map(([what, id]) => `${what} ${id}`) : (made?.texts.filter(Boolean) ?? []);
+    // A form set up by pasted code is named by what was read from it or by its address, never by the code.
+    const named = form?.data
+      ? Object.entries(form.data).map(([what, id]) => `${what} ${id}`)
+      : form
+        ? [addressWords(form.url)]
+        : (made?.texts.filter(Boolean) ?? []);
     return {
       print: JSON.stringify([goal, newsletter.id, ...values]),
       words: named.length ? `${newsletter.label}, ${named.join(', ')}` : newsletter.label
@@ -129,8 +139,7 @@ function destinationOf(f: WebsiteForm, goal: VisitorGoal): { print: string; word
   const print = JSON.stringify([goal, typeof provider === 'string' ? provider : '', value]);
   if (provider === 'endpoint') {
     try {
-      const u = new URL(value);
-      return { print, words: `${u.host}${u.pathname === '/' ? '' : u.pathname}` };
+      return { print, words: addressWords(value) };
     } catch {
       return { print, words: 'A form endpoint' };
     }

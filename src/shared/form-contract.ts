@@ -12,6 +12,7 @@ import { runsOnNode } from '@shared/deploy-target';
 import { publicUrl } from '@shared/public-url';
 import type { EndpointFile } from '@shared/endpoints';
 import { isBinding } from '@shared/types';
+import { BEEHIIV } from '@shared/newsletter-providers/beehiiv';
 import { BUTTONDOWN } from '@shared/newsletter-providers/buttondown';
 import { KIT } from '@shared/newsletter-providers/kit';
 import { MAILERLITE } from '@shared/newsletter-providers/mailerlite';
@@ -442,7 +443,7 @@ export function newsletterRegistry(providers: readonly NewsletterProvider[]): Ne
  * (formConnectionProblem), and no live-session guest or collection entry may change where it sends
  * (FORM_DESTINATIONS, engine/form-destinations.ts).
  */
-export const NEWSLETTER_PROVIDERS: NewsletterRegistry = newsletterRegistry([BUTTONDOWN, KIT, MAILERLITE]);
+export const NEWSLETTER_PROVIDERS: NewsletterRegistry = newsletterRegistry([BUTTONDOWN, KIT, MAILERLITE, BEEHIIV]);
 
 /**
  * The website's newsletter runtime (#5775, generator/newsletter.ts): a module of plain data that a Signup form looks its
