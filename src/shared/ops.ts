@@ -2544,6 +2544,11 @@ export const OPERATION_SCHEMAS = {
           apiUrl: 'https:// address of the author\'s own OpenPanel API ("https://openpanel.example.com/api"); "" sends to OpenPanel Cloud.',
           script: 'Its script\'s own https:// address or path on the site ("/stats/op1.js"); "" loads it from openpanel.dev.'
         }).describe('OpenPanel (no cookies).'),
+        swetrix: integrationOp('swetrix', {
+          projectId: 'Swetrix Project ID, 12 characters ("WvZCYTrOPzSK").',
+          script: 'Only for a self-hosted or proxied Swetrix: the script’s full address. "" for Swetrix’s own.',
+          collector: 'Only for a self-hosted or proxied Swetrix: its log endpoint (apiURL). "" for Swetrix’s cloud.'
+        }).describe('Swetrix (no cookies), in its cloud or self-hosted.'),
         pinterestTag: integrationOp('pinterestTag', {
           tagId: 'Pinterest Tag ID, 13 digits ("2612345678901"), or its whole base code from Pinterest Ads Manager.'
         }).describe('Pinterest Tag: page visits and each form sent as a lead (sets cookies for advertising).'),

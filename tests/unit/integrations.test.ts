@@ -355,6 +355,7 @@ describe('the analytics services', () => {
       'datafast',
       'cabin',
       'openpanel',
+      'swetrix',
       'pinterestTag',
       'tiktokPixel',
       'linkedinInsight'
@@ -673,6 +674,7 @@ describe('what Site settings says of an added service (#3616)', () => {
       datafast: { service: 'https://datafa.st/dashboard', setting: 'https://datafa.st/docs/script-configuration' },
       cabin: { service: 'https://withcabin.com/', setting: 'https://docs.withcabin.com/install' },
       openpanel: { service: 'https://dashboard.openpanel.dev/', setting: 'https://openpanel.dev/docs/sdks/script' },
+      swetrix: { service: 'https://swetrix.com/', setting: 'https://swetrix.com/docs/install-script' },
       pinterestTag: {
         service: 'https://ads.pinterest.com/',
         setting: 'https://help.pinterest.com/en/business/article/install-the-pinterest-tag'
@@ -1160,6 +1162,8 @@ describe('SiteOrigin Studio’s hidden windows', () => {
       'https://c.bing.com/c.gif',
       'https://scripts.withcabin.com/hello.js',
       'https://ping.withcabin.com/hello',
+      'https://swetrix.org/swetrix.js',
+      'https://api.swetrix.com/log/custom',
       'https://analytics.ahrefs.com/analytics.js',
       'https://analytics.ahrefs.com/api/event',
       'https://analytics.ahrefs.com/api/error',
@@ -1577,8 +1581,8 @@ describe('telling a service of each page a visitor moves to (#3607)', () => {
         googleAnalytics: { measurementId: 'G-AB12CD34EF' }
       })
     );
-    // GoatCounter, Matomo and the Pinterest Tag alone ask, and none is added here.
-    expect(INTEGRATIONS.filter((i) => i.pageChanges).map((i) => i.id)).toEqual(['goatcounter', 'matomo', 'pinterestTag']);
+    // GoatCounter, Matomo, Swetrix and the Pinterest Tag alone ask, and none is added here.
+    expect(INTEGRATIONS.filter((i) => i.pageChanges).map((i) => i.id)).toEqual(['goatcounter', 'matomo', 'swetrix', 'pinterestTag']);
     expect(tellsPageChanges(s.site)).toBe(false);
     const files = generateProject(s);
     expect(files.has(PAGE_CHANGES)).toBe(false);
@@ -1655,7 +1659,7 @@ describe('finding a service', () => {
   it('matches the start of a word of its name or terms, in any case, every word typed', () => {
     expect(found('')).toHaveLength(INTEGRATIONS.length);
     expect(found('ga')).toEqual(['googleAnalytics']);
-    expect(found('Self-Host')).toEqual(['plausible', 'umami', 'rybbit', 'goatcounter', 'matomo', 'openpanel']);
+    expect(found('Self-Host')).toEqual(['plausible', 'umami', 'rybbit', 'goatcounter', 'matomo', 'openpanel', 'swetrix']);
     expect(found('heatmaps')).toEqual(['clarity', 'posthog']);
     expect(found('piwik')).toEqual(['matomo']);
     expect(found('adwords')).toEqual(['googleAds']);

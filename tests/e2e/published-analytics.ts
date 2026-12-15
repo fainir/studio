@@ -29,6 +29,8 @@
 // and an address changed in place among them; Umami and Google Analytics count an address changed in place (Umami's
 // one setting that would stop it, data-exclude-search, would also take every query, campaign tags among them, out of
 // the addresses it reports).
+// Swetrix's own page views follow the address by looking every two seconds, so the site drops all but its first and
+// tells it of each page: like Plausible, its pages are their paths alone.
 // DataFast's script also counts one address once a minute at most when it was the last it counted, so a reload of a
 // page it has just counted adds nothing.
 // Google Analytics follows pages after the first only with its web stream's "Page changes based on browser history
@@ -70,6 +72,7 @@ import {
   FATHOM_SCRIPT,
   GTAG_SCRIPT,
   PLAUSIBLE_HOST,
+  SWETRIX_SCRIPT,
   UMAMI_HOST,
   type IntegrationId
 } from '@shared/integrations';
@@ -106,18 +109,19 @@ const SOURCES = {
   datafast: DATAFAST_SCRIPT,
   cabin: CABIN_SCRIPT,
   openpanel: OPENPANEL_SCRIPT,
+  swetrix: SWETRIX_SCRIPT,
   gtag: `${GTAG_SCRIPT}?id=${GA_ID}`,
   'gtag-history': `${GTAG_SCRIPT}?id=${HISTORY_STREAM}`
 } as const;
 type Source = keyof typeof SOURCES;
 
 /**
- * The services this walk covers: these nine. Simple Analytics, Pirsch, Rybbit, Microsoft Clarity and PostHog are
+ * The services this walk covers: these ten. Simple Analytics, Pirsch, Rybbit, Microsoft Clarity and PostHog are
  * not walked yet; each needs its real script served here, a reader for its reports and the answers its script waits for.
  */
 type CoveredId = Extract<
   IntegrationId,
-  'fathom' | 'plausible' | 'umami' | 'cloudflare' | 'googleAnalytics' | 'ahrefs' | 'datafast' | 'cabin' | 'openpanel'
+  'fathom' | 'plausible' | 'umami' | 'cloudflare' | 'googleAnalytics' | 'ahrefs' | 'datafast' | 'cabin' | 'openpanel' | 'swetrix'
 >;
 
 /** Each service's settings on the site. */
@@ -130,7 +134,8 @@ const SETTINGS: Record<CoveredId, Record<string, string>> = {
   ahrefs: { dataKey: 'AbCdEf0123456789+GhIjK' },
   datafast: { websiteId: 'dfid_RiversideStudio', domain: HOST },
   cabin: {},
-  openpanel: { clientId: '3f2a9c1e-7b4d-4e8a-9c2f-1a5d6e8b0c47' }
+  openpanel: { clientId: '3f2a9c1e-7b4d-4e8a-9c2f-1a5d6e8b0c47' },
+  swetrix: { projectId: 'WvZCYTrOPzSK' }
 };
 /** Every service, or the one `--service=<id>` names. */
 const ONLY = process.argv.find((a) => a.startsWith('--service='))?.slice('--service='.length);
@@ -210,7 +215,7 @@ function site(service: CoveredId, consent: boolean): ProjectState {
 }
 
 /** The services whose events are walked, with the site's form and counted links. */
-const EVENTS = ['ahrefs', 'datafast', 'cabin', 'openpanel'] as const;
+const EVENTS = ['ahrefs', 'datafast', 'cabin', 'openpanel', 'swetrix'] as const;
 type EventsId = (typeof EVENTS)[number];
 
 /** Where the form on the site with events sends its messages. */
@@ -542,6 +547,23 @@ const SERVICE: Record<CoveredId, Service> = {
     titled: true,
     reloads: true,
     quiet: 2_000
+  },
+  swetrix: {
+    hosts: [new URL(SWETRIX_SCRIPT).host, 'api.swetrix.com'],
+    script: SOURCES.swetrix,
+    // A pageview is a POST to the log endpoint itself; /custom is an event and /hb its heartbeat.
+    pageviews: (request, url) => {
+      if (url.pathname !== '/log/') return [];
+      const sent = json(request);
+      return [{ host: HOST, at: String(sent.pg), title: String(sent.title), id: String(sent.pid) }];
+    },
+    source: 'swetrix',
+    query: false,
+    anchors: false,
+    replaces: false,
+    titled: true,
+    reloads: true,
+    quiet: 2_000
   }
 };
 
@@ -556,7 +578,8 @@ const SITE_ID: Record<CoveredId, string> = {
   datafast: SETTINGS.datafast.websiteId,
   // Cabin is given no setting: it files a visit under the hostname of the address it reports.
   cabin: HOST,
-  openpanel: SETTINGS.openpanel.clientId
+  openpanel: SETTINGS.openpanel.clientId,
+  swetrix: SETTINGS.swetrix.projectId
 };
 
 /** What a service records as a tab goes through a walk: every page it counts, in order. */
@@ -586,7 +609,8 @@ async function openSite(
     // DataFast's script counts nothing for a headless or automated browser, by its user agent and navigator.webdriver.
     ...(service === 'datafast' ? { userAgent: VISITOR_AGENT } : {})
   });
-  if (service === 'datafast')
+  // Swetrix's counts nothing for an automated one either.
+  if (service === 'datafast' || service === 'swetrix')
     await context.addInitScript("Object.defineProperty(Navigator.prototype, 'webdriver', { configurable: true, get: () => false });");
   context.setDefaultTimeout(15_000);
   // Plausible counts nothing in a browser driven by automation (navigator.webdriver) unless the page says so.
@@ -623,8 +647,7 @@ async function openSite(
       if (url.href === own.script) return route.fulfill({ contentType: 'text/javascript', body: scripts[source] });
       ledger.pageviews.push(...own.pageviews(request, url));
       if (url.href === `${new URL(AHREFS_SCRIPT).origin}/api/error`) errors.push(`Ahrefs' script failed: ${request.postData()}`);
-      else if (service === 'ahrefs' || service === 'datafast' || service === 'cabin' || service === 'openpanel')
-        ledger.reports.push(json(request));
+      else if ((EVENTS as readonly string[]).includes(service)) ledger.reports.push(json(request));
       return route.fulfill({
         status: url.host.includes('umami') || service === 'openpanel' ? 200 : 204,
         contentType: 'application/json',
@@ -1226,6 +1249,97 @@ async function ahrefsEventsWalk(browser: Browser, root: string, scripts: Record<
   await context.close();
 }
 
+/**
+ * What Swetrix's script records besides pages: each counted link as an event of its name with its address, and each
+ * message taken as one event naming the form. On a site that asks, nothing before the visitor accepts, and nothing
+ * once they take it back, its heartbeat included, even while the reload that follows is held up by the page.
+ */
+async function swetrixEventsWalk(browser: Browser, root: string, scripts: Record<Source, Buffer>, consent: boolean): Promise<void> {
+  const when = consent ? 'events, asking for consent' : 'events';
+  const { context, tab, ledger, errors, start, form, link, fill, send, answered } = await openEvents(browser, root, 'swetrix', scripts);
+  const events = async (count: number) => {
+    const sent = () => ledger.reports.flatMap((e) => (typeof e.ev === 'string' ? [[e.ev, e.meta]] : []));
+    const end = Date.now() + 20_000;
+    while (sent().length < count && Date.now() < end) await tab.waitForTimeout(200);
+    await settled(tab, ledger, 0);
+    return sent();
+  };
+  ledger.closed = consent;
+  start();
+  await tab.goto(`${ORIGIN}/`, { waitUntil: 'load' });
+  await tab.locator('form[data-keep-draft][novalidate]').waitFor();
+  await countedLinks(tab);
+  if (consent) {
+    await link('Book a table');
+    form.status = 200;
+    await fill();
+    await send();
+    await answered(1);
+    await settled(tab, ledger, 0);
+    assert.deepEqual(ledger.requests, [], `swetrix, ${when}: nothing of it before the visitor agrees`);
+    ledger.closed = false;
+    await tab.locator('[data-so-consent="accept"]').click();
+    form.messages = 0;
+  }
+  await counted(tab, ledger, 1);
+  assert.deepEqual(await events(0), [], `swetrix, ${when}: nothing from before the visitor agreed is sent once they do`);
+  await link('Book a table');
+  await link('Our menu');
+  assert.deepEqual(
+    await events(2),
+    [
+      ['Book', { url: 'https://away.test/book' }],
+      ['Menu', { url: `${ORIGIN}/menu.pdf` }]
+    ],
+    `swetrix, ${when}: each counted link is one event`
+  );
+  form.status = 500;
+  await fill();
+  await send();
+  await answered(1);
+  assert.equal((await events(2)).length, 2, `swetrix, ${when}: a message its service refuses is not recorded`);
+  form.status = 200;
+  await send();
+  await answered(2);
+  assert.deepEqual(
+    (await events(3)).slice(2),
+    [['Form submitted', { form: 'contact' }]],
+    `swetrix, ${when}: a message taken is recorded once`
+  );
+  assert.equal(ledger.pageviews.length, 1, `swetrix, ${when}: the page is counted once`);
+  if (!consent) {
+    // A click at once after moving on, before its script has looked at the address again.
+    await click(tab, '/about/');
+    await tab.waitForFunction((t) => (globalThis as unknown as InPage).document.title === t, TITLES['/about/']);
+    // The layout keeps <main>, and the links put in it. The cross-fade to About takes clicks until it ends.
+    await tab.waitForTimeout(600);
+    await link('Book a table');
+    await events(4);
+    assert.equal(ledger.reports.findLast((e) => e.ev === 'Book')?.pg, '/about/', `swetrix, ${when}: filed under the page clicked on`);
+  }
+  if (consent) {
+    // The page holds its reload up, so Swetrix's script stays running with the visitor's yes taken back.
+    tab.on('dialog', (dialog) => void dialog.dismiss());
+    await tab.evaluate("addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = ''; })");
+    await mark(tab);
+    const before = ledger.requests.length;
+    await tab.locator('[data-so-consent="settings"]').first().click();
+    await tab.locator('[data-so-consent="reject"]:visible').click();
+    await link('Book a table');
+    await click(tab, '/about/');
+    await tab.goBack();
+    await tab.waitForURL(`${ORIGIN}/`);
+    // Past the heartbeat it sends every 28 seconds.
+    await tab.waitForTimeout(30_000);
+    assert.equal(await marked(tab), true, 'the page stayed');
+    assert.deepEqual(ledger.requests.slice(before), [], `swetrix, ${when}: nothing once the visitor takes their yes back`);
+  }
+  assert.deepEqual(await context.cookies(), [], `swetrix, ${when}: no cookies`);
+  assert.deepEqual(errors, [], `swetrix, ${when}: no unexpected requests or page errors`);
+  step(`swetrix, ${when}: each recorded once`);
+  await context.close();
+}
+
 /** Google's tag for a stream without the history setting counts the first page and none the router shows after it. */
 async function withoutHistory(browser: Browser, root: string, scripts: Record<Source, Buffer>): Promise<void> {
   const site = await openSite(browser, root, 'googleAnalytics', scripts, 'gtag');
@@ -1284,6 +1398,10 @@ try {
     await attempt('openpanel, events, asking for consent', () =>
       namedEventsWalk(browser, sites['openpanel-events-consent'], scripts, 'openpanel', true)
     );
+  }
+  if (SERVICES.includes('swetrix')) {
+    await attempt('swetrix, events', () => swetrixEventsWalk(browser, sites['swetrix-events-open'], scripts, false));
+    await attempt('swetrix, events, asking for consent', () => swetrixEventsWalk(browser, sites['swetrix-events-consent'], scripts, true));
   }
   if (SERVICES.includes('ahrefs')) {
     await attempt('ahrefs, events', () => ahrefsEventsWalk(browser, sites['ahrefs-events-open'], scripts, false));

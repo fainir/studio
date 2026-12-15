@@ -450,6 +450,7 @@ const MARKS: Readonly<Record<IntegrationId, string>> = {
   datafast: 'DF',
   cabin: 'CB',
   openpanel: 'OP',
+  swetrix: 'SW',
   pinterestTag: 'PT',
   tiktokPixel: 'TT',
   linkedinInsight: 'LI'
