@@ -316,9 +316,9 @@ export function redirectSourceProblem(from: string): string | null {
 export const oldArchiveFolder = (written: string): string =>
   normalizeOldAddress(`/${written.trim().replace(/^\/+|\/+$/g, '')}/`).slice(1, -1);
 
-/** Why `folder` (oldArchiveFolder) can't be one an old site served archives from, or null: an archive in it is an old address. */
-export const archiveFolderProblem = (folder: string): string | null =>
-  folder ? redirectSourceProblem(`/${folder}/x/`) : 'Write the folder alone, such as neighbourhood.';
+/** Why `folder` (oldArchiveFolder) can't be one an old site at `root` served archives from, or null: an archive in it is an old address. */
+export const archiveFolderProblem = (folder: string, root = '/'): string | null =>
+  folder ? redirectSourceProblem(`${root}${folder}/x/`) : 'Write the folder alone, such as neighbourhood.';
 
 /**
  * The library file the website serves at `address` (a picture's smaller copies included), compared as case-insensitive

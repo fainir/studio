@@ -763,7 +763,6 @@ describe('the folder the author says a taxonomy’s archives were in (#6198)', (
     // The old site's other archives, one inside a category's included.
     expect(await one('category')).toBe('It is the folder of the old site’s category archives.');
     expect(await one('category/area')).toBe('It is the folder of the old site’s category archives.');
-    expect(await one('tag')).toBe('It is the folder of the old site’s tag archives.');
     expect(await one('author')).toBe('It is the folder of the old site’s author archives.');
     expect(await refused({ neighbourhood: 'place', amenity: 'place' })).toBe(
       'Amenities can’t have been there too, so give each its own folder.'
@@ -776,6 +775,56 @@ describe('the folder the author says a taxonomy’s archives were in (#6198)', (
     // The collection, and another grouping's archives there.
     expect(await one('blog')).toBe('It is the address of the Posts collection.');
     expect(await one('blog/amenity')).toBe('It is the address of the Posts collection’s archive pages.');
+  });
+
+  it('counts only folders the old site is known to have had, or the import keeps addresses in', async () => {
+    const problem = async (source: ParsedSource, folder: string, at = state) =>
+      rowOf(planPostImport(at, source, '2026-12-14', { archiveFolders: { neighbourhood: folder } }), 'neighbourhood')?.problem;
+    // No post is tagged, so nothing is at the folder only guessed for tags; one that is takes it.
+    expect(await problem(await fromExport(HAVEN, TYPES), 'tag')).toBeUndefined();
+    const tagged = HAVEN.replace(filed('category', 'news', 'News'), filed('category', 'news', 'News') + filed('post_tag', 'sea', 'Sea'));
+    expect(await problem(await fromExport(tagged, TYPES), 'tag')).toBe('It is the folder of the old site’s tag archives.');
+    // A database that says the addresses were queries had no category folder at all.
+    expect(await problem(await fromDump(HAVEN, TYPES, [], ''), 'category')).toBeUndefined();
+    // One author's archive is in the authors' folder.
+    expect(await problem(await fromExport(HAVEN, TYPES), 'author/sam')).toBe('It is the folder of the old site’s author archives.');
+    // The posts page, as any other, has the addresses straight above and at its own.
+    const listed = { ...(await fromExport(HAVEN, TYPES)), postsPage: { id: '50', oldPath: '/places/news/' } };
+    expect(await problem(listed, 'places/news')).toBe('It is the old address of the page “Posts page”.');
+    expect(await problem(listed, 'places')).toBe('The old site had the page “Posts page” in it.');
+  });
+
+  it('still reads where the categories were from a link to a folder it refuses', async () => {
+    const text = HAVEN.replace(
+      filed('category', 'news', 'News') + filed('neighbourhood', 'kalk-bay', 'Kalk Bay'),
+      filed('category', 'kalk-bay', 'Kalk Bay') + filed('neighbourhood', 'kalk-bay', 'Kalk Bay')
+    );
+    const plain = await planned(undefined, text);
+    const plan = await planned({ neighbourhood: 'neighbourhood', amenity: 'neighbourhood' }, text);
+    expect(plan.archiveFolders?.filter((f) => f.problem).map((f) => f.taxonomy)).toEqual(['amenity', 'neighbourhood']);
+    expect(plan.archiveRedirects).toEqual(plain.archiveRedirects);
+  });
+
+  it('takes an address in a confirmed folder as a term’s only where the term’s archive could have been', async () => {
+    const to = (path: string) => `<p><a href="https://haven.example/neighbourhood/${path}/">There</a></p>`;
+    const at = (path: string) => HAVEN.replace('<p>Near the harbour.</p>', to(path));
+    const linkIn = async (path: string) =>
+      links((await planned({ neighbourhood: 'neighbourhood' }, at(path))).posts.find((p) => p.title === 'Seaside cottage')!.body)[0];
+    expect(await linkIn('cape-town/kalk-bay')).toEqual(KALK_BAY);
+    expect((await linkIn('events/kalk-bay')).type).toBe('url');
+  });
+
+  it('leaves an address a post had to the post', async () => {
+    const moved = 'https://haven.example/neighbourhood/cape-town/kalk-bay/';
+    const text = with_(customLink(31, moved)).replace('https://haven.example/property/harbour-flat/', moved);
+    const plan = await planned({ neighbourhood: 'neighbourhood' }, text);
+    expect(plan.archiveRedirects.map((r) => r.from)).not.toContain('/neighbourhood/cape-town/kalk-bay/');
+    expect(plan.archiveRedirects.map((r) => r.from)).toContain('/neighbourhood/kalk-bay/');
+    expect(plan.menus![0].items.at(-1)!.link).not.toEqual(KALK_BAY);
+    // Nor once it is here, its address changed to that one since.
+    const after = imported(state, await planned());
+    const again = await planned({ neighbourhood: 'neighbourhood' }, text, after);
+    expect(again.archiveRedirects.map((r) => r.from)).not.toContain('/neighbourhood/cape-town/kalk-bay/');
   });
 
   it('takes the folder the grouping’s own archives have here, which need no redirect', async () => {
