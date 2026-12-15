@@ -667,14 +667,32 @@ describe('typing over a code component’s marked text', () => {
     (reordered.pages[owner.id].nodes[node] as InstanceNode).props.features = [
       ...((reordered.pages[owner.id].nodes[node] as InstanceNode).props.features as unknown[])
     ].reverse() as never;
-    setState({ snapshot: { state: reordered, revision: session.revision + 1, history: session.historyInfo(), workspaceKey: opening, aiBusy: false, dir: 'project' } as unknown as ProjectSnapshot });
+    setState({
+      snapshot: {
+        state: reordered,
+        revision: session.revision + 1,
+        history: session.historyInfo(),
+        workspaceKey: opening,
+        aiBusy: false,
+        dir: 'project'
+      } as unknown as ProjectSnapshot
+    });
     expect(actions.heldCodeText(section)).toEqual(later);
     // A card no longer there leaves the section's own first text to Edit text.
     const removed = structuredClone(session.state);
     (removed.pages[owner.id].nodes[node] as InstanceNode).props.features = [
       ((removed.pages[owner.id].nodes[node] as InstanceNode).props.features as unknown[])[0]
     ] as never;
-    setState({ snapshot: { state: removed, revision: session.revision + 2, history: session.historyInfo(), workspaceKey: opening, aiBusy: false, dir: 'project' } as unknown as ProjectSnapshot });
+    setState({
+      snapshot: {
+        state: removed,
+        revision: session.revision + 2,
+        history: session.historyInfo(),
+        workspaceKey: opening,
+        aiBusy: false,
+        dir: 'project'
+      } as unknown as ProjectSnapshot
+    });
     expect(actions.heldCodeText(section)).toBeNull();
     refresh(null);
     expect(actions.heldCodeText(section)).toEqual(later);
