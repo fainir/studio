@@ -128,6 +128,7 @@ import { isScheduleSection, scheduleSection } from './schedule-section';
 import { COMPARE_PLANS, comparePlanValue } from './compare-plans';
 import { shippedButtonsOutline, shippedOutline } from './shipped-outlines';
 import { labelKeyFor } from '@shared/component-props';
+import { shownImages } from './shown-images';
 import { SIZES, showsAt, hiddenEverywhere, mayHide } from './heading-outlines';
 export {
   SIZES as HEADING_SIZES,
@@ -3363,23 +3364,34 @@ function codeAlts(
 const soImageReadsOf = new WeakMap<ComponentDefinition, { source: string; reads: Map<string, number[]> }>();
 
 /**
- * The values a code component's markup hands to a picture (`<SoImage image={...}>`, or `<SoImage {image}>`), as paths
- * of its properties: `image`, an object's field (`featured.image`), or a list's item field (`items.image`, read through
- * the name the `{#each items as item}` around the tag gives each item), each with where its tags start. A value handed
- * on in any form counts, a copy made decorative in some states included (the header's logo beside the site's name):
- * its words show in the others. Tags in a comment, a script or a stylesheet hand on nothing.
+ * The images a code component's markup shows (`<SoImage image={...}>`, or `<SoImage {image}>`), as paths of its
+ * properties: `image`, an object's field (`featured.image`), or a list's item field (`items.image`), each with where
+ * the tags that may show it start. One shown under another name is followed to its property (shownImages). One shown in
+ * any form counts, a copy made decorative in some states included (the header's logo beside the site's name): its
+ * words show in the others. Tags in a comment, a script or a stylesheet show nothing.
  */
 export function soImageReads(def: ComponentDefinition): Map<string, number[]> {
   const source = def.source ?? '';
   const had = soImageReadsOf.get(def);
   if (had?.source === source) return had.reads;
+  // The markup alone, at its own offsets.
+  const markup = source.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/g, (m) => ' '.repeat(m.length));
+  const tags = [...markup.matchAll(/<SoImage\b/g)].map((m) => ({ at: m.index, exprs: soImageExprs(markup, m.index + '<SoImage'.length) }));
+  const reads = (tags.length ? shownImages(source, markup, tags) : new Map<string, number[]>()) ?? namedImages(markup);
+  soImageReadsOf.set(def, { source, reads });
+  return reads;
+}
+
+/**
+ * soImageReads for a component whose script can't be read (TypeScript): the names its tags write themselves, an item's
+ * through the `{#each items as item}` around the tag.
+ */
+function namedImages(markup: string): Map<string, number[]> {
   const reads = new Map<string, number[]>();
   const add = (path: string, at: number) => {
     const all = reads.get(path) ?? reads.set(path, []).get(path)!;
     if (!all.includes(at)) all.push(at);
   };
-  // The markup alone, at its own offsets.
-  const markup = source.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/g, (m) => ' '.repeat(m.length));
   // The loops open around each tag, innermost last: the list each one goes through, and the name it gives each item.
   const loops: Array<{ list: string; item: string }> = [];
   for (const m of markup.matchAll(/\{#each\s+([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)|\{#each\b|\{\/each\s*\}|<SoImage\b/g)) {
@@ -3395,7 +3407,6 @@ export function soImageReads(def: ComponentDefinition): Map<string, number[]> {
           if (loop?.list) add(`${loop.list}.${p[2]}`, m.index);
         }
   }
-  soImageReadsOf.set(def, { source, reads });
   return reads;
 }
 
