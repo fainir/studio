@@ -294,7 +294,7 @@ describe('a repeat over an entry’s list field', () => {
   it('is inserted from the Insert panel as a headed list of the entry’s rows, like the default layout’s', () => {
     const s = studio();
     const root = s.collections.services.settings.template.rootIds[0];
-    const spec = { primitive: 'stack' as const, rows: { field: 'field.faqs', list: FAQ as ListFieldSchema } };
+    const spec = { primitive: 'stack' as const, rows: { field: 'field.faqs', list: FAQ as unknown as ListFieldSchema } };
     const ops = insertOps({ owner: SERVICES, parentId: root }, spec, 'element', 'n_faqs');
     const after = run(s, ...ops);
     const nodes = after.collections.services.settings.template.nodes;
@@ -379,7 +379,7 @@ describe('a repeat over an entry’s list field', () => {
 
   it('starts a list on a layout’s top level in the page’s gutter and reading column, with only the site’s styles', () => {
     const s = studio();
-    const spec = { primitive: 'stack' as const, rows: { field: 'field.faqs', list: FAQ as ListFieldSchema } };
+    const spec = { primitive: 'stack' as const, rows: { field: 'field.faqs', list: FAQ as unknown as ListFieldSchema } };
     const ops = insertOps({ owner: SERVICES, parentId: null }, spec, 'element', 'n_top');
     const after = run(s, ...ops);
     const nodes = after.collections.services.settings.template.nodes as Record<string, GraphNode & { children?: string[] }>;
@@ -400,7 +400,7 @@ describe('a repeat over an entry’s list field', () => {
 
   it('puts a second list beside the first, whatever part of the first is selected', () => {
     const s = studio();
-    const spec = { primitive: 'stack' as const, rows: { field: 'field.faqs', list: FAQ as ListFieldSchema } };
+    const spec = { primitive: 'stack' as const, rows: { field: 'field.faqs', list: FAQ as unknown as ListFieldSchema } };
     const after = run(s, ...insertOps({ owner: SERVICES, parentId: null }, spec, 'element', 'n_first'));
     const tree = after.collections.services.settings.template;
     const nodes = tree.nodes as Record<string, GraphNode & { children?: string[] }>;
