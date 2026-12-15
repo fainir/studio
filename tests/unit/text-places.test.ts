@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { ProjectState, RichText } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { cleanBlocks, linkFromTarget, localPlaceId, parseRichText, richTextToMarkdown, textPlaces } from '@shared/richtext';
-import { normalizeRun, setMark, splitRun, convertBlock } from '@shared/editorial/runs';
+import { convertBlock, insertText, normalizeRun, setMark, splitRun } from '@shared/editorial/runs';
 import { RICH_TEXT_SCHEMA } from '@shared/editorial/content';
 import { fromEditorialRichText, toEditorialRichText } from '@engine/editorial-values';
 import { generateProject } from '@generator/index';
@@ -61,6 +61,11 @@ describe('the places a source’s article has', () => {
     expect(read('<p>Before</p><a name="visit"></a><p>Visit us</p>')[1]).toEqual({ type: 'p', spans: [{ text: 'Visit us', id: 'visit' }] });
     expect(ids(read('<h2 id="a">A</h2><h2 id="a">Again</h2><p id="a">And again</p>'))).toEqual(['a']);
     expect(ids(read('<table><tr><td id="cell">A cell</td></tr></table>'))).toEqual(['cell']);
+    // A note's own, not that of the list it begins.
+    expect(ids(read('<section id="footnotes"><ol><li id="fn1">First note</li><li id="fn2">Second</li></ol></section>'))).toEqual([
+      'fn1',
+      'fn2'
+    ]);
     expect(ids(htmlRichText('<h2 id="a">A</h2><p id="b">B</p>'))).toEqual([]);
   });
 
@@ -78,7 +83,7 @@ describe('the places a source’s article has', () => {
 
 describe('a place through each editor of the text', () => {
   it('is kept by the text form', () => {
-    const text = richTextToMarkdown(NOTES, {}, { articles: true });
+    const text = richTextToMarkdown(NOTES, {});
     expect(cleanBlocks(parseRichText(text, { markdown: true, articles: true, link: (t, n, r) => linkFromTarget(t, {}, n, r) }))).toEqual(
       NOTES
     );
@@ -102,6 +107,10 @@ describe('a place through each editor of the text', () => {
       { text: ' one' },
       { text: ' here', em: true }
     ]);
+    // Typed over, in part or whole, it is the new words'; deleted, the next words'.
+    expect(insertText(run, 4, 5, 'N')[0]).toEqual([{ text: 'See ' }, { text: 'Note one', id: 'n1' }, { text: ' here', em: true }]);
+    expect(insertText(run, 4, 12, 'it')[0]).toEqual([{ text: 'See ' }, { text: 'it', id: 'n1' }, { text: ' here', em: true }]);
+    expect(insertText(run, 4, 12, '')[0]).toEqual([{ text: 'See ' }, { text: ' here', em: true, id: 'n1' }]);
     // Its words gone, it is the next words'.
     expect(normalizeRun([{ text: 'See ' }, { text: '', id: 'n1' }, { text: 'here' }])).toEqual([
       { text: 'See ' },

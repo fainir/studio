@@ -244,7 +244,8 @@ export function blocksFromDom(
       run.push(br);
       return;
     }
-    if (article && tag === 'span' && n.id && HEADING_ID_RE.test(n.id)) place ??= n.id;
+    // The nearest to the words is theirs: a note's own ID, rather than that of the list it begins.
+    if (article && tag === 'span' && n.id && HEADING_ID_RE.test(n.id)) place = n.id;
     const inner = { ...marks };
     const strong = tag === 'strong' || tag === 'b' ? true : (n.b ?? marks.strong);
     const em = tag === 'em' || tag === 'i' ? true : (n.i ?? marks.em);

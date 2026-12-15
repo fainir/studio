@@ -136,6 +136,9 @@ export function useCollectionActions(collection: Collection | undefined, onImpor
       cNow?.settings.sourceId !== c.settings.sourceId
     )
       return toast('The collection’s source changed meanwhile. Look at it again before detaching it.', 'error');
+    // Nor other links than the question said: another source's sync may have brought or taken what they go to.
+    if (JSON.stringify(detachLinks(linksHome(fresh.state, collectionId))) !== JSON.stringify(homeward))
+      return toast('What the collection’s links go to changed meanwhile. Detach it again to see which would change.', 'error');
     const r = await commitOps(
       detachOps(fresh.state, collectionId, bringLinks),
       source ? `Detach ${c.settings.name} from “${source.name}”` : `Detach ${c.settings.name}`,

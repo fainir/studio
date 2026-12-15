@@ -1172,7 +1172,14 @@ function tablePaste(
  * A block of text, or one item of a list (with its depth, and the number its list begins at on the first), as a paste
  * splits and joins them; a picture, a block of code, a table and a rule are carried as they are.
  */
-type TextLine = { kind: RichTextBlock['type'] | 'li'; list?: RichListBlock['type']; depth?: number; start?: number; spans: RichSpan[] };
+type TextLine = {
+  kind: RichTextBlock['type'] | 'li';
+  id?: string;
+  list?: RichListBlock['type'];
+  depth?: number;
+  start?: number;
+  spans: RichSpan[];
+};
 type PasteLine = TextLine | { kind: 'image'; block: RichImageBlock } | { kind: 'block'; block: RichBlock };
 
 const linesOf = (blocks: RichText): PasteLine[] =>
@@ -1186,7 +1193,7 @@ const linesOf = (blocks: RichText): PasteLine[] =>
         ...(!i && b.start !== undefined ? { start: b.start } : {}),
         spans
       }));
-    return isTextBlock(b) && b.type !== 'pre' ? [{ kind: b.type, spans: b.spans }] : [{ kind: 'block', block: b }];
+    return isTextBlock(b) && b.type !== 'pre' ? [{ kind: b.type, id: blockId(b), spans: b.spans }] : [{ kind: 'block', block: b }];
   });
 const spansWords = (spans: RichSpan[]) => /\S/.test(spans.map((s) => s.text).join(''));
 /** Characters, a line break counting as one, as caretAtChar counts them in the drawn block. */
@@ -1199,7 +1206,7 @@ function splitAt(spans: RichSpan[], mark: string): [RichSpan[], RichSpan[]] | nu
     if (at < 0) continue;
     const s = spans[i];
     const before = { ...s, text: s.text.slice(0, at) };
-    const after = { ...s, id: undefined, text: s.text.slice(at + 1) };
+    const after = { ...s, id: before.text ? undefined : s.id, text: s.text.slice(at + 1) };
     return [
       [...spans.slice(0, i), ...(before.text ? [before] : [])],
       [...(after.text ? [after] : []), ...spans.slice(i + 1)]
@@ -1306,7 +1313,7 @@ export function pasteArticle(root: HTMLElement, pasted: RichText, state: Project
   const line = lines[at] as TextLine;
   const [before, after] = splitAt(line.spans, markText)!;
   const head = { ...line, spans: before };
-  const tail = { ...line, spans: after };
+  const tail = { ...line, id: spansWords(before) ? undefined : line.id, spans: after };
   // Pasted into a list inside a list item, a pasted list goes in at that depth and deeper.
   const base = line.kind === 'li' ? (line.depth ?? 0) : 0;
   // Only the items it starts with: after another block, the lists it holds start at the top.
@@ -1358,6 +1365,7 @@ export function pasteArticle(root: HTMLElement, pasted: RichText, state: Project
     } else {
       lists.reset();
       el = drawn.appendChild(doc.createElement(l.kind));
+      if (l.id) el.dataset.place = l.id;
       appendSpans(el, l.spans, state);
     }
     if (l === caret.line) caretEl = el;
@@ -1894,6 +1902,8 @@ export function setBlock(root: HTMLElement, tag: ArticleBlockTag): boolean {
   if (block.tagName.toLowerCase() === tag) return true;
   keepingCaret(block, () => {
     const el = moveText(block, doc.createElement(tag));
+    // A heading at another level is the same place for links to go to.
+    if (block.dataset.place && /^h[234]$/.test(tag)) el.dataset.place = block.dataset.place;
     block.replaceWith(el);
     return el;
   });

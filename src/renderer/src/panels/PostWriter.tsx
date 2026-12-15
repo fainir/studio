@@ -67,6 +67,7 @@ import {
   collectionHasBody,
   collectionKind,
   entryRoute,
+  findEntry,
   hasDetailPages,
   isScheduledEntry,
   isSyncedCollection,
@@ -90,7 +91,8 @@ import {
   linkFromTarget,
   linkToTarget,
   richTextToPlain,
-  sameRichText
+  sameRichText,
+  textPlaces
 } from '@shared/richtext';
 import { formerPage, pageAtAddress } from '@shared/former-pages';
 import { isLinkedFile } from '../lib/documents';
@@ -2049,7 +2051,10 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       // An entry of the collection being written in first, as the list shows them.
       entry: entryLink || (posts.find((p) => p.collectionId === post.collectionId) ?? posts[0])?.id || '',
       query: toEntry?.query ? { entry: entryLink, text: toEntry.query } : null,
-      place: toEntry?.anchor ? { entry: entryLink, id: toEntry.anchor } : null,
+      // One the post's text no longer has is let go, so applying the link again opens the top of the post.
+      place: textPlaces(findEntry(state, entryLink)?.entry.body).some((p) => p.id === toEntry?.anchor)
+        ? { entry: entryLink, id: toEntry!.anchor! }
+        : null,
       index: indexLink || (pageLink?.type === 'collection' ? pageLink.target : '') || indexes[0]?.id || '',
       term: indexLink && termLink ? { index: indexLink, ...termLink } : null,
       author: indexLink && authorLink && !termLink ? { index: indexLink, id: authorLink } : null,

@@ -8,6 +8,7 @@
  */
 import type { Collection, EntryDoc, LinkValue, ProjectState } from './types';
 import { isEntryBinding } from './types';
+import { archivePages } from './archives';
 import { collectionHasBody, isDraftEntry, isEntryPath, isSyncedCollection, siteEntries } from './collections';
 import { linkQuery, localPlaceId, MAX_LINK_QUERY, textPlaces } from './richtext';
 import { publicUrl, siteMount } from './public-url';
@@ -47,6 +48,13 @@ const decoded = (s: string): string => {
     return s;
   }
 };
+
+/** One part of a query however its letters are escaped, its name still apart from its value. */
+const queryPart = (q: string): string =>
+  q
+    .split('=')
+    .map((s) => encodeURIComponent(decoded(s)))
+    .join('=');
 
 function webPlace(address: unknown): WebPlace | null {
   if (typeof address !== 'string' || !/^https?:\/\//i.test(address)) return null;
@@ -118,16 +126,16 @@ function articleIndex(state: ProjectState, any = false): { at: Map<string, Artic
 
 /** The articles `place` is the address of. One told by its query (`?p=12`) is asked for with it, whatever else the link adds. */
 function claimsOf(at: ReadonlyMap<string, Article[]>, place: WebPlace): Article[] {
-  const asked = new Set(place.query.map(decoded));
-  const all = (at.get(place.site + place.path) ?? []).filter((a) => a.place.query.every((q) => asked.has(decoded(q))));
+  const asked = new Set(place.query.map(queryPart));
+  const all = (at.get(place.site + place.path) ?? []).filter((a) => a.place.query.every((q) => asked.has(queryPart(q))));
   const most = Math.max(0, ...all.map((a) => a.place.query.length));
   return all.filter((a) => a.place.query.length === most);
 }
 
 /** The link to `article` that `link` becomes, going to the place `anchor` in its text. */
 function homeLink(link: LinkValue, place: WebPlace, article: Article, anchor: string | undefined): LinkValue {
-  const own = new Set(article.place.query.map(decoded));
-  const rest = place.query.filter((q) => !own.has(decoded(q)));
+  const own = new Set(article.place.query.map(queryPart));
+  const rest = place.query.filter((q) => !own.has(queryPart(q)));
   const query = rest.length ? linkQuery(`?${rest.join('&')}`) : '';
   return {
     type: 'entry',
@@ -166,6 +174,7 @@ function answeredHere(state: ProjectState): (place: WebPlace) => boolean {
       [
         ...Object.values(state.pages).map((p) => p.route),
         ...siteEntries(state).map((e) => e.route),
+        ...archivePages(state).map((p) => p.route),
         ...(state.site.redirects ?? []).map((r) => r.from)
       ].flatMap(
         (route) => (typeof route === 'string' ? webPlace(`https://x${siteMount(state.site)}${route}`)?.path.toLowerCase() : undefined) ?? []
@@ -210,7 +219,8 @@ export function linksHome(state: ProjectState, collectionId: string): LinksHome 
   };
   const broughtHome = (link: LinkValue, entry: EntryDoc, inBody: boolean): LinkValue | null => {
     const place = webPlace(link.target);
-    const claims = place ? claimsOf(at, place) : [];
+    // Another publication's article stays a link to that publication, though the project has a copy of it too.
+    const claims = place && place.site === home ? claimsOf(at, place) : [];
     if (!place || claims.length !== 1) return null;
     const [to] = claims;
     if (!isEntryPath(to.collection, to.entry)) return null;
@@ -235,8 +245,7 @@ export function linksHome(state: ProjectState, collectionId: string): LinksHome 
           return next;
         }
         const place = webPlace(link.target)!;
-        if (place && (place.site === home || claimsOf(at, place).length) && !here(place))
-          out.left.push({ entryId: entry.id, url: link.target });
+        if (place && place.site === home && !here(place)) out.left.push({ entryId: entry.id, url: link.target });
         return link;
       });
       if (now !== was) out.entries[entry.id] = { ...out.entries[entry.id], [key]: now };
@@ -248,8 +257,11 @@ export function linksHome(state: ProjectState, collectionId: string): LinksHome 
 /** Whether a collection's entry pages can show its entries' text: its layout places it. */
 function showsText(collection: Collection): boolean {
   if (!collectionHasBody(collection.settings)) return false;
+  const isText = (v: unknown) => isEntryBinding(v) && v.$entry === 'body';
+  // An element shown on some entries alone, for more than having text, may leave it off this one's page.
+  const sometimes = (v: object) => 'unless' in v || ('when' in v && !isText(v.when));
   const reads = (v: unknown): boolean =>
-    !!v && typeof v === 'object' && ((isEntryBinding(v) && v.$entry === 'body') || Object.values(v).some(reads));
+    !!v && typeof v === 'object' && !sometimes(v) && (isText(v) || Object.entries(v).some(([k, x]) => k !== 'when' && reads(x)));
   return reads(collection.settings.template?.nodes);
 }
 
@@ -283,26 +295,32 @@ export function linksLeftBehind(state: ProjectState): Map<string, string[]> {
  */
 export function detachedFrom(state: ProjectState): (synced: EntryDoc, local: EntryDoc) => boolean {
   let at: Map<string, Article[]> | undefined;
-  const homeOf = (link: LinkValue): LinkValue[] => {
+  const wentHome = (link: LinkValue, now: object, own: string): boolean => {
     const place = webPlace(link.target);
-    if (!place) return [];
-    return claimsOf((at ??= articleIndex(state, true).at), place).flatMap((to) =>
-      [undefined, ...placesNamed(place.fragment)].flatMap((anchor) => [
-        homeLink(link, place, to, anchor),
-        ...(anchor ? [{ type: 'anchor' as const, target: anchor }] : [])
-      ])
+    if (!place) return false;
+    const claims = claimsOf((at ??= articleIndex(state, true).at), place);
+    // Its article has another address since, or is gone: which entry it was can no longer be told.
+    if (!claims.length) return (now as LinkValue).type === 'entry';
+    const named = placesNamed(place.fragment);
+    const anchors = !named.length || /^top$/i.test(place.fragment) ? [undefined, ...named] : named;
+    return claims.some((to) =>
+      anchors.some(
+        (anchor) =>
+          same(homeLink(link, place, to, anchor), now) || (!!anchor && to.entry.id === own && same({ type: 'anchor', target: anchor }, now))
+      )
     );
   };
-  const same = (a: unknown, b: unknown, links: boolean): boolean => {
+  /** Whether two values are the same, but for the links of entry `own` that came home, when it is given. */
+  const same = (a: unknown, b: unknown, own?: string): boolean => {
     if (a === b) return true;
     if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
     const [ka, kb] = [Object.keys(a), Object.keys(b)];
     if (
       ka.length === kb.length &&
-      ka.every((k) => Object.hasOwn(b, k) && same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], links))
+      ka.every((k) => Object.hasOwn(b, k) && same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], own))
     )
       return true;
-    return links && isWebLink(a) && homeOf(a).some((l) => same(l, b, false));
+    return own !== undefined && isWebLink(a) && wentHome(a, b, own);
   };
-  return (synced, local) => same(detachedEntry(synced), local, true);
+  return (synced, local) => same(detachedEntry(synced), local, synced.id);
 }

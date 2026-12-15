@@ -167,10 +167,12 @@ export function linkRange(run: EditorialRun, start: number, end: number): { link
  */
 export function insertText(run: EditorialRun, start: number, end: number, text: string): [EditorialRun, number] {
   const [head, rest] = splitRun(run, start);
-  const tail = splitRun(rest, end - start)[1];
+  const [gone, tail] = splitRun(rest, end - start);
   const source = sliceRun(run, start, Math.max(end, start + 1))[0] ?? head[head.length - 1];
   const span: Span = source ? { ...format(source), text } : { text };
-  return [normalizeRun([...head, span, ...tail]), start + text.length];
+  // A place links go to that begins in what is replaced is the new text's, or the words' after it.
+  const places = gone.flatMap((s) => (s.id ? [{ text: '', id: s.id }] : []));
+  return [normalizeRun([...head, ...places, span, ...tail]), start + text.length];
 }
 
 /** A run of plain text. */

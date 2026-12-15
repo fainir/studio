@@ -53,7 +53,10 @@ function synced(collections: Record<string, Post[]>, settings: Record<string, un
       )
     ]);
     s = structuredClone(s);
-    s.sources = { ...s.sources, [`src-${id}`]: { id: `src-${id}`, name: id, adapter: 'ghost', collectionId: id, config: { url: SITE } } };
+    s.sources = {
+      ...s.sources,
+      [`src-${id}`]: { id: `src-${id}`, name: id, adapter: 'ghost', collectionId: id, config: { url: SITE } }
+    } as ProjectState['sources'];
     s.collections[id].settings.sourceId = `src-${id}`;
     for (const p of posts)
       s.collections[id].entries[`en_story${p.id}`].source = {
@@ -134,6 +137,35 @@ describe('links to a source’s articles as its collection is detached', () => {
     });
     expect(linksHome(s, 'news')).toEqual({ entries: {}, links: 0, left: [] });
     expect(leftBehind(apply(s, detachOps(s, 'news', true)))).toEqual([]);
+    // Nor is a site half of its items are at its own.
+    const half = synced({
+      news: [
+        { id: 'a', at: 'https://one.example/x/', body: to('https://one.example/y/') },
+        { id: 'b', at: 'https://one.example/y/' },
+        { id: 'c', at: 'https://two.example/y/' },
+        { id: 'd', at: 'https://three.example/z/' }
+      ]
+    });
+    expect(linksHome(half, 'news')).toEqual({ entries: {}, links: 0, left: [] });
+  });
+
+  it('leave another publication’s articles at that publication, though the project has them too', () => {
+    const cited = 'https://other.example/story/';
+    const s = synced({
+      news: [{ id: 'a', at: '/journal/a/', body: to(cited) }],
+      info: [{ id: 'b', at: cited }]
+    });
+    expect(linksHome(s, 'news')).toEqual({ entries: {}, links: 0, left: [] });
+    expect(linkOf(apply(s, detachOps(s, 'news', true)), 'news', 'a')).toEqual(stays(cited));
+  });
+
+  it('stay for a section of a page that shows its text on some entries alone', () => {
+    const s = synced({ news: [{ id: 'a', at: '/journal/a/', body: to(`${SITE}/journal/b/#plans`) }, b] });
+    expect(linksHome(s, 'news').links).toBe(1);
+    const nodes = Object.values(s.collections.news.settings.template!.nodes);
+    const text = nodes.find((n) => JSON.stringify(n).includes('"$entry":"body"'))!;
+    text.when = { $entry: 'excerpt' } as never;
+    expect(linksHome(s, 'news')).toMatchObject({ links: 0, left: [{ url: `${SITE}/journal/b/#plans` }] });
   });
 
   it('tell posts whose addresses differ only by a query, as a WordPress site without permalinks gives them', () => {
@@ -147,6 +179,10 @@ describe('links to a source’s articles as its collection is detached', () => {
       target: 'en_storyb',
       query: '?preview=1'
     });
+    // A parameter named “p=12” is no “p” of 12.
+    expect(brought(`${SITE}/?p%3D12`, posts, { at: '/?p=11' })).toEqual(stays(`${SITE}/?p%3D12`));
+    // Beside an article at the address alone, the one its query names is the one meant.
+    expect(brought(`${SITE}/?p=12`, [...posts, { id: 'd', at: '/' }], { at: '/?p=11' })).toEqual({ type: 'entry', target: 'en_storyb' });
     // The site's front page is none of them.
     expect(brought(`${SITE}/`, posts, { at: '/?p=11' })).toEqual(stays(`${SITE}/`));
   });
@@ -201,6 +237,11 @@ describe('links to a source’s articles as its collection is detached', () => {
     expect(leftBehind(kept)).toEqual(['en_storya']);
     // The publication kept its domain and its addresses: the link is to this website.
     expect(leftBehind(apply(kept, [{ type: 'site.update', baseUrl: SITE }]))).toEqual([]);
+    // Its index is one of them.
+    const index = synced({ news: [{ id: 'a', at: '/news/a/', body: to(`${SITE}/news/`) }] });
+    const local = apply(index, detachOps(index, 'news'));
+    expect(leftBehind(local)).toEqual(['en_storya']);
+    expect(leftBehind(apply(local, [{ type: 'site.update', baseUrl: SITE }]))).toEqual([]);
     expect(() => apply(s, [{ type: 'collection.update', collectionId: 'news', bringLinksHome: true } as EditOperation])).toThrow(
       /only as it is detached/
     );
@@ -224,7 +265,20 @@ describe('links to a source’s articles as its collection is detached', () => {
     expect(changed((e) => (link(e).text = 'Edited'))).toMatch(/would change the entries/);
     expect(changed((e) => (link(e).link.target = 'en_storya'))).toMatch(/would change the entries/);
     expect(changed((e) => (link(e).link = { type: 'url', target: 'https://elsewhere.example/' }))).toMatch(/would change the entries/);
-    // Another source's sync since may have taken the section: the links still go back to what they were.
+    // A link home is to the place the address named, and on the page itself only for the entry's own.
+    expect(changed((e) => (link(e).link = { type: 'anchor', target: 'plans' }))).toMatch(/would change the entries/);
+    expect(changed((e) => delete link(e).link.anchor)).toMatch(/would change the entries/);
+    expect(changed((e) => delete link(e).link.query)).toMatch(/would change the entries/);
+    // Another source's sync since may have moved the article: the links still go back to what they were.
+    const moved = (state: ProjectState) => {
+      const out = structuredClone(state);
+      const e = out.collections.news.entries.en_storyb;
+      if (e.source) e.source.address = `${SITE}/journal/moved/`;
+      if (e.imported) e.imported = { kind: 'source', url: `${SITE}/journal/moved/` };
+      return out;
+    };
+    expect(syncedEntryChange(moved(detached), moved(s))).toBeNull();
+    // Or taken the section.
     const since = structuredClone(s);
     since.collections.news.entries.en_storyb.body = [];
     const then = structuredClone(detached);
