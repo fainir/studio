@@ -112,7 +112,10 @@ function destinationOf(f: WebsiteForm, goal: VisitorGoal): { print: string; word
   const newsletter = NEWSLETTER_PROVIDERS.get(provider);
   if (newsletter) {
     const values = newsletter.settings.map((s) => trimmed(f.props[s.prop]));
-    const named = newsletterDestination(f.def, f.props)?.texts.filter(Boolean) ?? [];
+    const made = newsletterDestination(f.def, f.props);
+    const form = made?.destination.mode === 'provider-form' ? made.destination.form : undefined;
+    // A form set up by pasted code is named by what was read from it, never by the code.
+    const named = form?.data ? Object.entries(form.data).map(([what, id]) => `${what} ${id}`) : (made?.texts.filter(Boolean) ?? []);
     return {
       print: JSON.stringify([goal, newsletter.id, ...values]),
       words: named.length ? `${newsletter.label}, ${named.join(', ')}` : newsletter.label

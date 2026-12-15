@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, EnumProp, NodeTree, ProjectState } from '@shared/types';
-import { NEWSLETTER_IMPORT, NEWSLETTER_PROVIDERS } from '@shared/form-contract';
+import { NEWSLETTER_FORM_IMPORT, NEWSLETTER_IMPORT, NEWSLETTER_PROVIDERS } from '@shared/form-contract';
 import { createStarterState } from '@catalogue/starters';
 import { findTheme } from '@catalogue/index';
 import { installComponent, makeInstance } from '@engine/install';
@@ -72,7 +72,7 @@ function offering(def: ComponentDefinition): ComponentDefinition {
   const providers = NEWSLETTER_PROVIDERS.providers;
   return {
     ...def,
-    source: `${NEWSLETTER_IMPORT}\n${def.source ?? ''}`,
+    source: `${NEWSLETTER_IMPORT}\n${NEWSLETTER_FORM_IMPORT}\n${def.source ?? ''}`,
     properties: {
       ...def.properties,
       provider: { ...menu, options: [...menu.options, ...providers.map((p) => ({ value: p.id, label: p.label }))] },
@@ -308,6 +308,16 @@ describe('the newsletter writer’s signup forms (#5878)', () => {
     layout.props = { ...layout.props, buttondownUsername: 'editions2027' };
     expect(visitorRoute(s, both, 'live', HOST).stage).toBe('unpublished');
     expect(visitorRoute(s, { ...both, live: visitorPrints(s, 'netlify') }, 'live', HOST).stage).toBe('changed');
+  });
+
+  it('names a MailerLite form by the account and form its snippets give, never by the pasted code (#5777)', () => {
+    const { s, home, subscribe, layout } = newsletter();
+    const snippets =
+      "<script>(function(w,d,e,u,f,l,n){w[f]=w[f]||function(){(w[f].q=w[f].q||[]).push(arguments);},l=d.createElement(e),l.async=1,l.src=u,n=d.getElementsByTagName(e)[0],n.parentNode.insertBefore(l,n);})(window,document,'script','https://assets.mailerlite.com/js/universal.js','ml');ml('account', '1234567');</script>" +
+      '<div class="ml-embedded" data-form="a1b2D3"></div>';
+    for (const n of [home, subscribe, layout]) n.props = { ...n.props, provider: 'mailerlite', mailerliteForm: snippets };
+    const route = visitorRoute(s, upToDate(s, { goal: 'signup' }), 'live', HOST);
+    expect([...new Set(route.places.map((p) => p.destination))]).toEqual(['MailerLite, account 1234567, form a1b2D3']);
   });
 
   it('opens the Subscribe page on an unverified deployment, before the home page the receipt already opens', () => {
