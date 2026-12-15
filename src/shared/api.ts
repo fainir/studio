@@ -1360,6 +1360,11 @@ export interface LocalWorkspaceState {
   startupBrief?: StartupBrief;
   /** The image replacements whose alt text checks the author has not finished (Assets), oldest first (#1864). */
   altReviews?: SavedAltReview[];
+  /**
+   * Pictures chosen in an image field that kept the old picture's description, not yet checked, by field (#6482): the
+   * Inspector asks again when the project reopens (renderer lib/carried-alts).
+   */
+  carriedAlts?: Array<{ field: string; assetId: string; alt: string }>;
 }
 
 /**

@@ -57,6 +57,7 @@ import { pasteAndMatchStyle } from './lib/plain-paste';
 import { closeProject, endEditingHold, forgetKeptDrafts, prepareToLeave, projectClosed } from './lib/leave';
 import { RenderFailure, renderFailed } from './components/RenderFailure';
 import { placeOn, readPlaces } from './lib/page-place';
+import { readCarriedAlts } from './lib/carried-alts';
 import { readAltReviews } from './lib/alt-review-saved';
 import { prefetchKeptPage } from './lib/kept-page';
 import { startEditorFonts } from './lib/editor-fonts';
@@ -666,6 +667,8 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
       : [],
     // Alt text checks left unfinished when the project closed are offered again (#1864).
     altReviews,
+    // So are the Inspector's checks of a description kept from the picture it replaced (#6482).
+    carriedAlts: readCarriedAlts(snap.state, local.carriedAlts),
     // An Undo belongs to the project its keep was made in.
     sampleKeep: null,
     sampleReview: null,
