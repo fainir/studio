@@ -8,6 +8,8 @@ import { randomBytes } from 'node:crypto';
 import type { CloudCopy } from '@shared/api';
 import type { AssetRecord, AssetsDoc, AuthorsDoc, ProjectHandoverDoc, ProjectState, SiteDoc } from '@shared/types';
 import { assetUsages } from '@pipeline/apply';
+import { keepAuthorArchiveAddresses } from '@engine/collections';
+import { sameValue } from '@shared/same';
 import { CONTENT_MODE_UNLOCK, contentModeOn } from '@shared/content-mode';
 import { AUTHORS_FILE } from '@shared/authors';
 import { HANDOVER_FILE, handoverPublication } from '@shared/handover-note';
@@ -72,8 +74,8 @@ export function comparedDigest(original: string | null, copy: string): string {
 }
 
 /** An asset record without the details a client may change in Content mode (its name, its words, its groups). */
-const assetFile = ({ name, description, altSuggestion, altSuggestionUnchecked, groups, ...rest }: AssetRecord) => {
-  void [name, description, altSuggestion, altSuggestionUnchecked, groups];
+const assetFile = ({ name, description, altSuggestion, altSuggestionUnchecked, altPending, groups, ...rest }: AssetRecord) => {
+  void [name, description, altSuggestion, altSuggestionUnchecked, altPending, groups];
   return canonicalJson(rest);
 };
 const own = <T>(record: Record<string, T> | undefined, id: string): T | undefined =>
@@ -129,9 +131,12 @@ export async function keptDocument(
     const site = doc as SiteDoc;
     if (site.themeId !== state.site.themeId)
       return { problem: 'It was made with another theme. Switch the project to that theme first, or keep the original.' };
-    // The pages are files of their own, which the drive synced: the copy orders those here, and any it did not know of
-    // keep their place after them.
-    const pageOrder = [...new Set([...site.pageOrder, ...state.site.pageOrder])].filter((id) => Object.hasOwn(state.pages, id));
+    // The pages are files of their own, which the drive syncs. One the copy lists may not be here yet, and left out of the
+    // order it would stop the project reading when it came.
+    if (!site.pageOrder.every((id) => Object.hasOwn(state.pages, id)))
+      return { problem: 'It lists a page that is not in the project folder. Wait for the drive to sync that page, or keep the original.' };
+    // Those the copy did not know of keep their place after its own.
+    const pageOrder = [...new Set([...site.pageOrder, ...state.site.pageOrder])];
     const docs = new Map([[original, toJson({ ...site, pageOrder })]]);
     // The project's own file names it as the site is called (#2755).
     if (site.name !== state.manifest.name) docs.set(MANIFEST_FILE, toJson({ ...state.manifest, name: site.name }));
@@ -143,7 +148,8 @@ export async function keptDocument(
     const used = Object.entries(assetUsages(state)).flatMap(([id, n]) => (n > 0 ? [id] : []));
     const named = (ids: string[], from: Record<string, AssetRecord>) =>
       `“${own(from, ids[0])!.name}”${ids.length > 1 ? ` and ${ids.length - 1} more` : ''}`;
-    const gone = used.filter((id) => own(now, id) && !own(assets, id));
+    // A font is used by its family's name, which another record of it may not have.
+    const gone = used.filter((id) => own(now, id) && (!own(assets, id) || own(assets, id)!.font?.family !== own(now, id)!.font?.family));
     if (gone.length) return { problem: `It does not have ${named(gone, now)}, which the site uses.` };
     // A record the site uses that names another file than now needs that file here: the drive may not have brought it yet.
     const moved = Object.fromEntries(
@@ -159,10 +165,20 @@ export async function keptDocument(
     // Where the site is published stays as the project records it: only the note is the author's.
     const { published: _theirs, ...note } = doc as ProjectHandoverDoc;
     void _theirs;
-    const published = handoverPublication(state.handover);
+    const published = handoverPublication(state.handover) ?? handoverPublication(doc as ProjectHandoverDoc);
     return { docs: new Map([[original, toJson({ ...note, ...(published ? { published } : {}) })]]) };
   }
-  return { docs: new Map([[original, text]]) };
+  const docs = new Map([[original, text]]);
+  if (original === AUTHORS_FILE) {
+    // A new slug moves the author's archive pages: the addresses an export delivered keep working, as on an edit (#4333).
+    const next = { ...state, authors: doc as AuthorsDoc, site: structuredClone(state.site) };
+    for (const [id, a] of Object.entries(next.authors.authors)) {
+      const was = own(state.authors?.authors, id);
+      if (was) keepAuthorArchiveAddresses(next, id, was.slug, a.slug);
+    }
+    if (!sameValue(next.site, state.site)) docs.set(`${DOC_DIR}/site.json`, toJson(next.site));
+  }
+  return { docs };
 }
 
 /**

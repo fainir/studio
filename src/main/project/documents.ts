@@ -21,7 +21,7 @@ import type {
   TokensDoc
 } from '@shared/types';
 import { BRIEF_FILE, BRIEF_FIELDS, briefFilled, briefText } from '@shared/brief';
-import { HANDOVER_FILE, handoverNote } from '@shared/handover-note';
+import { HANDOVER_FILE, handoverNote, handoverPublication } from '@shared/handover-note';
 import { TASKS_FILE, tasksDocProblem } from '@shared/tasks';
 import { PUBLISHED_FILE, publishedDocProblem } from '@shared/published';
 import { AUTHORS_FILE, authorsDocProblem } from '@shared/authors';
@@ -578,6 +578,7 @@ function isWholeDocument(original: string, doc: unknown): boolean {
             isDocument(a) &&
             a.id === id &&
             [a.name, a.file, a.mime, a.hash, a.kind].every(isText) &&
+            a.file.startsWith('static/') &&
             (a.variants === undefined || (Array.isArray(a.variants) && a.variants.every((v) => isDocument(v) && isText(v.file))))
         )
       );
@@ -589,7 +590,8 @@ function isWholeDocument(original: string, doc: unknown): boolean {
     case TASKS_FILE:
       return tasksDoc(doc).items.length > 0;
     case HANDOVER_FILE:
-      return handoverNote(handoverDoc(doc)).trim() !== '';
+      // A cleared note is a change too: the app keeps the file while it says where the site is published.
+      return handoverNote(handoverDoc(doc)).trim() !== '' || handoverPublication(doc as ProjectHandoverDoc) !== null;
     case AUTHORS_FILE:
       return Object.keys(authorsDoc(doc).authors).length > 0;
     default:
@@ -932,16 +934,17 @@ async function findDocumentCopies(dir: string, state: ProjectState, cloudCopies:
     const original = copiedDocumentPath(name);
     if (original === null) continue;
     const path = `${DOC_DIR}/${name}`;
-    let text: string | null;
+    const mine = held[original];
     try {
-      text = await readDoc(safeJoinLooking(dir, path, pass).abs);
+      const text = await readDoc(safeJoinLooking(dir, path, pass).abs);
+      const doc = text === null ? null : copiedDocument(original, text);
+      if (doc === null) continue;
+      // No welcome note here and a cleared one there say the same.
+      if ((mine !== undefined || original === HANDOVER_FILE) && documentContent(original, mine) === documentContent(original, doc))
+        continue;
     } catch {
       continue;
     }
-    const doc = text === null ? null : copiedDocument(original, text);
-    if (doc === null) continue;
-    const mine = held[original];
-    if (mine !== undefined && documentContent(original, mine) === documentContent(original, doc)) continue;
     cloudCopies.push({ path, original, kind: 'document', ...(mine === undefined ? { originalMissing: true as const } : {}) });
   }
 }

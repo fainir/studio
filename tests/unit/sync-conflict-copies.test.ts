@@ -585,6 +585,7 @@ describe('a conflict copy of the site settings or the project’s notes', () => 
     // Damaged, of another format, another document, one that holds nothing, a folder and a link.
     write(dir, path('site', ' 3'), changed.slice(0, 40));
     write(dir, path('site', ' 4'), JSON.stringify({ ...JSON.parse(changed), schemaVersion: SCHEMA_VERSION + 1 }));
+    write(dir, path('site', ' 5'), changed.replace(/\}$/, `,"deep":${'['.repeat(20000)}${']'.repeat(20000)}}`));
     write(dir, path('tokens', ' 2'), changed);
     write(dir, path('assets', ' 2'), JSON.stringify({ schemaVersion: SCHEMA_VERSION, assets: { as_x: 'x' } }));
     write(dir, path('brief', ' 2'), JSON.stringify({ schemaVersion: SCHEMA_VERSION, description: '', notes: ' ' }));
@@ -651,9 +652,9 @@ describe('a conflict copy of the site settings or the project’s notes', () => 
     const old = JSON.parse(read(dir, path('site')));
     expect((await first.apply({ operations: [{ type: 'page.create', title: 'Menu' }] }, { label: 'Add page' })).ok).toBe(true);
     await first.close();
-    // The laptop never knew of Menu, and ordered a page that is not here.
+    // The laptop never knew of Menu.
     const copy = path('site', ' (1)');
-    write(dir, copy, JSON.stringify({ ...old, name: 'Harbour Cafe', pageOrder: [...old.pageOrder, 'gone'] }));
+    write(dir, copy, JSON.stringify({ ...old, name: 'Harbour Cafe' }));
     const s = await open(dir);
     const order = s.state.site.pageOrder;
     const r = await keep(s, copy);
@@ -671,11 +672,54 @@ describe('a conflict copy of the site settings or the project’s notes', () => 
     write(dir, path('handover'), JSON.stringify({ ...JSON.parse(read(dir, path('handover'))), published }, null, 2) + '\n');
     // A copy that differs in that record alone has nothing of the author's to recover.
     write(dir, path('handover', ' 2'), JSON.stringify({ schemaVersion: SCHEMA_VERSION, note: 'Welcome' }));
-    const copy = leave(dir, 'handover', ' (1)', (d) => ({ schemaVersion: d.schemaVersion, note: 'Hello' }));
+    const theirs = { ...published, siteName: 'another' };
+    const copy = leave(dir, 'handover', ' (1)', (d) => ({ ...d, note: 'Hello', published: theirs }));
+    // The note cleared on the other computer, its record kept.
+    const cleared = leave(dir, 'handover', ' 3', (d) => ({ ...d, note: '', published: theirs }));
     const s = await open(dir);
-    expect(s.cloudCopies.map((c) => c.path)).toEqual([copy]);
+    expect(s.cloudCopies.map((c) => c.path)).toEqual([copy, cleared]);
     expect((await keep(s, copy)).ok).toBe(true);
     expect(s.state.handover).toEqual({ schemaVersion: SCHEMA_VERSION, note: 'Hello', published });
+    expect((await keep(s, cleared)).ok).toBe(true);
+    expect(s.state.handover).toEqual({ schemaVersion: SCHEMA_VERSION, note: '', published });
+  });
+
+  it('keeps an author’s published archive address working when the copy has another slug', async () => {
+    const dir = await full();
+    const first = await ProjectSession.open(dir, 'test');
+    const blog = await first.apply(
+      {
+        operations: [
+          { type: 'collection.create', collectionId: 'blog' },
+          {
+            type: 'entry.create',
+            collectionId: 'blog',
+            entryId: ENTRY,
+            title: 'Hello',
+            publishedAt: '2026-01-01',
+            draft: false,
+            authors: [{ authorId: 'au_sara00' }]
+          }
+        ]
+      } as never,
+      { label: 'Blog' }
+    );
+    expect(blog.ok, JSON.stringify(blog)).toBe(true);
+    const at = '/blog/author/sara/';
+    await first.close();
+    const published = {
+      schemaVersion: SCHEMA_VERSION,
+      pages: {},
+      entries: {},
+      archives: { [at]: 'blog' },
+      archiveAuthors: { [at]: 'au_sara00' }
+    };
+    write(dir, path('published'), JSON.stringify(published, null, 2) + '\n');
+    const copy = leave(dir, 'authors', ' (1)', (d) => ({ ...d, authors: { au_sara00: { ...d.authors.au_sara00, slug: 'sara-b' } } }));
+    const s = await open(dir);
+    const r = await keep(s, copy);
+    expect(r, r.message).toMatchObject({ ok: true });
+    expect(s.state.site.redirects).toContainEqual({ from: at, to: '/blog/author/sara-b/', archiveOf: 'blog' });
   });
 
   it('refuses a copy the rest of the project cannot take, keeping both', async () => {
@@ -703,6 +747,8 @@ describe('a conflict copy of the site settings or the project’s notes', () => 
     await first.close();
     const cases: Array<[string, (d: any) => unknown, RegExp]> = [
       ['site', (d) => ({ ...d, themeId: 'another' }), /made with another theme/],
+      // Its file may still be on its way.
+      ['site', (d) => ({ ...d, pageOrder: [...d.pageOrder, 'menu'] }), /lists a page that is not in the project folder/],
       ['assets', (d) => ({ ...d, assets: {} }), /does not have “Mill”, which the site uses/],
       [
         'assets',

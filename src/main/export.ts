@@ -108,7 +108,7 @@ import {
 import { atomicWrite, readIfExists, removeEmptyDirs, safeJoin, sha, toJson } from './project/fsutil';
 import { PRECOMPRESSED, precompress, unpackWithin } from './precompressed';
 import { isPrivateFileName } from './project/private-files';
-import { converterDocPath, copiedDocumentPath, DOC_DIR, MANIFEST_FILE, sourceDocPath, storedSourceDoc } from './project/documents';
+import { converterDocPath, MANIFEST_FILE, sourceDocPath, storedSourceDoc } from './project/documents';
 import { HANDOVER_FILE, handoverPublicationOf } from '@shared/handover-note';
 import { WORDPRESS_MIGRATION_FILE } from '@shared/wordpress-migration';
 import { packageNameFor } from '@shared/project-name';
@@ -380,8 +380,8 @@ const BRIEF_COPY_RE =
 /** Is `p` the project brief of the project in `root`, or a copy of it an editor left beside it? */
 export function isProjectBrief(root: string, p: string): boolean {
   const rel = relative(root, p).split(sep).join('/');
-  // A cloud drive's conflict copy named for a computer (`brief-MOUNTAIN-PC.json`, #6446) is one too.
-  return BRIEF_COPY_RE.test(rel) || (dirname(rel) === DOC_DIR && copiedDocumentPath(basename(rel)) === BRIEF_FILE);
+  // A cloud drive's conflict copy named for a computer (`brief-MOUNTAIN-PC.json`, #6446) is one too, told by a capital.
+  return BRIEF_COPY_RE.test(rel) || /[A-Z]/.test(/^siteorigin\/brief-([a-z0-9-]+)\.json$/i.exec(rel)?.[1] ?? '');
 }
 
 /**
