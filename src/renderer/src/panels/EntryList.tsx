@@ -22,7 +22,7 @@ import type { Collection } from '@shared/types';
 import { getState, setState, useStore } from '../store';
 import { guestHeld, viewRole } from '../lib/remote-session';
 import { isCalendarDate } from '@shared/dates';
-import { MISSING_PICTURE, SOURCE_SYNC_FAILURES, sourceOfCollection, sourceSyncFailureCode } from '@shared/sources';
+import { MISSING_PICTURE, SOURCE_SYNC_FAILURES, sourceOfCollection, sourceSyncEnded, sourceSyncFailureCode } from '@shared/sources';
 import { Segmented, Spinner, dialogOpener, useDialogOpen, useMenu, type MenuItem } from '../components/ui';
 import { WindowedRows, type RowBlock, type WindowedRowsApi } from '../components/WindowedRows';
 import { Tooltip } from '../components/Tooltip';
@@ -779,7 +779,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   // A failure is old news while a sync is trying again.
   const shownFailure = syncingHere ? undefined : failure;
   const emptyNote = shownFailure
-    ? `${synced ? 'The last sync' : 'The first sync'} from ${sourceName ?? 'its source'} failed. ${SOURCE_SYNC_FAILURES[sourceSyncFailureCode(shownFailure.code)]}`
+    ? `${synced ? 'The last sync' : 'The first sync'} from ${sourceName ?? 'its source'} ${sourceSyncEnded(shownFailure.code)}. ${SOURCE_SYNC_FAILURES[sourceSyncFailureCode(shownFailure.code)]}`
     : synced && !source
       ? `Synced from a source no longer in the project. Detach it in Collection settings to add ${plural} here.`
       : synced && sourceName
@@ -1071,8 +1071,8 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
                         `Connected to ${sourceName}; its first sync brings its ${plural} in`
                       ) : shownFailure ? (
                         <>
-                          {synced ? 'The last sync' : 'The first sync'} from {sourceName} failed on <SyncTime at={shownFailure.at} />.{' '}
-                          {SOURCE_SYNC_FAILURES[sourceSyncFailureCode(shownFailure.code)]}
+                          {synced ? 'The last sync' : 'The first sync'} from {sourceName} {sourceSyncEnded(shownFailure.code)} on{' '}
+                          <SyncTime at={shownFailure.at} />. {SOURCE_SYNC_FAILURES[sourceSyncFailureCode(shownFailure.code)]}
                         </>
                       ) : (
                         <>

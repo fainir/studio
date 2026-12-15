@@ -3350,9 +3350,9 @@ function registerIpc() {
       ? controller.saveSource(d, opening, base ?? null)
       : { ok: false, message: 'Those settings cannot be saved.' };
   });
-  handle('project:syncSource', (sourceId: unknown, opening: unknown) =>
-    typeof sourceId === 'string' && typeof opening === 'string'
-      ? controller.syncSource(sourceId, opening)
+  handle('project:syncSource', (sourceId: unknown, opening: unknown, allow: unknown) =>
+    typeof sourceId === 'string' && typeof opening === 'string' && (allow === undefined || typeof allow === 'string')
+      ? controller.syncSource(sourceId, opening, undefined, allow)
       : { ok: false, message: 'There is no such source.' }
   );
   // Editing a Sanity source's drafts (#4651): only a request of exactly one of its kinds reaches the controller.

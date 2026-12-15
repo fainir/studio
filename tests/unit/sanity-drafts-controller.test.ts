@@ -141,6 +141,9 @@ async function savedToEdit(extra: Partial<SourceSettingsDraft['config']> = {}, f
   return o;
 }
 
+/** The controller's source syncs, whose cooldown (#4558) a test may clear. */
+const coordinator = (c: InstanceType<typeof Controller>) => (c as unknown as { sources: { syncCooldowns: Map<string, number> } }).sources;
+
 describe('editing a Sanity source’s drafts', () => {
   it('signs in with the editing secret alone, which no Test or sync is ever sent', async () => {
     const o = await opened();
@@ -372,6 +375,38 @@ describe('editing a Sanity source’s drafts', () => {
     const r = await o.c.sanityDraft('posts', { kind: 'unpublish', id: 'post-1', base: { published: 'p1', draft: 'd1' } }, o.c.openingKey!);
     expect(r).toMatchObject({ ok: false, code: 'crashed', document: { revisions: { draft: 'd2' } }, synced: { ok: true } });
     expect(env.sent.map((m) => m.mode ?? 'sync')).toEqual(['draft', 'draft', 'sync']);
+  });
+
+  it('takes down the last entry the author unpublishes here, and holds the sync when every other would go too (#6231)', async () => {
+    const o = await savedToEdit();
+    const published = () => Object.values(o.c.session!.state.collections.posts.entries).filter((e) => !e.draft).length;
+    const unpublish = async () => {
+      env.draft = () => ({
+        ok: true,
+        draft: { kind: 'list', rows: [{ id: 'post-1', title: 'One', published: true, draft: false }], total: 1 }
+      });
+      await o.c.sanityDraft('posts', { kind: 'list' }, o.c.openingKey!);
+      env.draft = () => ({ ok: true, draft: { kind: 'committed', document: { ...doc(), revisions: { draft: 'd1' }, published: null } } });
+      env.records = [];
+      return o.c.sanityDraft('posts', { kind: 'unpublish', id: 'post-1', base: { published: 'p1', draft: 'd1' } }, o.c.openingKey!);
+    };
+    // Another entry's record is gone with it: not what was asked for.
+    env.records = [
+      { externalId: 'post-1', title: 'One' },
+      { externalId: 'post-2', title: 'Two' }
+    ];
+    expect(await o.c.syncSource('posts', o.c.openingKey!)).toMatchObject({ ok: true, created: 2 });
+    expect(await unpublish()).toMatchObject({
+      ok: true,
+      synced: { ok: false, message: expect.stringMatching(/sent no records, which would make both published entries of Posts drafts/) }
+    });
+    expect(published()).toBe(2);
+    // Post 2 gone already, and post 1 the only one left: its going is what the author asked for.
+    env.records = [{ externalId: 'post-1', title: 'One' }];
+    coordinator(o.c).syncCooldowns.clear();
+    expect(await o.c.syncSource('posts', o.c.openingKey!)).toMatchObject({ ok: true, unpublished: 1 });
+    expect(await unpublish()).toMatchObject({ ok: true, synced: { ok: true } });
+    expect(published()).toBe(0);
   });
 
   it('passes on Publish’s refusal detail by detail', async () => {
