@@ -780,7 +780,7 @@ describe('opening a project whose saved post went missing, with a folder read fa
     const readFile = fsp.readFile.bind(fsp);
     let failed = false;
     vi.spyOn(fsp, 'readFile').mockImplementation(((path: string, ...rest: unknown[]) => {
-      if (!failed && String(path) === file) {
+      if (String(path) === file) {
         failed = true;
         return Promise.reject(Object.assign(new Error(`EIO: i/o error, open '${file}'`), { code: 'EIO' }));
       }
