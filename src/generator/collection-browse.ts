@@ -714,7 +714,7 @@ export function browse(entries, controls, criteria, locale) {
  *
  * \`frame\`, when given, places the controls: it is given them to show. The controls work once the page's script runs
  * (until then they are disabled, and on a page whose scripts never run they are left out, as site search is);
- * printed, they are left out.
+ * printed, they are left out, and while more entries match than are listed a line says how many of them are.
  */
 export const BROWSE_SVELTE = String.raw`<script>
 	/**
@@ -1081,6 +1081,10 @@ export const BROWSE_SVELTE = String.raw`<script>
 		{/if}
 	</div>
 </div>
+<!-- On paper there is no Show more, so a list cut short says how much of it this is (#6526). -->
+{#if found && found.length > shown}
+	<p class="so-browse__printed" lang={textLang('browsePrinted')} dir="auto">{fill(text().browsePrinted, { shown, count: found.length })}</p>
+{/if}
 {/snippet}
 
 {#snippet more_button()}
@@ -1272,11 +1276,19 @@ export const BROWSE_SVELTE = String.raw`<script>
 	:global(html:not(.so-js)) .so-browse {
 		display: none;
 	}
+	.so-browse__printed {
+		display: none;
+		/* Placed among a grid's items, the whole row, as the controls are. */
+		grid-column: 1 / -1;
+	}
 	@media print {
 		.so-browse,
 		.so-browse__more,
 		:global(.so-browse__more-band) {
 			display: none;
+		}
+		.so-browse__printed {
+			display: block;
 		}
 	}
 </style>

@@ -341,6 +341,40 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
     }
   });
 
+  it('says on paper how many matches it lists, while more match than show (#6526)', async () => {
+    const { page, problems } = await open();
+    try {
+      const printed = page.getByText('3 of 4 matches shown');
+      await page.getByRole('search', { name: 'Browse Homes' }).getByRole('checkbox', { name: 'North Coast' }).check();
+      await expect.poll(() => status(page).innerText()).toBe('4 matches');
+      expect(await printed.isVisible()).toBe(false);
+      await page.emulateMedia({ media: 'print' });
+      expect(await printed.isVisible()).toBe(true);
+      // The controls, the count they announce and the button stay off the paper.
+      expect(await page.locator('.so-browse fieldset').first().isVisible()).toBe(false);
+      expect(await page.locator('.so-browse__status').isVisible()).toBe(false);
+      expect(await page.locator('.so-browse__more').isVisible()).toBe(false);
+      // Once every match is listed the paper needs no count.
+      await page.emulateMedia({ media: 'screen' });
+      await page.getByRole('button', { name: 'Show more' }).click();
+      await expect.poll(() => titles(page)).toHaveLength(4);
+      await page.emulateMedia({ media: 'print' });
+      expect(await page.getByText(/matches shown/).count()).toBe(0);
+      expect(await page.locator('.so-browse').isVisible()).toBe(false);
+      // Sorting alone lists every entry, and the line counts what Show more has added while some are still left.
+      await page.emulateMedia({ media: 'screen' });
+      await page.getByRole('button', { name: 'Clear all' }).click();
+      await page.getByRole('combobox', { name: 'Sort by' }).selectOption({ label: 'Title: A to Z' });
+      await page.getByRole('button', { name: 'Show more' }).click();
+      await expect.poll(() => titles(page)).toHaveLength(6);
+      await page.emulateMedia({ media: 'print' });
+      expect(await page.getByText('6 of 7 matches shown').isVisible()).toBe(true);
+      expect(problems).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
   const WRONG = 'The minimum must be at or below the maximum.';
   // Longer than the pause the page waits for before it points a reversed range out.
   const settled = { timeout: 5000 };

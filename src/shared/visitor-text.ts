@@ -168,6 +168,7 @@ export const VISITOR_TEXT_KEYS = [
   'browseOne',
   'browseMany',
   'browseMore',
+  'browsePrinted',
   'shopAdd',
   'shopAdding',
   'shopAdded',
@@ -747,7 +748,13 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       { key: 'browseNone', label: 'Nothing matches', hint: 'Shown when no entry matches.' },
       { key: 'browseOne', label: 'One match', hint: 'Announced when one entry matches.' },
       { key: 'browseMany', label: 'Several matches', hint: 'Announced when several entries match.', fills: ['count'] },
-      { key: 'browseMore', label: 'Show more', hint: 'The button under the matches that shows the next ones.' }
+      { key: 'browseMore', label: 'Show more', hint: 'The button under the matches that shows the next ones.' },
+      {
+        key: 'browsePrinted',
+        label: 'Matches on paper',
+        hint: 'Printed in place of the controls while more entries match than the page lists.',
+        fills: ['shown', 'count']
+      }
     ]
   },
   {
@@ -1125,6 +1132,7 @@ const EN: VisitorText = {
   browseOne: '1 match',
   browseMany: '{count} matches',
   browseMore: 'Show more',
+  browsePrinted: '{shown} of {count} matches shown',
   shopAdd: 'Add to cart',
   shopAdding: 'Adding…',
   shopAdded: 'Added to cart.',
@@ -1378,6 +1386,7 @@ const AR: VisitorText = {
   browseOne: 'نتيجة واحدة مطابقة',
   browseMany: 'عدد النتائج المطابقة: {count}',
   browseMore: 'عرض المزيد',
+  browsePrinted: 'النتائج المعروضة: {shown} من {count}',
   shopAdd: 'أضف إلى السلة',
   shopAdding: 'جارٍ الإضافة…',
   shopAdded: 'تمت الإضافة إلى السلة.',
@@ -1629,6 +1638,7 @@ const HE: VisitorText = {
   browseOne: 'התאמה אחת',
   browseMany: 'התאמות: {count}',
   browseMore: 'הצגת עוד',
+  browsePrinted: 'תוצאות מוצגות: {shown} מתוך {count}',
   shopAdd: 'הוספה לסל',
   shopAdding: 'מתבצעת הוספה…',
   shopAdded: 'נוסף לסל.',
