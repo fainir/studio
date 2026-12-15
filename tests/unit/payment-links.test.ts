@@ -354,6 +354,7 @@ describe('which addresses are checkout links', () => {
     'https://l.creem.io/field-guide',
     `https://creem.io/payment/${CREEM_ID}/extra`,
     `https://creem.io//payment/${CREEM_ID}`,
+    `https://creem.io/test//payment/${CREEM_ID}`,
     `https://creem.io/product/${CREEM_ID}`,
     `https://creem.io/test/${CREEM_ID}`,
     'https://checkout.creem.io/ch_1QyIQDw9cbFWdA1ry5Qc6I',
@@ -457,6 +458,7 @@ describe('which addresses are checkout links', () => {
     const address = `https://creem.io/test/payment/${CREEM_ID}?discount_code=LAUNCH50&theme=dark&metadata[source]=site`;
     const s = withButton({ type: 'payment', target: address });
     expect(button(s).link).toMatchObject({ type: 'payment', target: address });
+    expect(resolveLink(button(s).link as LinkValue, { state: s })?.href).toBe(address);
     expect(paymentLinkDiagnostics(s)).toEqual([
       expect.objectContaining({ code: PAYMENT_LINK_CODE, message: expect.stringMatching(/Creem test-mode link/) })
     ]);
