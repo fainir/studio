@@ -736,6 +736,63 @@ describe('keeping the number of backups set', () => {
     }
   });
 
+  it('never takes a backup of a version without the picture for one that has it, after a version restore (#6530)', async () => {
+    const project = await makeProject();
+    const folder = temp('folder');
+    const scratch = temp('scratch');
+    const assetsFile = join(project, 'siteorigin', 'assets.json');
+    const siteFile = join(project, 'siteorigin', 'site.json');
+    const pictures = join(project, 'static', 'assets');
+    // The first version, from before the picture was imported.
+    const first = { assets: readFileSync(assetsFile, 'utf8'), site: readFileSync(siteFile, 'utf8') };
+    const original = 'static/assets/kitchen-854c5a0c.png';
+    const copies = [480, 768].map((w) => `static/assets/kitchen-854c5a0c-${w}w.png`);
+    const assets = JSON.parse(first.assets);
+    assets.assets.kitchen = {
+      id: 'kitchen',
+      name: 'kitchen',
+      kind: 'image',
+      file: original,
+      mime: 'image/png',
+      bytes: 4,
+      width: 960,
+      height: 640,
+      hash: '854c5a0c',
+      variants: [480, 768].map((width, i) => ({ width, file: copies[i] }))
+    };
+    const second = { assets: JSON.stringify(assets), site: JSON.stringify({ ...JSON.parse(first.site), socialImage: 'kitchen' }) };
+    const restore = (v: typeof first, files: string[]) => {
+      writeFileSync(assetsFile, v.assets);
+      writeFileSync(siteFile, v.site);
+      rmSync(pictures, { recursive: true, force: true });
+      mkdirSync(pictures, { recursive: true });
+      for (const f of files) writeFileSync(join(project, f), PNG);
+    };
+    // A: the second version, with the picture and all its files.
+    restore(second, [original, ...copies]);
+    const a = await writeBackup({ folder, name: 'storefront-backup-a.zip', capture: capture(project), scratch });
+    expect(a).not.toHaveProperty('lacking');
+    // B: the first version restored, which never had the picture.
+    restore(first, []);
+    const b = await writeBackup({ folder, name: 'storefront-backup-b.zip', capture: capture(project), scratch });
+    expect(b).not.toHaveProperty('lacking');
+    // The second version restored again, with its original moved aside.
+    restore(second, copies);
+    const c = await writeBackup({ folder, name: 'storefront-backup-c.zip', capture: capture(project), scratch });
+    expect(c.lacking).toEqual([original]);
+    // The newest made with the original is A, not B: it is the one named, and the one kept past the number.
+    expect(lastWith([c, b, a]).holders.map((f) => f.name)).toEqual(['storefront-backup-a.zip']);
+    expect(lastWith([c, b])).toEqual({ holders: [], unheld: 1 });
+    expect((await pruneBackups(folder, [a, b, c], 2)).files.map((f) => f.name)).toEqual([
+      'storefront-backup-a.zip',
+      'storefront-backup-b.zip',
+      'storefront-backup-c.zip'
+    ]);
+    const r = await pruneBackups(folder, [a, b, c], 1);
+    expect(r.files.map((f) => f.name)).toEqual(['storefront-backup-a.zip', 'storefront-backup-c.zip']);
+    expect(readdirSync(folder).sort()).toEqual(['storefront-backup-a.zip', 'storefront-backup-c.zip']);
+  });
+
   it('takes the last recorded as the newest, whatever the clock or its name says', async () => {
     const folder = temp('folder');
     // The clock was put back between them: the newest backup has the earlier time, and a name that sorts first.
