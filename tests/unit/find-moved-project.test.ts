@@ -541,6 +541,27 @@ describe('the kept drafts of a project found moved (#6531)', () => {
     expect(await same.list({ dir: old, projectId: projectId(found) })).toEqual([]);
   });
 
+  it('go back to the folder it moved from when the opening gives way to the project open now, the found folder’s own staying', async () => {
+    const { old, found, id } = await keptThenMoved('move');
+    const s = store();
+    // The found folder's own draft, from an earlier opening there.
+    expect(await s.put({ dir: found, projectId: id }, { ...draft, id: 'intro', data: { text: 'Its own' } })).toBe(true);
+    const c = restarted(s);
+    const other = await makeProject(temp('other'), 'other', 'Other');
+    expect((await c.trustAndOpen(other)).ok).toBe(true);
+    // The author keeps editing the project open now.
+    c.beforeLeave = async () => false;
+    expect((await c.trustAndOpen(found, { replaces: old })).ok).toBe(false);
+    expect(c.session?.dir).toBe(other);
+    const texts = async (dir: string) => (await store().list({ dir, projectId: id })).map((d) => (d.data as { text: string }).text);
+    expect(await texts(old)).toEqual([heading]);
+    expect(await texts(found)).toEqual(['Its own']);
+    // The missing entry stays, and Find folder… moves them when the opening goes ahead.
+    c.beforeLeave = null;
+    expect(await c.trustAndOpen(found, { replaces: old })).toEqual({ ok: true });
+    expect((await offered(c)).sort()).toEqual(['Its own', heading].sort());
+  });
+
   it('are not offered in another copy of the project found for the missing entry, and stay the original’s', async () => {
     const { old, found, id } = await keptThenMoved('copy');
     const c = restarted();
