@@ -259,7 +259,7 @@ export function specPlace(state: ProjectState, at: InsertAt | null, spec: Insert
   const list = spec.loop !== undefined || spec.rows !== undefined;
   let inline: boolean | undefined;
   const seen = new Set<string>();
-  for (let place = at; ;) {
+  for (let place = list ? beyondEntryList(state, at) : at; ;) {
     const tree = place?.parentId ? treeFor(state, place.owner) : undefined;
     const parent = place?.parentId && tree ? own(tree.nodes, place.parentId) : undefined;
     if (!place || !tree || !parent || seen.has(parent.id)) return place;
@@ -272,6 +272,44 @@ export function specPlace(state: ProjectState, at: InsertAt | null, spec: Insert
     if (!info || (info.parentId === null && place.owner.kind === 'component')) return place;
     place = { owner: place.owner, parentId: info.parentId, slot: info.slot, index: captionSafe(tree, info.parentId, info.index + 1) };
   }
+}
+
+/**
+ * `at`, or just after the block an entry's list was inserted as when `at` is anywhere in one: the outermost element
+ * around `at` that is shown only while one of the entry's lists has rows (`when` on that list's field) and holds that
+ * list's repeat (Insert's band, reading column, heading and list). A list put there would be hidden whenever the
+ * first one is empty, or sit inside its `ul`, so a second list inserted with any part of the first selected (its row
+ * after an insert, its heading, the whole block) goes beside it instead.
+ */
+function beyondEntryList(state: ProjectState, at: InsertAt | null): InsertAt | null {
+  const tree = at?.parentId ? treeFor(state, at.owner) : undefined;
+  if (!at?.parentId || !tree) return at;
+  const seen = new Set<string>();
+  let block: string | undefined;
+  for (let id: string | null = at.parentId; id && !seen.has(id); id = findParent(tree, id)?.parentId ?? null) {
+    seen.add(id);
+    const node = own(tree.nodes, id);
+    if (!node) break;
+    const field = (node.when as { $entry?: unknown } | undefined)?.$entry;
+    if (typeof field === 'string' && holdsEntryList(tree, id, field)) block = id;
+  }
+  const info = block ? findParent(tree, block) : null;
+  if (!info || (info.parentId === null && at.owner.kind === 'component')) return at;
+  return { owner: at.owner, parentId: info.parentId, slot: info.slot, index: captionSafe(tree, info.parentId, info.index + 1) };
+}
+
+/** Whether `id` holds, however deep, a repeat over the entry's list `field`. */
+function holdsEntryList(tree: NodeTree, id: string, field: string): boolean {
+  const seen = new Set<string>();
+  const walk = (nodeId: string): boolean => {
+    if (seen.has(nodeId)) return false;
+    seen.add(nodeId);
+    const node = own(tree.nodes, nodeId);
+    if (!node) return false;
+    if (node.kind === 'repeat' && (node.list as { $entry?: unknown }).$entry === field) return true;
+    return childLists(node).some(({ ids }) => ids.some(walk));
+  };
+  return walk(id);
 }
 
 /** Whether a repeat holds `id`, however deep, in its own tree: a list inside it would be one list inside another. */
