@@ -366,6 +366,7 @@ export function CodePartInspector({
                 const field = listSchema!.fields[f];
                 // A page list's card says where an empty field's text comes from.
                 const teaser = teaserFieldNote(state, listSchema!, listItem, f);
+                const detail = itemDetail?.field === f ? detailNote(state.site, itemDetail) : undefined;
                 return (
                   <div key={`${itemId}:${f}`} data-field={f} {...reveal.handlers}>
                     {/* The same place as this field in the item's row of the section's list. */}
@@ -382,7 +383,16 @@ export function CodePartInspector({
                             const row = Array.isArray(list?.value) ? (list.value as ListItem[]).find((x) => x?.id === itemId) : undefined;
                             return row && list ? { value: row[f], revision: list.revision } : undefined;
                           }}
-                          hint={teaser?.hint ?? (itemDetail?.field === f ? detailNote(state.site, itemDetail) : undefined)}
+                          hint={
+                            // A page card's text says where it comes from, and then what Site details replaces.
+                            detail && teaser?.hint ? (
+                              <>
+                                {teaser.hint} {detail}
+                              </>
+                            ) : (
+                              (detail ?? teaser?.hint)
+                            )
+                          }
                           placeholder={teaser?.placeholder}
                         />
                       </CountsLinks.Provider>

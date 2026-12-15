@@ -16,6 +16,7 @@ import { createStarterState } from '@catalogue/starters';
 import { installComponent, makeInstance } from '@engine/install';
 import { detailPlaces } from '@engine/business-details';
 import { TAGLINE_PROP, taglinePlacements } from '@shared/site-name';
+import { SAMPLE_CONTACT } from '@shared/sample-contact';
 // The Inspector reaches the page through the bundle alone: imported here too, so a change to one runs this file.
 import '../../src/renderer/src/components/LinkedText.tsx?raw';
 import '../../src/renderer/src/lib/site-settings.ts?raw';
@@ -266,6 +267,36 @@ describe.skipIf(!browserInstalled)('Inspector notes that link where they send th
     const offer = page.locator('[data-field="value"]').getByText('Shows a sample telephone number.', { exact: false });
     await offer.getByRole('button', { name: 'Site details' }).click();
     await expect.poll(where).toMatchObject({ leftTab: 'site', group: 'details', toasts: [], focused: 'site-identity-telephone' });
+  });
+
+  it('says both under a page card’s link to the sample email address (#6362)', async () => {
+    registerPacks(listThemes());
+    const s: ProjectState = createStarterState('business', 'Test Studio', false);
+    const def = s.components[installComponent(s, 'content.pages')];
+    // A design whose whole card repeats, so one card's link and words are set from the card.
+    def.parts.card = { ...def.parts.card, list: 'items' };
+    const node = makeInstance(def) as InstanceNode;
+    node.props.items = [{ id: 'i_write', pageLink: { type: 'email', target: SAMPLE_CONTACT.email }, title: 'Write to us' }] as never;
+    const home = s.pages[s.site.homePageId];
+    home.nodes[node.id] = node;
+    home.rootIds.unshift(node.id);
+    await page.evaluate(
+      ([st, sel, pg]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(st, { selection: sel, pageId: pg }),
+      [
+        s,
+        {
+          owner: { kind: 'page', id: home.id },
+          instancePath: [node.id],
+          nodeId: def.parts.card.nodeId,
+          partId: 'card',
+          itemPath: ['i_write']
+        },
+        home.id
+      ] as const
+    );
+    const link = page.locator('[data-field="pageLink"]');
+    await link.getByText('This card links outside the site’s pages', { exact: false }).waitFor();
+    await link.getByRole('button', { name: 'Site details' }).waitFor();
   });
 
   it('opens Site details from the footer’s tagline while it shows the site’s description', async () => {
