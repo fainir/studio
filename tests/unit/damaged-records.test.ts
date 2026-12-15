@@ -153,6 +153,28 @@ describe('opening with a damaged record', () => {
     expect(existsSync(manifestPath)).toBe(true);
   });
 
+  it('claims its own generated files again when the manifest is set aside', async () => {
+    const dir = await project();
+    const manifestPath = join(dir, RECORDS.manifest);
+    const claimed = Object.keys((JSON.parse(readFileSync(manifestPath, 'utf8')) as { files: object }).files).sort();
+    writeFileSync(manifestPath, '{"generat');
+    const s = await open(dir);
+    expect(s.conflicts).toEqual([]);
+    await close(s);
+    const now = Object.keys((JSON.parse(readFileSync(manifestPath, 'utf8')) as { files: object }).files).sort();
+    expect(now).toEqual(claimed);
+  });
+
+  it('sets aside a History list whose format is lost, keeping what its steps saved', async () => {
+    const dir = await project();
+    const list = join(dir, RECORDS.history);
+    const { schemaVersion: _lost, ...rest } = JSON.parse(readFileSync(list, 'utf8')) as Record<string, unknown>;
+    writeFileSync(list, JSON.stringify(rest));
+    const s = await open(dir);
+    expect(s.openNotes.some((n) => n.includes(RECORDS.history))).toBe(true);
+    expect(recovery(dir).some((n) => n.startsWith('history-damaged-'))).toBe(true);
+  });
+
   it('opens read-only with a damaged state record, moving nothing', async () => {
     const dir = await project();
     const path = join(dir, RECORDS.state);
@@ -160,6 +182,7 @@ describe('opening with a damaged record', () => {
     const s = await ProjectSession.openReadOnly(dir, { reason: 'Another window has it open.', canUnlock: false });
     sessions.push(s);
     expect(s.state.collections.posts?.entries[DRAFT]?.title).toBe('Ticket order 677');
+    expect(s.openNotes.some((n) => n.includes(RECORDS.state))).toBe(true);
     expect(readFileSync(path, 'utf8')).toBe('null');
   });
 });

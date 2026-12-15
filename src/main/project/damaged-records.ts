@@ -51,9 +51,18 @@ export function usableManifest(dir: string, parsed: unknown): boolean {
 function usable(name: RecordName, dir: string, parsed: unknown): boolean {
   if (name === 'manifest') return usableManifest(dir, parsed);
   if (!isObject(parsed)) return false;
-  if (name === 'state' || parsed.schemaVersion !== SCHEMA_VERSION) return true;
+  if (name === 'state') return true;
+  // A list without its format is damaged, never read as one in another format: its steps' copies stay kept.
+  if (!Number.isSafeInteger(parsed.schemaVersion)) return false;
+  if (parsed.schemaVersion !== SCHEMA_VERSION) return true;
   const { entries, cursor } = parsed;
-  return Array.isArray(entries) && Number.isSafeInteger(cursor) && (cursor as number) >= 0 && (cursor as number) <= entries.length;
+  return (
+    Array.isArray(entries) &&
+    entries.every(isObject) &&
+    Number.isSafeInteger(cursor) &&
+    (cursor as number) >= 0 &&
+    (cursor as number) <= entries.length
+  );
 }
 
 /**
@@ -90,20 +99,38 @@ export function damagedNote(name: RecordName): string {
  * Set aside each record that is there but damaged, before a writable open reads them: moved whole into
  * .siteorigin/recovery, unless it changed since it was read (a sync putting a good copy back), and then looked at again.
  * Returns what opening says of each one set aside. History that cannot be read just now is not damaged: opening says
- * so and leaves it (#6424).
+ * so and leaves it (#6424). One that cannot be set aside stops the open, named, as nothing may write over it.
  */
 export async function setAsideDamagedRecords(dir: string): Promise<string[]> {
   const notes: string[] = [];
   for (const name of Object.keys(RECORD_PATHS) as RecordName[]) {
     const abs = join(dir, RECORD_PATHS[name]);
-    for (let look = 0; look < 3; look++) {
+    const stop = (why: string) =>
+      new Error(`${RECORD_PATHS[name]} is damaged and ${why}. Move it out of the project folder, then open the project again.`);
+    for (let look = 0; ; look++) {
+      if (look === 3) throw stop('kept changing while the project opened');
+      // A link is left where it is: what it leads to is not the project's to move.
+      if (!(await fs.lstat(abs).catch(() => null))?.isFile()) break;
       const read = await readFileAt(abs);
       if (read === 'changed') continue;
       if (typeof read === 'string' || parseRecord(name, dir, read.bytes.toString('utf8')) !== 'damaged') break;
       const kept = `${ASIDE_DIR}/${basename(RECORD_PATHS[name], '.json')}-damaged-${Date.now()}.json`;
-      await ensureDir(join(dir, ASIDE_DIR), { durable: true });
-      if ((await handleStamp(abs)) !== read.stamp) continue;
-      await fs.rename(abs, join(dir, kept));
+      const keptAbs = join(dir, kept);
+      try {
+        await ensureDir(join(dir, ASIDE_DIR), { durable: true });
+        if ((await handleStamp(abs)) !== read.stamp) continue;
+        await fs.rename(abs, keptAbs);
+      } catch (e) {
+        throw stop(`could not be set aside (${(e as Error).message})`);
+      }
+      // A good copy put back just before the move is put back again, and looked at anew.
+      if (!(await fs.readFile(keptAbs).catch(() => null))?.equals(read.bytes)) {
+        await fs
+          .link(keptAbs, abs)
+          .then(() => fs.unlink(keptAbs))
+          .catch(() => undefined);
+        continue;
+      }
       await syncDir(dirname(abs));
       await syncDir(join(dir, ASIDE_DIR));
       notes.push(setAsideNote(name, kept));
@@ -115,6 +142,7 @@ export async function setAsideDamagedRecords(dir: string): Promise<string[]> {
 
 /** Whether a damaged History's list set aside at an earlier open is still kept, so its steps' copies are too. */
 export async function historyKeptAside(dir: string): Promise<boolean> {
-  const names = await fs.readdir(join(dir, ASIDE_DIR)).catch(() => [] as string[]);
-  return names.some((n) => HISTORY_ASIDE.test(n));
+  // Not known is kept: a folder that cannot be listed just now may hold one.
+  const names = await fs.readdir(join(dir, ASIDE_DIR)).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? [] : null));
+  return !names || names.some((n) => HISTORY_ASIDE.test(n));
 }
