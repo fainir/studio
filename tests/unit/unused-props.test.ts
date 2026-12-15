@@ -83,13 +83,23 @@ describe('a property nothing in the design shows any more', () => {
 
   it('stays while the rules of one still shown test it', () => {
     const p = pair();
-    const s = run(p.s, unbindOp(p.def(p.s), p.para(p.s, 'text'), 'text'));
-    const rule = { effect: 'hide' as const, when: { prop: 'text', equals: 'off' } };
-    (p.def(s).properties.text2 as { rules?: unknown }).rules = [rule];
-    expect(unusedProps(s, p.def(s))).toEqual([]);
+    let s = run(p.s, unbindOp(p.def(p.s), p.para(p.s, 'text'), 'text'));
+    const mood = { type: 'enum', label: 'Mood', options: ['on', 'off'], default: 'on' };
+    const when = { prop: 'mood', equals: 'off' };
+    s = run(
+      s,
+      { type: 'component.setPropSchema', definitionId: p.defId, prop: 'mood', schema: mood },
+      {
+        type: 'component.setPropSchema',
+        definitionId: p.defId,
+        prop: 'text2',
+        schema: { ...p.def(s).properties.text2, rules: [{ effect: 'hide', when }] }
+      }
+    );
+    expect(unusedProps(s, p.def(s))).toEqual(['text']);
     // Nor does one unused property keep another.
     const none = run(s, unbindOp(p.def(s), p.para(s, 'text2'), 'text'));
-    expect(unusedProps(none, p.def(none))).toEqual(['text', 'text2']);
+    expect(unusedProps(none, p.def(none))).toEqual(['text', 'text2', 'mood']);
   });
 
   it('counts one passed on to a placed component only while that component shows it', () => {
@@ -131,6 +141,12 @@ describe('a property nothing in the design shows any more', () => {
     def.provenance = { ...def.provenance, componentId: 'shell.header' } as ComponentDefinition['provenance'];
     expect(unusedProps(s, def)).toEqual([]);
     expect(unusedProps(s, { ...def, kind: 'code', provenance: undefined })).toEqual([]);
+    // The holding page shows the logo of whatever component the shared header holds.
+    const logo = { type: 'image', label: 'Logo', default: { assetId: null, alt: '' } };
+    const own = run(p.s, { type: 'component.setPropSchema', definitionId: p.defId, prop: 'logo', schema: logo });
+    expect(unusedProps(own, p.def(own))).toEqual(['logo']);
+    own.site.shell.header.nodes.n_own = { id: 'n_own', kind: 'instance', definitionId: p.defId, props: {} };
+    expect(unusedProps(own, p.def(own))).toEqual([]);
   });
 
   it('asks for no required value while it is not shown, and reports an empty one when it is shown again', () => {
@@ -149,6 +165,13 @@ describe('a property nothing in the design shows any more', () => {
     expect(found).toHaveLength(1);
     expect(madeRequiredBy(same, back, ops, found[0])).toBe(true);
     expect(validateState(same).filter(blocksSaving)).toEqual([]);
+
+    // Emptied by the change that shows it again, it is refused, as any emptying is.
+    const filled = run(p.s, setRequiredOp(p.def(p.s), 'text', undefined, true)!, unbindOp(p.def(p.s), para, 'text'));
+    const emptied = structuredClone(run(filled, ...ops));
+    (p.node(emptied).props as Record<string, unknown>).text = '';
+    const [bad] = introducedDiagnostics(validateState(filled), validateState(emptied)).filter((d) => d.code === 'PROP_REQUIRED_EMPTY');
+    expect(madeRequiredBy(filled, emptied, ops, bad)).toBe(false);
   });
 
   it('treats a picture made the same everywhere as it does text', () => {

@@ -83,10 +83,9 @@ export function PartInspector({
   const r = resolveRef(state, selection);
   const def = r.def!;
   const inst = r.instance!;
-  // What the placement's property rules decide (#4531): a field one hides is left out here as in its Content, and so is
-  // one passed on to a component that no longer shows it (#6508).
+  // What the placement's property rules decide (#4531): a field one hides is left out here as in its Content.
   const ruled = placementRuleFields(def, inst);
-  const leftOut = new Set([...ruleHiddenProps(def, inst.props, inst.variants), ...unusedProps(state, def)]);
+  const ruleHidden = new Set(ruleHiddenProps(def, inst.props, inst.variants));
   const node = r.node!;
   const nested = selection.instancePath.length > 1;
   const owner = selection.owner;
@@ -102,7 +101,7 @@ export function PartInspector({
   const pushB = (v: unknown, kind: string) => {
     if (!isBinding(v) || '$entry' in v) return;
     const b = '$prop' in v ? { prop: v.$prop, kind } : { item: v.$item, kind };
-    if (b.prop !== undefined && leftOut.has(b.prop)) return;
+    if (b.prop !== undefined && ruleHidden.has(b.prop)) return;
     const seen = bindings.find((x) => x.prop === b.prop && x.item === b.item);
     if (!seen) bindings.push(b);
     // One object can hold a button's label and its link: it is flagged where the link is.
@@ -118,8 +117,11 @@ export function PartInspector({
   if (node.kind === 'element') pushB(node.link, 'link');
   if (node.kind === 'icon') pushB(node.icon, 'icon');
   // A component placed in the design (in one of its lists, say) shows what its values are bound to: the selected
-  // item's own fields, or the section's properties.
-  if (node.kind === 'instance') for (const v of Object.values(node.props)) pushB(v, 'value');
+  // item's own fields, or the section's properties. Not one it is given and nothing in it shows (#6508).
+  if (node.kind === 'instance') {
+    const unused = unusedProps(state, state.components[node.definitionId]);
+    for (const [k, v] of Object.entries(node.props)) if (!unused.includes(k)) pushB(v, 'value');
+  }
   const contentList = Object.entries(def.properties).find(
     ([, p]) => p.type === 'list' && bindings.some((b) => b.item && b.item in (p as { fields: object }).fields)
   )?.[0];
@@ -268,7 +270,7 @@ export function PartInspector({
   const textField = node.kind === 'link' && isBinding(node.label) && '$item' in node.label ? node.label.$item : undefined;
   const linkField = node.kind === 'link' && isBinding(node.link) && '$item' in node.link ? node.link.$item : undefined;
   // A list a rule hides keeps its items, their repair and the way to it out of reach here, as Content does (#4531).
-  const listHidden = !!listProp && leftOut.has(listProp);
+  const listHidden = !!listProp && ruleHidden.has(listProp);
   const linkPair =
     !nested && listProp && !listHidden && textField && linkField
       ? itemLinkPairs(def, listProp).find((p) => p.text === textField && p.link === linkField)

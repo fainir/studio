@@ -19,11 +19,14 @@ const BOUND_TYPES: ReadonlySet<PropSchema['type']> = new Set(['string', 'richtex
 
 /**
  * Whether the site reads a property of this design by its name, bound or not: the shared header's and footer's brand
- * and menu, an embed's address, and what an entry feed chooses its entries with.
+ * and menu (the logo of whatever component the shared header holds: the holding page shows it), an embed's address, and
+ * what an entry feed chooses its entries with.
  */
-function readByName(def: ComponentDefinition, prop: string): boolean {
+function readByName(state: ProjectState, def: ComponentDefinition, prop: string): boolean {
   const contracts = [def.componentId, def.provenance?.componentId];
   if (contracts.some((id) => id === 'shell.header' || id === 'shell.footer' || isEmbedContract(id))) return true;
+  const inHeader = () => Object.values(state.site.shell.header.nodes).some((n) => n.kind === 'instance' && n.definitionId === def.id);
+  if (prop === 'logo' && def.properties.logo.type === 'image' && inHeader()) return true;
   return listsEntries(def) && (ENTRY_QUERY_PROPS as readonly string[]).includes(prop);
 }
 
@@ -37,7 +40,9 @@ export function unusedProps(
   const before = known.get(def.id);
   if (before) return before;
   known.set(def.id, []);
-  const unused = new Set(Object.keys(def.properties ?? {}).filter((p) => BOUND_TYPES.has(def.properties[p]?.type) && !readByName(def, p)));
+  const unused = new Set(
+    Object.keys(def.properties ?? {}).filter((p) => BOUND_TYPES.has(def.properties[p]?.type) && !readByName(state, def, p))
+  );
   for (const site of unused.size ? bindingSites(def) : []) {
     if (!('$prop' in site.binding) || !unused.has(site.binding.$prop)) continue;
     // Passed on to a component placed in the design, it shows only while that component shows what it is given.

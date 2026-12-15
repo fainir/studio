@@ -238,11 +238,13 @@ export function madeRequiredBy(
   const was = placement(before);
   if (!now) return false;
   if (!was) return true;
-  if (revealedByRule(before, after, was, now, at) || shownAgain(before, after, was, now, at.prop)) return true;
-  if (was.definitionId !== now.definitionId || !changed.has(now.definitionId)) return false;
+  if (revealedByRule(before, after, was, now, at)) return true;
   const schema = Object.hasOwn(after.components, now.definitionId) ? after.components[now.definitionId].properties[at.prop] : undefined;
   const prevDef = Object.hasOwn(before.components, was.definitionId) ? before.components[was.definitionId] : undefined;
   const prev = prevDef?.properties[at.prop];
+  // One the design did not show (#6508), where no value was asked for, is asked for one again once something shows it.
+  const again = unusedProps(before, prevDef).includes(at.prop);
+  if (was.definitionId !== now.definitionId || (!again && !changed.has(now.definitionId))) return false;
   // A value of another type before is not one that was empty under this rule (a picture is no text).
   const typeAt = (s: PropSchema | undefined) =>
     at.field === undefined
@@ -264,7 +266,8 @@ export function madeRequiredBy(
   if (shown.some(isBinding)) return false;
   // Empty already before the change (or maybe so), judged by the rule it now has.
   const head = `${d.owner.kind}|${d.owner.id}|${d.nodeId}|${at.prop}|`;
-  return shown.some((v) => requiredValueProblems(schema, v, '').some((p) => head + p.key === d.site));
+  const asked = again && at.field === undefined ? { ...schema, required: true as const } : schema;
+  return shown.some((v) => requiredValueProblems(asked, v, '').some((p) => head + p.key === d.site));
 }
 
 /**
@@ -305,21 +308,6 @@ function revealedByRule(
   if (isBinding(value)) return true;
   // One decided as the page runs was empty before only if a default it could have shown was.
   return value === UNKNOWN ? possibleDefaults(prev, rules).some((v) => isEmptyPropValue(prev, v)) : isEmptyPropValue(prev, value);
-}
-
-/**
- * Whether a property the design did not show before the change (#6508), where no value was asked for, is shown again by
- * it with the value the placement kept: showing it is never refused for what it holds, only reported.
- */
-function shownAgain(before: ProjectState, after: ProjectState, was: InstanceNode, now: InstanceNode, prop: string): boolean {
-  if (was.definitionId !== now.definitionId) return false;
-  const inState = (state: ProjectState, n: InstanceNode) => {
-    const def = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
-    const value = n.props && Object.hasOwn(n.props, prop) ? n.props[prop] : def?.properties?.[prop]?.default;
-    return { def, value: JSON.stringify(value) };
-  };
-  const [old, next] = [inState(before, was), inState(after, now)];
-  return old.value === next.value && unusedProps(before, old.def).includes(prop);
 }
 
 /** What one placement of a component with required properties leaves empty, in its own values or (with `bindings`) through a binding. */
