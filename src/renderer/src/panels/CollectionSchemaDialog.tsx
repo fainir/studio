@@ -1071,10 +1071,10 @@ function CommentSettings({
                 return (
                   <Fragment key={f.key}>
                     {control}
-                    <p className="scope-note site" id={`${uid}-${f.key}-warning`} data-comments-warning={f.key}>
+                    <div className="scope-note site" id={`${uid}-${f.key}-warning`} data-comments-warning={f.key}>
                       <TriangleAlert aria-hidden="true" />
                       <span>{warning}</span>
-                    </p>
+                    </div>
                   </Fragment>
                 );
               })}

@@ -23,7 +23,6 @@ import { GISCUS_CLIENT, GISCUS_WIDGET } from './fixtures/giscus-server';
 
 const SITE = 'https://blog.test';
 const GISCUS = 'https://giscus.app';
-const CLIENT = `${GISCUS}/client.js`;
 const SETTINGS = { repo: 'octo/blog', repoId: 'R_kgDOAbc', categoryId: 'DIC_kwDOAbc' };
 const words = builtInVisitorText('en') as Record<string, string>;
 
