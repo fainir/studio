@@ -21,6 +21,7 @@ import {
   SKIP_SHOWN_PROP
 } from '@shared/entry-feed';
 import { findEntry } from '@shared/collections';
+import { scheduledMoment } from '@shared/dates';
 import { openPost } from '../../lib/actions';
 import { contentMode } from '../../lib/content-mode';
 import { resolveRef, placedFeedRows, sampleQuery, sampleTree, treeFor } from '@shared/model';
@@ -303,7 +304,8 @@ export function ComputedList({
       elsewhere: `The pinned entry, “${pinned?.entry.title}”, is in ${pinned?.collection.settings.name}, not ${named}.`,
       draft: `The pinned entry, “${pinned?.entry.title}”, is a draft. Publish it to show it here.`,
       unlisted: `The pinned entry, “${pinned?.entry.title}”, has no page on the site.`,
-      here: 'The pinned entry is the one this page shows, and a list leaves that one out.'
+      here: 'The pinned entry is the one this page shows, and a list leaves that one out.',
+      scheduled: `The pinned entry, “${pinned?.entry.title}”, is scheduled for ${scheduledMoment(pinned?.entry.publishAt, state.site.language)}. The first publish after that includes it.`
     };
     // A term the collection lacks: in Content mode no published entry can bring it back, only a change of the filter.
     const missingTermFix = (patch: Partial<EntryQuery>, words: string, text: string): ComputedEmpty =>
@@ -356,17 +358,19 @@ export function ComputedList({
             : locked
               ? {
                   text: unlockToChange(pinWords[pin]!, 'the pinned entry'),
-                  // A draft pin comes back once it is published again, which Content mode allows.
-                  ...(pin === 'draft' && pinned
+                  // A draft or scheduled pin is brought back in its post's details, which Content mode allows.
+                  ...((pin === 'draft' || pin === 'scheduled') && pinned
                     ? { action: { label: 'Open in Content', run: () => void openPost(pinned.collection.settings.id, pinned.entry.id) } }
                     : {})
                 }
               : setProps
                 ? {
-                    text: `${pinWords[pin]} Choose another under Pinned entry, or use the automatic choice.`,
+                    text: `${pinWords[pin]} ${pin === 'scheduled' ? 'To fill the section sooner, choose' : 'Choose'} another under Pinned entry, or use the automatic choice.`,
                     action: { label: 'Use automatic', run: () => setProps({ entry: '' }, 'Use automatic') }
                   }
-                : { text: `${pinWords[pin]} Choose another under Pinned entry, or Automatic.` }
+                : {
+                    text: `${pinWords[pin]} ${pin === 'scheduled' ? 'To fill the section sooner, choose' : 'Choose'} another under Pinned entry, or Automatic.`
+                  }
           : missingTerm('categories', query.category)
             ? missingTermFix({ category: '' }, 'Show every category', `${named} has no category called “${query.category}”.`)
             : missingTerm('tags', query.tag)

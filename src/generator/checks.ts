@@ -74,6 +74,7 @@ import {
   listedEntries,
   listsEntries,
   pinState,
+  pinnedAlone,
   placedQuery,
   SKIP_SHOWN_PROP
 } from '@shared/entry-feed';
@@ -1857,8 +1858,14 @@ function pinFix(
   const query = entryQuery(def.properties, props);
   const why = pinState(state, query, entry ? { entry } : {});
   if (why === 'none' || why === 'shown') return undefined;
-  const title = query.entry ? findEntry(state, query.entry)?.entry.title : undefined;
-  const pinned = title ? `Its pinned entry, “${title}”,` : 'Its pinned entry';
+  const found = query.entry ? findEntry(state, query.entry)?.entry : undefined;
+  const pinned = found?.title ? `Its pinned entry, “${found.title}”,` : 'Its pinned entry';
+  if (why === 'scheduled') {
+    const due = scheduledMoment(found?.publishAt, state.site.language);
+    return entry && found && pinnedAlone(state, entry.collectionId, found.id)
+      ? `${pinned} is scheduled for ${due}, but no other entry will have a page to show it on by then, and its own page leaves it out: publish another entry`
+      : `${pinned} is scheduled for ${due}, and the first publish after that includes it: to fill the section sooner, pin another or set it back to Automatic`;
+  }
   const reason = {
     missing: 'no longer exists',
     elsewhere: 'is in another collection',
