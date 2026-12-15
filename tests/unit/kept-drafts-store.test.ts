@@ -291,14 +291,14 @@ describe('kept drafts of a project whose folder moved (#6531)', () => {
   it('follow it to its new folder, where a store opened again finds them, and leave nothing in the old one', async () => {
     await new KeptDraftStore(root).put(project, draft('heading', 3, 'Reef trip 578 — 日本語 🌊'));
     const store = new KeptDraftStore(root);
-    expect(await store.move(project, moved)).toBe(true);
+    expect(await store.move(project, moved)).toEqual(['heading']);
     expect(await texts(store, moved)).toEqual(['heading:Reef trip 578 — 日本語 🌊']);
     expect(await texts(store)).toEqual([]);
     await store.settled();
     expect(readdirSync(root)).toEqual([`${keptDraftsKey(moved)}.json`]);
     expect(await texts(new KeptDraftStore(root), moved)).toEqual(['heading:Reef trip 578 — 日本語 🌊']);
     // And back again, as a folder moved back to its old place is.
-    expect(await store.move(moved, project)).toBe(true);
+    expect(await store.move(moved, project)).toEqual(['heading']);
     expect(await texts(new KeptDraftStore(root))).toEqual(['heading:Reef trip 578 — 日本語 🌊']);
   });
 
@@ -309,7 +309,7 @@ describe('kept drafts of a project whose folder moved (#6531)', () => {
     await store.put(project, draft('footer', 1, 'footer', 3));
     await store.put(moved, draft('heading', 5, 'new place', 4));
     await store.drop(moved, 'footer', 1);
-    expect(await store.move(project, moved)).toBe(true);
+    expect(await store.move(project, moved)).toEqual(['intro']);
     expect(await texts(store, moved)).toEqual(['intro:intro', 'heading:new place']);
     expect(await texts(store)).toEqual([]);
   });
@@ -317,9 +317,9 @@ describe('kept drafts of a project whose folder moved (#6531)', () => {
   it('never move to another project, or when there is nothing to move', async () => {
     const store = new KeptDraftStore(root);
     await store.put(project, draft('heading', 1));
-    expect(await store.move(project, { ...moved, projectId: 'p_2' })).toBe(false);
-    expect(await store.move(project, project)).toBe(false);
-    expect(await store.move(moved, project)).toBe(false);
+    expect(await store.move(project, { ...moved, projectId: 'p_2' })).toEqual([]);
+    expect(await store.move(project, project)).toEqual([]);
+    expect(await store.move(moved, project)).toEqual([]);
     expect(await texts(store)).toEqual(['heading:words 1']);
   });
 
@@ -327,12 +327,33 @@ describe('kept drafts of a project whose folder moved (#6531)', () => {
     await new KeptDraftStore(root).put(project, draft('heading', 1));
     const store = new KeptDraftStore(root);
     const rename = vi.spyOn(fsp, 'rename').mockRejectedValue(Object.assign(new Error('EACCES'), { code: 'EACCES' }));
-    expect(await store.move(project, moved)).toBe(false);
+    await expect(store.move(project, moved)).rejects.toThrow('EACCES');
     rename.mockRestore();
     expect(await texts(store, moved)).toEqual([]);
     expect(await texts(store)).toEqual(['heading:words 1']);
     await store.settled();
     expect(await texts(new KeptDraftStore(root))).toEqual(['heading:words 1']);
     expect(await texts(new KeptDraftStore(root), moved)).toEqual([]);
+  });
+
+  it('move back only those named, as a move undone does, leaving the new folder’s own', async () => {
+    const store = new KeptDraftStore(root);
+    await store.put(project, draft('heading', 1, 'moved', 1));
+    await store.put(moved, draft('intro', 1, 'its own', 2));
+    const ids = await store.move(project, moved);
+    expect(ids).toEqual(['heading']);
+    expect(await store.move(moved, project, ids)).toEqual(['heading']);
+    expect(await texts(store)).toEqual(['heading:moved']);
+    expect(await texts(store, moved)).toEqual(['intro:its own']);
+  });
+
+  it('move nothing, and push nothing out, when together they would be more than one project keeps', async () => {
+    const store = new KeptDraftStore(root, { drafts: 2, bytes: 1024 });
+    await store.put(project, draft('heading', 1, 'a', 1));
+    await store.put(project, draft('intro', 1, 'b', 2));
+    await store.put(moved, draft('footer', 1, 'c', 3));
+    await expect(store.move(project, moved)).rejects.toThrow();
+    expect(await texts(store)).toEqual(['heading:a', 'intro:b']);
+    expect(await texts(store, moved)).toEqual(['footer:c']);
   });
 });
