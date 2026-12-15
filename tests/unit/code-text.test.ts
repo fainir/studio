@@ -482,7 +482,7 @@ let actions: {
   heldCodeText: (ref: unknown) => { desc: Record<string, unknown>; code: CodeTextTarget } | null;
 };
 let setState: (p: Record<string, unknown>) => void;
-let store: { showLayer: (ref: unknown) => void };
+let store: { showLayer: (ref: unknown) => void; getState: () => { showSelection: number } };
 
 function refresh<T>(r: T): T {
   setState({
@@ -703,8 +703,17 @@ describe('typing over a code component’s marked text', () => {
     // As does the same section picked again in Layers, with no other selection between.
     actions.holdTextHit(pressed(ids[1]));
     expect(actions.heldCodeText(section)).toEqual(later);
+    // Shown again where it is, as another preview width does, it is still the press's selection.
+    setState({ showSelection: store.getState().showSelection + 1 });
+    expect(actions.heldCodeText(section)).toEqual(later);
     store.showLayer({ ...section });
     expect(actions.heldCodeText(section)).toBeNull();
+    // Words of a placement in the selected one's slot are not the selection's own.
+    const outer = { ...section, nodeId: 'other' };
+    setState({ selection: outer });
+    actions.holdTextHit(pressed(ids[1]));
+    expect(actions.heldCodeText(outer)).toBeNull();
+    setState({ selection: section });
     // So does a press that lands on no marked text.
     actions.holdTextHit(pressed(ids[0]));
     expect(actions.heldCodeText(section)?.code).toEqual(target(`features.title#${ids[0]}`));

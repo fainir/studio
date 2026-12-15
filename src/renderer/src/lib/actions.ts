@@ -2061,13 +2061,13 @@ let textHit: { key: string; desc: BridgeDesc & { bind: string }; release: () => 
 
 /**
  * Hold `desc`, the marked text a press on the page landed on, for the selection it made (see textHit); null, or text
- * no code placement marked, lets go. Let go of too when the selection is shown again from elsewhere (the same section
- * picked in Layers bumps showSelection).
+ * no code placement marked, lets go. Let go of too when the same section is picked again elsewhere (in Layers, say),
+ * which shows it with a selection of its own: showing the one there is again (at another width) keeps it.
  */
 export function holdTextHit(desc: BridgeDesc | null): void {
   textHit?.release();
   textHit = null;
-  const { selection: sel, showSelection: shown } = getState();
+  const sel = getState().selection;
   if (!desc || typeof desc.bind !== 'string' || !desc.bind || !sel) return;
   const key = refKey(sel);
   const held = {
@@ -2075,8 +2075,9 @@ export function holdTextHit(desc: BridgeDesc | null): void {
     desc: { ctx: desc.ctx, node: desc.node, items: desc.items, bind: desc.bind },
     release: () => unsubscribe()
   };
-  const unsubscribe = useStore.subscribe((s) => {
-    if (textHit === held && (!s.selection || refKey(s.selection) !== key || s.showSelection !== shown)) {
+  const unsubscribe = useStore.subscribe((s, prev) => {
+    const again = s.showSelection !== prev.showSelection && s.selection !== prev.selection;
+    if (textHit === held && (again || !s.selection || refKey(s.selection) !== key)) {
       unsubscribe();
       textHit = null;
     }
@@ -2093,7 +2094,9 @@ export function heldCodeText(ref: ElementRef | null): { desc: BridgeDesc; code: 
   if (!textHit || !ref || !s.snapshot || s.definitionMode || !s.selection) return null;
   if (refKey(ref) !== textHit.key || refKey(s.selection) !== textHit.key) return null;
   const code = codeTextTarget(s.snapshot.state, textHit.desc);
-  return canInlineEditCode(code) ? { desc: textHit.desc, code } : null;
+  // Words of another placement, in a slot of the one selected, are not the selection's own.
+  if (!canInlineEditCode(code) || ref.instancePath.length || code.nodeId !== ref.nodeId) return null;
+  return { desc: textHit.desc, code };
 }
 
 /**

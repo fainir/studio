@@ -230,7 +230,9 @@ export function installEditMode() {
       e.preventDefault();
       // Comment pin mode has no menu for the page's elements (#4547).
       if (bridge.comment) return;
-      send('contextmenu', { chain: chainFrom(eventTarget(e), true), x: e.clientX, y: e.clientY });
+      const target = eventTarget(e);
+      const bind = textBindAt(target);
+      send('contextmenu', { chain: chainFrom(target, true), x: e.clientX, y: e.clientY, ...(bind ? { bind } : {}) });
     },
     true
   );

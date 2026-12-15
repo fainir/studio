@@ -1457,7 +1457,10 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             setState({ selection: null });
             break;
           }
+          const text = ref ? inlineTextAt(chain, p.bind) : null;
           if (ref) selectOnPage(ref, canvasPickPanel(s) ?? {});
+          // The menu's Edit text begins on the words right-clicked (#6360).
+          holdTextHit(text?.code ? text.desc : null);
           openContextMenu(x, y, ref);
           break;
         }
@@ -1715,6 +1718,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
         return true;
       }
       show(text.ref);
+      holdTextHit(text.code ? text.desc : null);
       // The copy pressed: of the marked text, or of the element whose text it is, and the word pressed inside it.
       const edited = text.code ? undefined : chain.findIndex((d) => sameMeasured(d, text.desc));
       const copy = edited === undefined ? nthOf([made.bindNth], 0) : nthOf(made.nths, edited);
