@@ -1680,6 +1680,22 @@
   .ov-chip.editing .chip-text {
     margin-inline-start: 4px;
   }
+  /* Where the edit shows, for shared text (#6361): the element's name gives way before it does. */
+  .ov-chip.editing .name .label {
+    flex-shrink: 100;
+  }
+  .ov-chip .name .of.scope {
+    display: inline-flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+  .ov-chip .name .of.scope svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+  }
   /* Previous and Next item around "2 of 3", read as one control. It never shrinks: the name beside it gives way first. */
   .ov-chip .chip-step {
     display: inline-flex;
