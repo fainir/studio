@@ -803,10 +803,11 @@ export function sampleContentDiagnostics(
   trees: ReadonlyArray<{ owner: OwnerRef; tree: NodeTree; label: string }>,
   keep: Keeper
 ): Diagnostic[] {
-  // Only a site the Business starter made holds its copy; in any other, the same words are the author's own. The name
-  // it wrote its copy with: a sentence naming the site any other way is the author's too.
+  // Only a site the Business starter made holds its copy; in any other, the same words are the author's own. Its copy
+  // may name the site as the starter wrote it or by the site's name now: a rebrand that only swaps the name leaves the
+  // sample sentence, and the export records the current name as the starter's once the old one is gone (#6375).
   const { copy, made } = siteCopy(state);
-  const names = made ? [made] : [];
+  const names = made ? holderNames(made, live.site.name) : [];
   const photos = starterPhotos(live);
   const out: Diagnostic[] = [];
   for (const t of trees) {
