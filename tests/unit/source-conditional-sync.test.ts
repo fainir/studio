@@ -427,9 +427,13 @@ describe('a conditional sync of a project', () => {
     expect(held).toMatchObject({ ok: false, code: 'no-records', withdrawal: { entries: 2 } });
     expect(asked[1].conditional).toEqual({ etag: ETAG });
     const allow = !held.ok ? held.withdrawal!.token : '';
+    // Back by the time it is confirmed: synced as they are, none of them taken offline.
+    answers.push(async () => ({ records: people, images: [] }));
+    expect(await syncSource({ ...deps, cache, allow }, 'people')).toMatchObject({ ok: true, unchanged: 2, unpublished: 0 });
     answers.push(async () => ({ records: [], images: [] }));
     expect(await syncSource({ ...deps, cache, allow }, 'people')).toMatchObject({ ok: true, unpublished: 2 });
     expect(asked[2].conditional).toBeUndefined();
+    expect(asked[3].conditional).toBeUndefined();
     expect(Object.values(s.state.collections.team.entries).every((e) => e.draft)).toBe(true);
   });
 

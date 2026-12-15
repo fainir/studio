@@ -104,6 +104,10 @@ describe('a sync that finds no records (#6231)', () => {
     });
     // Deleted, a draft goes with the rest.
     expect(held(sync(project('remove'), four).next, [])).toMatchObject({ removal: 'remove', entries: 4, published: 3 });
+    // Scheduled for later, an entry would go, and is not on the website yet.
+    const scheduled = sync(project(), [rec('1')]).next;
+    Object.values(scheduled.collections[scheduled.sources!.people.collectionId].entries)[0].publishAt = '2999-01-01T00:00:00.000Z';
+    expect(held(scheduled, [])).toMatchObject({ entries: 1, published: 0 });
     // Even when drafts are all there is: deleted, they are gone for good.
     expect(held(sync(project('remove'), [four[3]]).next, [])).toMatchObject({ removal: 'remove', entries: 1, published: 0 });
   });

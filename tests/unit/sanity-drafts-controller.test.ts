@@ -425,6 +425,8 @@ describe('editing a Sanity source’s drafts', () => {
     };
     const entry = () => Object.values(o.c.session!.state.collections.posts.entries)[0];
     expect(await unpublish(doc())).toMatchObject({ ok: false, code: 'crashed', synced: { ok: false } });
+    // Nor when it cannot be read at all.
+    expect(await unpublish({})).toMatchObject({ code: 'crashed', document: null, synced: { ok: false } });
     expect(entry().draft).toBe(false);
     expect(await unpublish({ ...doc(), revisions: { published: null, draft: 'd1' }, published: null })).toMatchObject({
       code: 'crashed',
