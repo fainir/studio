@@ -324,6 +324,9 @@ export function stepKey(s: ReturnType<typeof getState>): string {
   ]);
 }
 
+/** What the selection chip says of text a press has just selected, until the author has typed into one (#6366). */
+export const TYPE_HINT = 'Double-click text to type';
+
 /**
  * The selection chip: a toolbar of the selection's name and actions. It is parked in the strip above the page frame,
  * lined up with the selection (see chipLeft), so it never covers the page. One Tab stop: Left/Right/Home/End move between its buttons
@@ -359,6 +362,7 @@ export function SelectionChip({
   onMove,
   onStep,
   stepBlocked,
+  typeHint = false,
   onEditText,
   onReveal
 }: {
@@ -398,6 +402,8 @@ export function SelectionChip({
   onMove: (dir: -1 | 1) => void;
   onStep: (dir: -1 | 1) => void;
   stepBlocked: { prev: boolean; next: boolean } | null;
+  /** Says how to type in the text just pressed (#6366), whatever room the chip has. */
+  typeHint?: boolean;
   onEditText: (() => void) | null;
   onReveal: (() => void) | null;
 }) {
@@ -441,7 +447,7 @@ export function SelectionChip({
   const askHere = askOffered && (!compact || (quiet && !!layerSet));
   useLayoutEffect(
     () => setCompact(0),
-    [key, frameWidth, editing, !!onReveal, inspectorHidden, !!onEditText, name, parent, layerSet, structure, askOffered]
+    [key, frameWidth, editing, !!onReveal, inspectorHidden, !!onEditText, name, parent, layerSet, structure, askOffered, typeHint]
   ); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const width = ref.current?.offsetWidth ?? 0;
@@ -519,7 +525,10 @@ export function SelectionChip({
   const repeatsText = repeatsShort && (compact ? repeatsShort : `in all ${repeats} ${repeatsLabel}`);
   const othersText = others > 0 ? `and ${others} more` : '';
   // The room both keep in the chip's most compact form, with the name's gap between them.
-  const scopeLeast = [repeatsShort, othersText].filter(Boolean).reduce((sum, text, i) => sum + (i ? 6 : 0) + scopeWidth(text), 0);
+  // The typing hint is in the name's own weight, on a tag with padding round it (Canvas.css, .type-hint).
+  const said = [repeatsShort, othersText].filter(Boolean).map(scopeWidth);
+  if (typeHint) said.push(labelWidth(TYPE_HINT) + 12);
+  const scopeLeast = said.reduce((sum, width, i) => sum + (i ? 6 : 0) + width, 0);
   const gripShown = !gripless && gripOffered(structure, snapState, selection, sib, canMove, group);
   // What its most compact form keeps, said from what the chip offers and never from the room it has, so the room the
   // canvas leaves it for that never changes it. The item's steps never shrink, so they are measured as drawn.
@@ -658,6 +667,11 @@ export function SelectionChip({
             page says which, beside it. */}
         {repeatsText && <span className="of">{repeatsText}</span>}
         {othersText && <span className="of">{othersText}</span>}
+        {typeHint && (
+          <span className="of type-hint" data-testid="chip-type-hint">
+            {TYPE_HINT}
+          </span>
+        )}
       </span>
       {item && (
         // The same part in the card before or after: the selection moves, the list never changes. Outside the name,

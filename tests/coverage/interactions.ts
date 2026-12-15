@@ -2298,6 +2298,11 @@ export const INTERACTIONS: Interaction[] = [
         kind: 'e2e',
         step: 'a press back on the heading saves the paragraph and edits the heading again'
       },
+      {
+        test: 'tests/e2e/next-text-edit.mjs',
+        kind: 'e2e',
+        step: 'the heading ended with Enter: one click on the paragraph says how to type in it'
+      },
       { test: 'tests/unit/canvas-writing-browser.test.ts', kind: 'unit' },
       { test: 'tests/e2e/flows.mjs', kind: 'e2e', step: 'inline rich text: bold, italic and a page link' },
       {

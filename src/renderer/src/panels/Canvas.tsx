@@ -46,7 +46,7 @@ import { MOTION_MARK_KEY, MotionMark, firstWords } from './canvas/MotionMark';
 import { isScrollMotion } from '@shared/scroll-motion';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { CANVAS_DRAFT, setCanvasCommit } from '../lib/pending';
-import { codeTextDesc, refExists, treeFor } from '@shared/model';
+import { codeTextDesc, codeTextTarget, refExists, treeFor } from '@shared/model';
 import { sameSlotTarget, slotLabel, type SlotTarget } from '@shared/slot-target';
 import { gapLine } from '../lib/reorder';
 import { slotOverviews } from '../lib/slot-overview';
@@ -295,11 +295,11 @@ import {
   wrapLabel
 } from './canvas/SelectionChrome';
 import { clearWantedVisit, setFrameVisit, setVisitorStep, showEditedPage, siteNow, visitWanted } from './canvas/navigation';
-import { editDescKey, frameTextFocus, inlineEdit, type PendingTextEdit } from './canvas/inline-edit-state';
+import { editDescKey, frameTextFocus, inlineEdit, type PendingTextEdit, type TypeHint } from './canvas/inline-edit-state';
 import { setPlainPaste } from '../lib/plain-paste';
 import { hairlineBox } from './canvas/hairline';
 import { canvasDraftBase, canvasView, releaseCanvasDrafts, restoreSeen, setLiveCanvasDrafts } from '../lib/canvas-drafts';
-import { SelectionChip } from './canvas/SelectionChrome';
+import { SelectionChip, TYPE_HINT } from './canvas/SelectionChrome';
 import { ColumnGridOverlay } from './canvas/ColumnGridOverlay';
 import { columnGridLayout, type SiteGrid } from '../lib/column-grid';
 import { moveAxis, type MoveAxis } from './canvas/move-direction';
@@ -749,6 +749,8 @@ export function Canvas() {
   const [startedEdit, setStartedEdit] = useState<PendingTextEdit | null>(null);
   /** Said to screen readers after a move, since the drop line and the new order are visual only. */
   const [announcement, setAnnouncement] = useState('');
+  /** Text a press has just selected, whose toolbar says how to type in it (#6366): shown while it stays selected. */
+  const [typeHint, setTypeHint] = useState<TypeHint | null>(null);
   /** Ways the selection chip's Previous or Next item found no item showing the part in, for the selection and page as
    *  they were (see stepItemSelection). */
   const [stepBlocked, setStepBlocked] = useState<{ key: string; prev: boolean; next: boolean } | null>(null);
@@ -1909,7 +1911,7 @@ export function Canvas() {
    *  edited where `desc` finds it, while `ref` (the placement, or its part) stays selected. `all` begins it with the
    *  whole text selected, to type over; `fallback` is what to do should the page find nothing to edit (#4994). `from`:
    *  a double-click on one of Compare sizes' pages that asked for it (#5506), for the copy of the text and the word it
-   *  was on there (lib/compare-pick).
+   *  was on there (lib/compare-pick). `how`: begun for the author, or asked for as any text's is (#6366).
    *  Whether it was asked of the page: not while the page is about to show other text. */
   function beginTextEdit(
     ref: ElementRef,
@@ -1918,7 +1920,7 @@ export function Canvas() {
     code?: CodeTextTarget,
     within?: BridgeDesc,
     restore?: { id: string; seed: { text: string } | { rich: unknown } },
-    opts?: { all?: boolean; fallback?: (reason?: string) => void; from?: { nth?: number; place?: unknown } }
+    opts?: { all?: boolean; fallback?: (reason?: string) => void; from?: { nth?: number; place?: unknown }; how?: PendingTextEdit['how'] }
   ): boolean {
     // A Component Studio preview made before the project's latest change shows text that may be gone: typing over it
     // would put it back. The next preview is on its way.
@@ -1941,7 +1943,8 @@ export function Canvas() {
       ...(code ? { code } : {}),
       ...(kept ? { kept } : {}),
       ...(restore ? { restored: true } : {}),
-      ...(opts?.fallback ? { fallback: opts.fallback } : {})
+      ...(opts?.fallback ? { fallback: opts.fallback } : {}),
+      ...(opts?.how ? { how: opts.how } : {})
     };
     pendingEdits.current.set(editId, pending);
     inlineEdit.active = true;
@@ -2076,6 +2079,7 @@ export function Canvas() {
           frameRef.current?.focus();
           return beginTextEditNow.current(req.ref, codeTextDesc(req.code), undefined, req.code, within, undefined, {
             all: true,
+            how: 'begun-for-them',
             fallback: req.fallback
           });
         }
@@ -2083,6 +2087,7 @@ export function Canvas() {
           frameRef.current?.focus();
           return beginTextEditNow.current(req.ref, within, undefined, undefined, undefined, undefined, {
             all: true,
+            how: 'begun-for-them',
             fallback: req.fallback
           });
         }
@@ -2115,7 +2120,7 @@ export function Canvas() {
       const desc = descFor(ref);
       if (desc && canInlineEdit(ref)) {
         frameRef.current?.focus();
-        beginTextEdit(ref, desc);
+        beginTextEdit(ref, desc, undefined, undefined, undefined, undefined, { how: 'asked' });
         return;
       }
       // A code placement, or its part: the first text its author marked in it, as a double-click would type over it.
@@ -2125,9 +2130,12 @@ export function Canvas() {
       // Words pressed that the page cannot type over where they show (an SVG's, say) leave the selection's first text.
       const first = () => {
         const next = sameRef(getState().selection, ref) ? chromeTextFor(ref, selTextsAt.current, false) : null;
-        if (next) beginTextEdit(ref, next.desc, undefined, next.code, desc);
+        if (next) beginTextEdit(ref, next.desc, undefined, next.code, desc, undefined, { how: 'asked' });
       };
-      beginTextEdit(ref, marked.desc, undefined, marked.code, desc, undefined, marked.held ? { fallback: first } : undefined);
+      beginTextEdit(ref, marked.desc, undefined, marked.code, desc, undefined, {
+        how: 'asked',
+        ...(marked.held ? { fallback: first } : {})
+      });
     }, 60);
   }
   /** The marked text Edit text begins on for `ref` (see chromeCodeText), from the page's report `at` for the selection
@@ -2142,6 +2150,21 @@ export function Canvas() {
   }
   /** Whether Edit text, from the chip or the menu, has text to begin on for `ref`. */
   const canEditTextFromChrome = (ref: ElementRef) => (canInlineEdit(ref) && !!descFor(ref)) || !!chromeTextFor(ref);
+  /** Whether the selection's toolbar says how to type in the text pressed: while that text can still be typed into. */
+  const typeHintShown =
+    !!typeHint &&
+    !!selection &&
+    !!snapshot &&
+    !snapshot.readOnly &&
+    typeHint.opening === snapshot.workspaceKey &&
+    sameRef(typeHint.selected, selection) &&
+    (typeHint.bind ? !definitionMode && canInlineEditCode(codeTextTarget(snapshot.state, typeHint.bind)) : canInlineEdit(typeHint.ref));
+  useEffect(() => {
+    if (!typeHintShown) return;
+    setAnnouncement(TYPE_HINT);
+    // Gone with the words shown, so the next text selected says it again.
+    return () => setAnnouncement((said) => (said === TYPE_HINT ? '' : said));
+  }, [typeHintShown]);
   /** Run a move of the selection and tell screen readers where it went among its siblings, from and to. */
   async function announcedMove(move: () => Promise<unknown>) {
     const before = getState().snapshot?.state;
@@ -2481,6 +2504,7 @@ export function Canvas() {
     descFor,
     endInlineEdit,
     textEditStarted: setStartedEdit,
+    setTypeHint,
     endKeptHold,
     holdForFirstScreen,
     keyboardAt,
@@ -6629,6 +6653,7 @@ export function Canvas() {
                 onMove={(dir) => void announcedMove(() => moveLayers(dir))}
                 onStep={onStep}
                 stepBlocked={stepBlocked && stepBlocked.key === stepKey(getState()) ? stepBlocked : null}
+                typeHint={typeHintShown}
                 onEditText={canEditTextFromChrome(selection) ? () => startTextEditFromChrome(selection) : null}
                 onReveal={
                   selUseful

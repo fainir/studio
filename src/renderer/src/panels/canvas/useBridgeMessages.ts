@@ -95,7 +95,7 @@ import { formSendOf, formsOf, sendSettled, type FormSend, type PracticeResult, t
 import { noteFormPractised, previewAt } from '../../lib/visitor-route';
 import { isRemoteShell, loadedRevision, shellRole } from '../../lib/remote-session';
 import { canvasPickPanel, clickPickPanel, doubleClickPanel, pickOpensDock, rightSideKey } from '../../lib/right-rail';
-import { forgetPressOnHeading, notePressOnHeading, pressBeginsHeadingEdit } from '../../lib/first-heading';
+import { forgetPressOnHeading, notePressOnHeading, noteTypingBegun, pressBeginsHeadingEdit, teachesTyping } from '../../lib/first-heading';
 import { contentJumpsOffered, entryTitle, openEntryFrom, sectionOf } from '../../lib/collection-jumps';
 import { codeTextEntry, entryAt } from '../../lib/entry-source';
 import { dropPin } from '../../lib/comment-pins';
@@ -106,7 +106,7 @@ import { addressPath, frameEntry, movedOn, observe, type FrameEntry, type Visito
 import { perfCount, perfMark, perfOn, perfWork } from '../../lib/perf';
 import { copyEditing, copyGrant } from '../../lib/copy-only';
 import { leavingForPage, visitWanted, visitWantedReload } from './navigation';
-import { editDescKey, frameTextFocus, type PendingTextEdit } from './inline-edit-state';
+import { editDescKey, frameTextFocus, type PendingTextEdit, type TypeHint } from './inline-edit-state';
 import {
   canvasDraftCommitted,
   canvasDraftRefused,
@@ -248,12 +248,13 @@ export interface BridgeContext {
     code?: CodeTextTarget,
     within?: BridgeDesc,
     restore?: { id: string; seed: { text: string } | { rich: unknown } },
-    opts?: { all?: boolean; fallback?: (reason?: string) => void; from?: { nth?: number; place?: unknown } }
+    opts?: { all?: boolean; fallback?: (reason?: string) => void; from?: { nth?: number; place?: unknown }; how?: PendingTextEdit['how'] }
   ) => boolean;
   currentZoom: () => number;
   descFor: (ref: ElementRef | null, via?: ElementRef | null) => BridgeDesc | null;
   endInlineEdit: (editId?: string) => void;
   textEditStarted: (edit: PendingTextEdit) => void;
+  setTypeHint: (hint: TypeHint | null) => void;
   endKeptHold: (ready: boolean) => void;
   holdForFirstScreen: (path: string) => void;
   keyboardAt: (s: ReturnType<typeof getState>) => { frameFocused: boolean; mode: 'preview' | 'edit'; inlineEdit: boolean };
@@ -421,6 +422,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
       descFor,
       endInlineEdit,
       textEditStarted,
+      setTypeHint,
       endKeptHold,
       holdForFirstScreen,
       keyboardAt,
@@ -1175,7 +1177,10 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             if (panel) setState(panel);
             // Refused by the page (a later press took over, or an update replaced the heading meanwhile): the next press
             // may begin one.
-            beginTextEdit(text.ref, text.desc, hit, text.code, undefined, undefined, { fallback: () => forgetPressOnHeading(opening) });
+            beginTextEdit(text.ref, text.desc, hit, text.code, undefined, undefined, {
+              fallback: () => forgetPressOnHeading(opening),
+              how: 'begun-for-them'
+            });
             break;
           }
           // A press on other text that ended an edit of the page's text (#5297): the editing carries on there, with the
@@ -1207,6 +1212,12 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           selectOnPage(next);
           // The marked words pressed, for an Edit text on what the press selected to begin on (#6360).
           holdTextHit(text?.code && next && !p.alt && !p.meta ? text.desc : null);
+          // Text the press only selected, after one that typed into the new site's heading: how to type in it (#6366).
+          // Marked text only where the page shows it as its property is (`rich`), or a double-click there begins no edit.
+          const opening = s.snapshot?.workspaceKey;
+          const types = !!text && (!text.code || p.rich === text.code.rich);
+          const teach = types && next && !p.alt && !p.meta && opening && teachesTyping(opening);
+          setTypeHint(teach ? { opening, selected: next, ref: text.ref, ...(text.code ? { bind: text.desc } : {}) } : null);
           // A pick the pointer made on the page leaves no focus ring in the Inspector (#1476). Compared whole, as the
           // Inspector keys its content (a part named in Component Studio is a new panel).
           if (p.pointer === true)
@@ -1237,7 +1248,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             holdTextHit(text.code ? text.desc : null);
             // The double-click it answers, so the edit starts at the word clicked (and not after a newer one).
             const hit = typeof p.hit === 'string' && p.hit.length <= 20 ? p.hit : undefined;
-            beginTextEdit(text.ref, text.desc, hit, text.code);
+            beginTextEdit(text.ref, text.desc, hit, text.code, undefined, undefined, { how: 'asked' });
           } else if (ref) {
             // Nothing here to type into: the double-click asks for the element's Inspector (lib/right-rail).
             selectOnPage(ref, doubleClickPanel(s));
@@ -1340,6 +1351,10 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           if (!edit) break;
           edit.started = true;
           textEditStarted(edit);
+          if (edit.how && edit.base) {
+            noteTypingBegun(edit.base.workspaceKey, edit.how);
+            if (edit.how === 'asked') setTypeHint(null);
+          }
           // Kept text put back is on its element now, to carry on with: it is no longer on offer.
           if (edit.restored) takeCanvasDraftOffer(String(p.editId));
           break;
@@ -1734,7 +1749,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
         if (now.mode !== 'edit' || !now.frameReady || now.viewport !== width || !sameRef(now.selection, text.ref) || pageBehind()) return;
         if (document.activeElement !== focusAt) return;
         frameRef.current?.focus();
-        beginTextEdit(text.ref, text.desc, undefined, text.code, undefined, undefined, { from });
+        beginTextEdit(text.ref, text.desc, undefined, text.code, undefined, undefined, { from, how: 'asked' });
       };
       if (laidOut.current?.session === session && laidOut.current.width === width) begin();
       else compareEdit.current = { session, width, begin, timer: setTimeout(() => dropCompareEdit(compareEdit), COMPARE_EDIT_MS) };

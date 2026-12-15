@@ -16,7 +16,9 @@ import {
   headingRef,
   headingScope,
   notePressOnHeading,
+  noteTypingBegun,
   pressBeginsHeadingEdit,
+  teachesTyping,
   unwrittenHeading
 } from '../../src/renderer/src/lib/first-heading';
 import { featuredPost, splitTitle, writtenTitle } from './helpers/title-sections';
@@ -123,5 +125,22 @@ describe('a new site’s main heading on the canvas', () => {
     expect(pressBeginsHeadingEdit(snap, record, true, picked)).toBe(false);
     forgetPressOnHeading('w-press');
     expect(pressBeginsHeadingEdit(snap, record, true, picked)).toBe(true);
+  });
+
+  it('says how to type in selected text once the heading’s edit was begun for the author, until they begin one (#6366)', () => {
+    expect(teachesTyping('w-type')).toBe(false);
+    noteTypingBegun('w-type', 'begun-for-them');
+    expect(teachesTyping('w-type')).toBe(true);
+    // Another opening has learnt nothing of this one.
+    expect(teachesTyping('w-type-other')).toBe(false);
+    noteTypingBegun('w-type', 'asked');
+    expect(teachesTyping('w-type')).toBe(false);
+    // Get started's step begins the heading again: the author knows by now.
+    noteTypingBegun('w-type', 'begun-for-them');
+    expect(teachesTyping('w-type')).toBe(false);
+    // A double-click before any press on the heading: nothing to teach.
+    noteTypingBegun('w-type-other', 'asked');
+    noteTypingBegun('w-type-other', 'begun-for-them');
+    expect(teachesTyping('w-type-other')).toBe(false);
   });
 });

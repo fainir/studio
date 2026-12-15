@@ -199,6 +199,14 @@ export function typeableText(el) {
     shownText(el)
   );
 }
+/**
+ * Whether the marked text at `target` (textBindAt) is shown as rich text, as an edit of it must match the property it
+ * shows; null where beginTextEdit would refuse it, so the editor never says a double-click types there (#6366).
+ */
+export function typeableRichAt(target) {
+  const el = target instanceof Element ? Element.prototype.closest.call(target, `[${TEXT_ATTR}]:not([${TEXT_ATTR}=""])`) : null;
+  return el && typeableText(el) ? el.classList.contains('so-rich') : null;
+}
 /** The class prefix an item's own styles take, which the preview gives every item of a code placement's repeated parts. */
 const ITEM_CLASS = 'so-oi-';
 const partItemMaps = new WeakMap();

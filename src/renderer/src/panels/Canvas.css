@@ -1568,6 +1568,16 @@
   .ov-chip .name .dot {
     margin: 0 -1px;
   }
+  /* How to type in the text just pressed (#6366): the one instruction in the chip, on a pale tag of its own so it is
+     seen from the text, and shorter than the buttons beside it, which it is not one of. */
+  .ov-chip .name .type-hint {
+    padding-inline: 6px;
+    border-radius: var(--r-xs);
+    background: var(--chip-ink);
+    color: var(--select);
+    font-weight: 600;
+    line-height: 18px;
+  }
   /* The parent link keeps a 24px target at narrow widths: the part's name gives way first. */
   .ov-chip .name .of.link {
     flex: 0 1 auto;
