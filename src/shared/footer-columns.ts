@@ -57,7 +57,7 @@ export interface FooterGroup {
  * is named too is followed by that label, so each can be told apart. Every first-party theme's footer, and a project's
  * own that follows them, names its headings `linksHeading`, `links2Heading` and so on. Empty when the footer's links
  * have no Column, there are none, one's Column is bound to data, or its layout shows every link in one row: a footer's
- * One row, or a layout whose property rules hide the later headings.
+ * One row, or a layout whose property rules hide every later heading.
  */
 export function footerGroups(def: ComponentDefinition | undefined, node: Pick<InstanceNode, 'props' | 'variants'>): FooterGroup[] {
   const list = def?.properties.links;
@@ -76,7 +76,8 @@ export function footerGroups(def: ComponentDefinition | undefined, node: Pick<In
   }
   const shown = column.options.filter((o) => used.has(o.value));
   const headingOf = (value: string) => (value === '1' ? 'linksHeading' : `links${value}Heading`);
-  if (shown.some((o) => o.value !== '1' && rules.visible(headingOf(o.value)) === false)) return [];
+  const later = column.options.map((o) => headingOf(o.value)).filter((key) => key !== 'linksHeading' && def.properties[key]);
+  if (later.length && later.every((key) => rules.visible(key) === false)) return [];
   const groups = shown.map((o) => {
     const own = rules.value(headingOf(o.value));
     const heading = typeof own === 'string' ? own.trim().replace(/\s+/g, ' ') : '';

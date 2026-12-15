@@ -95,7 +95,7 @@ import { contentJumpsOffered } from '../lib/collection-jumps';
 import { openCollectionPage, selectCollectionPage, showIndexSettings } from './collection-preview';
 import { headerMenu as findHeaderMenu, footerMenuRoom, headerMenuRoom, headerMenuSlotUnder, shellMenu, shellMenus } from '@engine/tree';
 import { lockedAt } from '@engine/locks';
-import { footerGroups } from '@shared/footer-columns';
+import { footerGroups, type FooterGroup } from '@shared/footer-columns';
 import { collectionLanguage, pageDirection, pageLanguage, translationGroup } from '@shared/languages';
 import { translationsToReview } from '@shared/translation-review';
 import { openEditorDestination } from '../lib/open-destination';
@@ -379,7 +379,7 @@ export function PagesPanel() {
   const [addToNav, setAddToNav] = useState(true);
   const [addToFooter, setAddToFooter] = useState(true);
   // The footer group chosen for its link, or null for the first one the footer shows (#6435).
-  const [footerColumn, setFooterColumn] = useState<string | null>(null);
+  const [chosenGroup, setChosenGroup] = useState<FooterGroup | null>(null);
   // What the new page starts with: one of the installed themes' page layouts, or nothing. News and announcements are posts, never pages (#2318).
   const [starter, setStarter] = useState<string>(() => (snap ? firstLayout(snap.state) : ''));
   // Whether the author chose the header menu option themselves: choosing a section then leaves it alone.
@@ -1167,7 +1167,7 @@ export function PagesPanel() {
     // The author's own header-menu choice lasts as long as the form it was made in.
     setAddToNav(true);
     setAddToFooter(true);
-    setFooterColumn(null);
+    setChosenGroup(null);
     navChosen.current = false;
   };
   const cancelAdd = () => {
@@ -1243,10 +1243,17 @@ export function PagesPanel() {
   const joinHeader = toHeader && addToNav;
   const joinFooter = toFooter && addToFooter;
   // The named groups the footer shows its links in: with several, the form asks which one takes the link (#6435).
-  const footerGroupsShown = toFooter && footerOf ? footerGroups(st.components[footerOf.node.definitionId], footerOf.node) : [];
-  const footerGroup = footerGroupsShown.find((g) => g.value === footerColumn) ?? footerGroupsShown[0];
-  // Left out for the column a new link starts in anyway.
+  const shownGroups = toFooter && footerOf ? footerGroups(st.components[footerOf.node.definitionId], footerOf.node) : [];
   const columnField = footerOf?.schema.fields.column;
+  const columns = columnField?.type === 'enum' ? columnField.options.map((o) => o.value) : [];
+  // A group chosen stays chosen when a collaborator moves its last link away meanwhile: the new link brings it back.
+  const kept = chosenGroup && shownGroups.length && columns.includes(chosenGroup.value) ? chosenGroup : null;
+  const footerGroupsShown =
+    kept && !shownGroups.some((g) => g.value === kept.value)
+      ? [...shownGroups, kept].sort((a, b) => columns.indexOf(a.value) - columns.indexOf(b.value))
+      : shownGroups;
+  const footerGroup = footerGroupsShown.find((g) => g.value === chosenGroup?.value) ?? footerGroupsShown[0];
+  // Left out for the column a new link starts in anyway.
   const sentColumn =
     joinFooter && footerGroup && columnField?.type === 'enum' && footerGroup.value !== columnField.default ? footerGroup.value : undefined;
   /** A menu checkbox changed by the author: the header menu's, or the footer links'. */
@@ -2182,7 +2189,7 @@ export function PagesPanel() {
                       className="select"
                       value={footerGroup.value}
                       disabled={creating || !canEdit}
-                      onChange={(e) => setFooterColumn(e.target.value)}
+                      onChange={(e) => setChosenGroup(footerGroupsShown.find((g) => g.value === e.target.value) ?? null)}
                     >
                       {footerGroupsShown.map((g) => (
                         <option key={g.value} value={g.value}>

@@ -68,6 +68,8 @@ describe('pages and collections added to the site menus', () => {
       column: '2'
     });
     expect(links(made.state, 'header')).toEqual(links(s, 'header'));
+    // A column with no links yet can be started on purpose.
+    expect(links(run(s, { ...op, footerColumn: '4' }), 'footer').at(-1)).toMatchObject({ column: '4' });
     expect(() => apply(s, { ...op, footerColumn: '9' })).toThrow('The footer’s links have no column "9".');
   });
 

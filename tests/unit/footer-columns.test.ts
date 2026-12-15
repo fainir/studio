@@ -157,7 +157,14 @@ describe('the groups the shared footer shows (#6435)', () => {
     expect(groups(s)).toHaveLength(2);
     expect(groups(s, { variants: { layout: 'minimal' } })).toEqual([]);
     const def = structuredClone(s.components[footerOf(s).definitionId]);
-    def.properties.links2Heading.rules = [{ effect: 'show', when: { axis: 'layout', equals: 'minimal' } }];
+    def.variantAxes!.layout.default = 'minimal';
+    expect(groups(s, { variants: {} }, def)).toEqual([]);
+    def.variantAxes!.layout.default = 'default';
+    // One heading hidden is that field's own rule; every later one hidden is a layout without groups.
+    const rules = [{ effect: 'show' as const, when: { axis: 'layout', equals: 'minimal' } }];
+    def.properties.links2Heading.rules = rules;
+    expect(groups(s, {}, def)).toHaveLength(2);
+    for (const key of LATER) def.properties[key].rules = rules;
     expect(groups(s, {}, def)).toEqual([]);
   });
 

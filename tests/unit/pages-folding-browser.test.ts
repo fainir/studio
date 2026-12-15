@@ -731,6 +731,20 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       expect(await sentFooter(page)).toEqual({ addToFooter: true, footerColumn: '2' });
     }));
 
+  it('keeps the footer group chosen while its last link is moved away, and forgets it once the form closes (#6435)', () =>
+    withPanel(async (page) => {
+      await footerIn(page, ['1', '2', '3']);
+      await openNewPage(page);
+      await footerGroup(page).selectOption({ label: 'Candidates' });
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await openNewPage(page);
+      expect(await footerGroup(page).inputValue()).toBe('1');
+      await footerGroup(page).selectOption({ label: 'Candidates' });
+      await footerIn(page, ['1', '1', '3']);
+      expect(await footerGroup(page).locator('option').allTextContents()).toEqual(['Employers', 'Candidates', 'Column 3']);
+      expect(await sentFooter(page)).toEqual({ addToNavigation: true, footerColumn: '2' });
+    }));
+
   for (const [case_, columns, sent] of [
     ['in the first column', ['1', '1'], { addToNavigation: true }],
     ['in a later column, where the link goes too', ['2', '2'], { addToNavigation: true, footerColumn: '2' }],
