@@ -157,6 +157,8 @@ function providerOf(url: URL, path: string[]): { provider: PaymentProvider; ids:
   if (host === 'buy.polar.sh' || host === 'api.polar.sh' || host === 'sandbox-api.polar.sh') {
     const redirect = path.length === 4 && first === 'v1' && second === 'checkout-links' && path[3] === 'redirect';
     const secret = host === 'buy.polar.sh' ? (path.length === 1 ? first : '') : redirect ? third : '';
+    // Polar's routes take no doubled slash, which the address would keep on the website.
+    if (url.pathname.includes('//')) return null;
     // The part after the prefix is read for a stand-in too (`polar_cl_xxxx`), and the query for an unfilled template.
     const body = secret.replace(/^polar_cl_/, '');
     if (!itemId(secret, POLAR_SECRET) && !STAND_IN.test(body)) return null;

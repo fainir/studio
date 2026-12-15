@@ -131,8 +131,8 @@ describe('which addresses are checkout links', () => {
     'https://user@buy.stripe.com/9AQ5mN1gH2',
     'https://:pass@buy.stripe.com/9AQ5mN1gH2',
     'https://[bad/9AQ5',
-    `http://buy.polar.sh/polar_cl_abc`,
-    'https://user@buy.polar.sh/polar_cl_abc',
+    `http://buy.polar.sh/polar_cl_Xk3pQ9vRt2LmN8sWb4HcY6dJf1GaZe7TuKo5Bn0Ui3M`,
+    'https://user@buy.polar.sh/polar_cl_Xk3pQ9vRt2LmN8sWb4HcY6dJf1GaZe7TuKo5Bn0Ui3M',
     'https://localhost/pay',
     'https://127.0.0.1/checkout'
   ])('refuses an unsafe address: %s', (address) => {
@@ -225,7 +225,12 @@ describe('which addresses are checkout links', () => {
     `https://sandbox.buy.polar.sh/${POLAR_SECRET}`,
     // A secret cut short, or with a character too many.
     `https://buy.polar.sh/${POLAR_SECRET.slice(0, -1)}`,
-    `https://buy.polar.sh/${POLAR_SECRET}x`
+    `https://buy.polar.sh/${POLAR_SECRET}x`,
+    `https://buy.polar.sh/${POLAR_SECRET.slice(0, -1)}-`,
+    `https://buy.polar.sh//${POLAR_SECRET}`,
+    `https://api.polar.sh/v1//checkout-links/${POLAR_SECRET}/redirect`,
+    `https://api.polar.sh/v1/checkout-links/${POLAR_SECRET}/details`,
+    `https://api.polar.sh.evil.io/v1/checkout-links/${POLAR_SECRET}/redirect`
   ])('refuses an address that is no provider’s checkout: %s', (address) => {
     expect(checkPaymentLink(address)).toEqual({ status: 'unsupported' });
     expect(paymentLinkProblem(address)).toMatch(/Stripe, PayPal, Square, Gumroad, Polar, Ko-fi or Buy Me a Coffee/);
@@ -251,6 +256,7 @@ describe('which addresses are checkout links', () => {
     ['polar', 'https://buy.polar.sh/polar_cl_xxxx'],
     ['polar', `https://buy.polar.sh/polar_cl_${'x'.repeat(43)}`],
     ['polar', `https://buy.polar.sh/${POLAR_SECRET}?reference_id={ID}`],
+    ['polar', `https://api.polar.sh/v1/checkout-links/${POLAR_SECRET}/redirect?reference_id=%7BID%7D`],
     ['polar', 'https://buy.polar.sh/polar_cl_YOUR_LINK_ID'],
     ['polar', 'https://buy.polar.sh/polar_cl_{client_secret}'],
     ['polar', 'https://buy.polar.sh/{client_secret}'],
@@ -467,7 +473,12 @@ describe('payment links before publishing', () => {
     expect(paymentLinkDiagnostics(live)).toEqual([]);
     const sandbox = `https://sandbox-api.polar.sh/v1/checkout-links/${POLAR_SECRET}/redirect`;
     expect(paymentLinkDiagnostics(handEdited(live, { type: 'payment', target: sandbox }))).toEqual([
-      expect.objectContaining({ code: PAYMENT_LINK_CODE, message: expect.stringMatching(/Polar test-mode link/) })
+      expect.objectContaining({
+        code: PAYMENT_LINK_CODE,
+        nodeId: 'n_pay',
+        at: { prop: 'link' },
+        message: expect.stringMatching(/Polar test-mode link/)
+      })
     ]);
     expect(paymentLinkDiagnostics(handEdited(live, { type: 'payment', target: 'https://buy.polar.sh/YOUR_CHECKOUT_LINK' }))).toEqual([
       expect.objectContaining({ code: PAYMENT_LINK_CODE, message: expect.stringMatching(/placeholder/) })
