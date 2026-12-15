@@ -797,14 +797,11 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
   it('describes the heading step by what the author does, naming the page once (#6390)', async () => {
     const page = await open(business, 280, 820);
     try {
-      const step = page.getByRole('button', { name: 'Rewrite the main heading' });
-      const description = await step.evaluate((el) =>
-        (el.getAttribute('aria-describedby') ?? '')
-          .split(/\s+/)
-          .map((id) => document.getElementById(id)?.textContent ?? '')
-          .join(' ')
-          .trim()
-      );
+      // The step's accessible description: the text of what its aria-describedby names.
+      const description = await page.evaluate<string>(`(() => {
+        const step = [...document.querySelectorAll('.gs-step')].find((b) => b.textContent.includes('Rewrite the main heading'));
+        return (step.getAttribute('aria-describedby') ?? '').split(/\\s+/).map((id) => document.getElementById(id)?.textContent ?? '').join(' ').trim();
+      })()`);
       expect(description).toBe('Type your own words over the heading on your home page.');
       expect(description.match(/\bpage\b/gi)).toHaveLength(1);
     } finally {
