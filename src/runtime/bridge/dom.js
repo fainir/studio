@@ -519,7 +519,14 @@ export function ownOrder(item) {
   const order = Number.parseInt(getComputedStyle(item).order, 10);
   return Number.isSafeInteger(order) ? order : 0;
 }
-export function rectOf(el) {
+/**
+ * An element's box in the frame, or null with none. `shown`: only a box the page paints, so content laid out in a
+ * closed disclosure's body (content-visibility: hidden), which sits where what follows the disclosure shows, has none
+ * (#6423).
+ */
+export function rectOf(el, shown = false) {
+  // Only `true`: `.map(rectOf)` passes each element's index here.
+  shown = shown === true;
   // Through the prototype: a form's control named "getBoundingClientRect" would hide the form's own.
   let r = Element.prototype.getBoundingClientRect.call(el);
   if (getComputedStyle(el).display === 'contents') {
@@ -529,7 +536,7 @@ export function rectOf(el) {
       y2 = -Infinity;
     // A child that lays out no box either (an image's <picture>) is measured by what is inside it.
     for (const c of Object.getOwnPropertyDescriptor(Element.prototype, 'children').get.call(el)) {
-      const cr = rectOf(c);
+      const cr = rectOf(c, shown);
       if (!cr) continue;
       x1 = Math.min(x1, cr.x);
       y1 = Math.min(y1, cr.y);
@@ -540,6 +547,7 @@ export function rectOf(el) {
     return { x: x1, y: y1, width: x2 - x1, height: y2 - y1 };
   }
   if (!r.width && !r.height) return null;
+  if (shown && Element.prototype.checkVisibility?.call(el) === false) return null;
   return { x: r.left, y: r.top, width: r.width, height: r.height };
 }
 

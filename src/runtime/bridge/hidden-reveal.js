@@ -43,6 +43,15 @@ const declined = new Set();
 let asked = null;
 /** The end of the wait for the element asked for, checked then whether or not the page changes. */
 let expiry = 0;
+/**
+ * Text edited on the page (an FAQ answer, #6423), kept shown in the disclosures it sits in while it stays selected:
+ * { desc: the edited text's descriptor, nth: which copy of it (as findAll lists them), sel: the selection holding it,
+ * once the editor's selection is known to }. The save renders the page again with each disclosure as the site has it
+ * (a visitor's first state, often closed), and the text just edited stays in view where it is, outlined there.
+ */
+let edited = null;
+/** The disclosures the edited text needs shown, as last found: a release keeps them. */
+let editedHeld = new Map();
 
 /** The element asked for is waited for, up to `ms` from now (and for revision `after`, when given). */
 function pend(ms, after = 0, held = false) {
@@ -151,23 +160,26 @@ function putBack(a, r) {
   } else if (r.kind === 'hidden' && !a.hasAttribute('hidden')) a.setAttribute('hidden', r.value);
 }
 
-/** Puts back everything shown that `keep` does not hold. */
+/** Puts back everything shown that `keep` does not hold, nor the edited text. */
 function release(keep = new Set()) {
   for (const [a, recs] of [...revealed]) {
-    if (keep.has(a)) continue;
+    if (keep.has(a) || editedHeld.has(a)) continue;
     revealed.delete(a);
     for (const r of recs) putBack(a, r);
   }
 }
 
-/** Shows each element of `want` in each of its ways, keeping what is shown already. */
-function show(want) {
+/**
+ * Shows each element of `want` in each of its ways, keeping what is shown already. `held`: shown whether or not it
+ * hides anything now (a disclosure open as the page has it), so the page closing it later hides nothing.
+ */
+function show(want, held = false) {
   for (const [a, { kinds, child }] of want) {
     const recs = revealed.get(a) || [];
     for (const r of recs) keepShown(a, r);
     // Each new way checked again as the page is now: what was put back a moment ago, or shown in another way (a
     // disclosure that is also a panel, marked once), can have changed it.
-    for (const k of kinds) if (!recs.some((r) => r.kind === k) && hides(a, k, child)) recs.push(reveal(a, k));
+    for (const k of kinds) if (!recs.some((r) => r.kind === k) && (held || hides(a, k, child))) recs.push(reveal(a, k));
     if (recs.length) revealed.set(a, recs);
   }
 }
@@ -192,12 +204,51 @@ function insideOf(desc, showing = false) {
 }
 
 /**
+ * Text edited on the page is held shown where it is (#6423): `el`, the copy of `desc` being edited. Every disclosure it
+ * sits in (in a disclosure's body, not its summary) is marked shown as the edit begins, open or not, and stays so while
+ * what is selected holds it: the save that renders it again, closed, leaves it in view. Never its `open`, so a visitor
+ * still gets the site's own first state, and Preview shows the page as they find it.
+ */
+export function holdEdited(el, desc) {
+  const nth = findAll(desc).indexOf(el);
+  edited = bridge.mode === 'edit' && nth >= 0 ? { desc, nth, sel: null } : null;
+  bridge.hiddenDirty = true;
+  scheduleRects();
+}
+
+/** The disclosures the edited text needs shown now: none once it is let go (another selection, Preview). */
+function editedNeed() {
+  const need = new Map();
+  if (edited && (bridge.mode !== 'edit' || (edited.sel && !sameDesc(edited.sel, bridge.selected)))) edited = null;
+  const el = edited ? findAll(edited.desc)[edited.nth] : null;
+  if (!el) return need;
+  // The editor's selection reaches the page after the double-click that began the edit: the one holding the text,
+  // once it is.
+  if (!edited.sel && bridge.selected && findAll(bridge.selected).some((s) => s === el || s.contains(el) || el.contains(s)))
+    edited.sel = bridge.selected;
+  // The edit over without the text ever selected: nothing to hold.
+  if (!edited.sel && !(bridge.editing && bridge.editing.el === el)) {
+    edited = null;
+    return need;
+  }
+  const chain = chainOf(el);
+  for (let i = 1; i < chain.length; i++) {
+    const a = chain[i];
+    const child = chain[i - 1];
+    if (a.tagName === 'DETAILS' && !(child.tagName === 'SUMMARY' && child === a.querySelector(':scope > summary')))
+      need.set(a, { kinds: new Set(['details']), child });
+  }
+  return need;
+}
+
+/**
  * Brings the page in line with the selection: what hides the element asked for shown, kept shown while the selection
  * stays inside it, and put back otherwise. Safe to repeat: it runs with each selection, each mode and each request to
  * show, and before each measurement while anything is shown or the page has changed.
  */
 export function reconcileHidden() {
   bridge.hiddenDirty = false;
+  editedHeld = editedNeed();
   const now = performance.now();
   // Preview shows the page as visitors find it: what was shown is put back, and not shown again on the way back.
   if (bridge.mode !== 'edit') asked = null;
@@ -250,6 +301,7 @@ export function reconcileHidden() {
     release();
     if (!asked) declined.clear();
   }
+  show(editedHeld, true);
   watchShown();
 }
 
@@ -276,6 +328,11 @@ export function selectionChanged() {
  */
 export function declineHidden(a, kind) {
   if (asked) declined.add(occurrence(a));
+  // A disclosure held for the edited text, closed by the author: the hold is over.
+  if (edited && editedHeld.has(a)) {
+    edited = null;
+    editedHeld = new Map();
+  }
   const recs = revealed.get(a);
   const r = recs && recs.find((x) => x.kind === kind);
   if (!r) return false;
