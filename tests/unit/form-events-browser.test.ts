@@ -78,7 +78,7 @@ const SCRIPTS: Record<string, string> = {
   'https://static.cloudflareinsights.com/beacon.min.js': `window.cloudflareLoaded = true;`,
   'https://scripts.withcabin.com/hello.js': `window.cabin = { event: (name) => { calls.push(['cabin', name]); } };`,
   // op1.js takes over the queue its snippet set up, and says it has run (window.openpanel).
-  'https://openpanel.dev/op1.js': `window.openpanel = {}; window.op = (method, ...a) => { if (method === 'track') calls.push(['openpanel', ...a]); };`,
+  'https://openpanel.dev/op1.js': `window.openpanel = { track: () => {} }; window.op = (method, ...a) => { if (method === 'track') calls.push(['openpanel', ...a]); };`,
   // Clarity's tag takes over the queue its snippet set up, then hears each call made after it.
   'https://www.clarity.ms/tag/abcde12345': `const queued = window.clarity.q || [];
 window.clarity = (...a) => { if (a[0] === 'event') calls.push(['clarity', a[1]]); };

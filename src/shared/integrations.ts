@@ -2168,10 +2168,10 @@ export const INTEGRATIONS: readonly Integration[] = [
     consent: () => ({ denied: `const api = window.openpanel?.api;\n\t\t\tif (api) api.post = async () => null;` }),
     // Its script, when the author serves it, and the one address it reports to at their own API.
     ownRequests: (s) => [...(s.script ? [s.script] : []), ...(s.apiUrl ? [`${s.apiUrl}/track`] : [])],
-    // A form is recorded once op1.js has run (window.openpanel), not left on the queue as the page goes on. Its report
+    // A form is recorded once op1.js has run (window.openpanel, never an element with that ID), not left on the queue as the page goes on. Its report
     // is a keepalive request, which leaves though the page does.
     formEvent: () => ({
-      ready: 'window.openpanel && window.op',
+      ready: 'window.openpanel?.track && window.op',
       send: `(form) => window.op?.('track', ${JSON.stringify(FORM_EVENT_NAME)}, { form })`
     }),
     // Through the queue until its script has loaded. OpenPanel reads these three names as its own page views and

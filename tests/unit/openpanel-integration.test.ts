@@ -131,14 +131,16 @@ describe('OpenPanel', () => {
     // oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
     const ready = new Function('window', `return ${event.ready};`) as (w: unknown) => unknown;
     expect(ready({ op })).toBeUndefined();
-    expect(ready({ op, openpanel: {} })).toBe(op);
+    // An element with the ID "openpanel" is not the SDK.
+    expect(ready({ op, openpanel: {} })).toBeUndefined();
+    expect(ready({ op, openpanel: { track: () => {} } })).toBe(op);
     // oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
     new Function('window', `(${event.send})('contact'); (${i.event!({ clientId: ID })})('Book', 'https://away.test/');`)({ op });
     expect(op.q!.slice(1)).toEqual([
       ['track', 'Form submitted', { form: 'contact' }],
       ['track', 'Book', { url: 'https://away.test/' }]
     ]);
-    expect(formEventsScript(s.site)).toContain('window.openpanel && window.op');
+    expect(formEventsScript(s.site)).toContain('window.openpanel?.track && window.op');
   });
 
   it('is never loaded or reported to by SiteOrigin Studio’s hidden windows, at its own addresses or the author’s', () => {
