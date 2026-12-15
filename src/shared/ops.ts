@@ -2287,7 +2287,13 @@ export const OPERATION_SCHEMAS = {
       type: z.literal('token.applyPreset'),
       styles: z
         .unknown()
-        .describe('Site styles saved to the personal library, or read from a design tokens file (shared/style-preset.ts PresetStyles).')
+        .describe('Site styles saved to the personal library, or read from a design tokens file (shared/style-preset.ts PresetStyles).'),
+      update: z
+        .record(z.string().max(120), z.string().max(120))
+        .optional()
+        .describe(
+          "The site's own styles to update in place, by the ID `styles` has for each: only one an earlier design tokens file brought from the same place in it. The rest are added."
+        )
     })
     .describe(
       "Lay site styles saved to the author's personal library, or imported from a design tokens file, over the site's in one step: theme styles this theme has take their saved values, the author's own styles are added (under a new ID where the site already uses theirs for another style), and a dark palette, motion style and font loading come with them. Entries the site can't take are left out."
