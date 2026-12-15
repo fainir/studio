@@ -105,6 +105,7 @@ import { AUDIT_SEO_ARGS, seoReport } from './seo-report';
 import { AUDIT_PERFORMANCE_ARGS, performanceReport } from './performance-report';
 import type { PerformanceStatus } from '@shared/performance';
 import { allTrees, getTree, findParent, displayName, instancesOf, subtreeIds } from '@engine/tree';
+import { handleOf } from '@engine/layout-controls';
 import { lockableOwner, lockedAt } from '@engine/locks';
 import {
   newMacroMemory,
@@ -380,6 +381,7 @@ import type { LayoutOwner } from '@shared/collection-grant';
 import { LAYOUT_TARGET, MAX_LAYOUT_TARGETS, resolveLayoutTargets, targetRef } from './layout-targets';
 import { answered, applyFailure, MAX_RESULT_CHARS, stamp, toolError, type ResultOutcome, type ToolOutcome } from './result';
 import { confirmAssetRemovals, type AssetRemovalChoice } from './asset-removal';
+import { confirmControlClearing } from './control-clearing';
 import {
   MAX_REVIEW_WIDTH,
   MIN_REVIEW_WIDTH,
@@ -1397,6 +1399,8 @@ const DEFINITION_OPERATIONS = new Set<OperationType>([
   'component.setPropDefault',
   'component.setPart',
   'component.removePart',
+  'component.setPartVariable',
+  'component.removePartVariable',
   'component.setVariant',
   'component.removeVariant',
   'component.setSlot',
@@ -1476,6 +1480,8 @@ const COMPONENT_BUILD_OPERATIONS = new Set<OperationType>([
   'component.setPropDefault',
   'component.setPart',
   'component.removePart',
+  'component.setPartVariable',
+  'component.removePartVariable',
   'component.setVariant',
   'component.removeVariant',
   'component.setSlot',
@@ -1497,6 +1503,8 @@ const COMPONENT_BUILD_OPERATIONS = new Set<OperationType>([
   'node.setContent',
   'node.setBinding'
 ]);
+/** The layout controls a code component's own run declares beside its source (#6333). */
+const LAYOUT_CONTROL_OPERATIONS = new Set<OperationType>(['component.setPartVariable', 'component.removePartVariable']);
 /** The tools a small model gets for building a new component, beside those operations. */
 /** Every tool a Make it my own run (#3478) is offered, in order: whatever else would join a run's tools is left out. */
 export const REBUILD_TOOLS: readonly ToolName[] = [
@@ -3096,7 +3104,14 @@ function runTools(opts: {
   if (designed?.kind === 'code')
     return {
       tools: codeEnabled
-        ? [...sourceTools(designed.id), plainTool('search_assets'), plainTool('request_clarification')]
+        ? [
+            ...sourceTools(designed.id),
+            ...toolDefinitions({ codeEnabled, definitionOps: true, operations: LAYOUT_CONTROL_OPERATIONS }).filter(
+              (t) => t.name === 'apply_operations'
+            ),
+            plainTool('search_assets'),
+            plainTool('request_clarification')
+          ]
         : [plainTool('request_clarification')],
       mode: 'source',
       focused,
@@ -3780,6 +3795,22 @@ function definitionRead(definitionId: string): ToolDefinition {
       additionalProperties: false
     }
   };
+}
+
+/**
+ * A project code component's layout controls (#6333) as component.setPartVariable declares them, so one read can be sent
+ * back changed: each variable with its part, its declaration and the handle bound to it.
+ */
+function layoutControls(def: ComponentDefinition): { layoutControls?: unknown[] } {
+  const controls = Object.entries(def.parts).flatMap(([partId, part]) =>
+    Object.entries(part.variables ?? {}).map(([variable, declaration]) => {
+      const bound = handleOf(def, variable);
+      if (!bound) return { partId, variable, declaration };
+      const { part: _part, variable: _variable, ...handle } = bound;
+      return { partId, variable, declaration, handle };
+    })
+  );
+  return controls.length ? { layoutControls: controls } : {};
 }
 
 /** read_source and apply_source_patch for the one code component a run edits: no other definition can be named, and a
@@ -5580,6 +5611,9 @@ async function runTool(
       // A library file in use is deleted only once the author has seen where and chosen to (#2838): asked before anything lands.
       const deleting = await confirmAssetRemovals(ops, state, host, a.expectedRevision, a.scope);
       if (deleting) return deleting;
+      // What placements set for a layout control goes the same way (#6333): named, and only once the author chooses to.
+      const clearing = await confirmControlClearing(ops, state, host, a.expectedRevision);
+      if (clearing) return clearing;
       const fonts = await addLibraryFontsFor(ops, a.expectedRevision, host);
       if (!fonts.ok) return fonts.outcome;
       const before = host.diagnostics();
@@ -5626,7 +5660,7 @@ async function runTool(
       // theme's code says how to get a copy that can.
       const manifest = editable
         ? start === 0
-          ? { properties: def.properties, propertiesHash: propertiesHash(def.properties) }
+          ? { properties: def.properties, propertiesHash: propertiesHash(def.properties), ...layoutControls(def) }
           : {}
         : themeCodeCopy(state, def, host);
       return {
@@ -6635,6 +6669,10 @@ export function labelForOps(ops: EditOperation[], state: ProjectState): string {
       return 'Use theme defaults';
     case 'page.update':
       return `Update ${page(first.pageId)}`;
+    case 'component.setPartVariable':
+      return `Set the layout control ${first.declaration.label}`;
+    case 'component.removePartVariable':
+      return `Remove a layout control`;
     default:
       return first.type.replace('.', ' ');
   }
