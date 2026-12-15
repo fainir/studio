@@ -608,6 +608,8 @@ export interface LaunchOptions {
   onSpawn?: (child: ChildProcess) => void;
   /** Playwright's own files (traces, downloads). Default: a temporary folder it removes. */
   artifactsDir?: string;
+  /** A CommonJS file the app's main process runs before its own code. Playwright drops `NODE_OPTIONS`. */
+  preload?: string;
 }
 
 export interface LaunchedApp {
@@ -667,6 +669,7 @@ interface ElectronStart {
   /** Arguments after the app path. */
   args?: string[];
   artifactsDir?: string;
+  preload?: string;
   /** Called with the app's main process once it has spawned, before Playwright hands it over. */
   onSpawn?: (child: ChildProcess) => void;
 }
@@ -690,7 +693,7 @@ async function startElectron(opts: ElectronStart): Promise<ElectronApplication> 
   const release = tolerateStrayLaunchFailures();
   try {
     const app = await electron.launch({
-      args: ['.', ...(opts.args ?? []), token],
+      args: [...(opts.preload ? ['-r', opts.preload] : []), '.', ...(opts.args ?? []), token],
       cwd: opts.cwd,
       env: definedEnv(opts.env),
       timeout: opts.timeoutMs,
@@ -773,6 +776,7 @@ export async function launchApp(opts: LaunchOptions): Promise<LaunchedApp> {
       cwd: opts.cwd ?? REPO_ROOT,
       timeoutMs: left(),
       artifactsDir: opts.artifactsDir,
+      preload: opts.preload,
       onSpawn: (child) => {
         pid = child.pid!;
         identity = identify(pid);
