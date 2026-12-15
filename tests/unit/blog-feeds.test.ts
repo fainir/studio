@@ -1711,6 +1711,36 @@ describe('a Featured post pinned to one entry (#3142)', () => {
     expect(titles(items(due, home, nodeId))).toEqual(['Open studio']);
   });
 
+  it('promises a layout’s section nothing for a scheduled pin that is its collection’s only entry', () => {
+    const publishAt = '2999-03-03T09:00:00+00:00';
+    const s = run(
+      blog(),
+      { type: 'collection.create', collectionId: 'notes' } as EditOperation,
+      { type: 'entry.create', collectionId: 'notes', entryId: 'en_note', title: 'A note', draft: false, body: ['Note.'] } as EditOperation,
+      { type: 'entry.update', collectionId: 'notes', entryId: 'en_note', publishAt } as EditOperation,
+      {
+        type: 'node.insert',
+        owner: { kind: 'template', id: 'notes' },
+        parentId: null,
+        componentId: 'blog.featured',
+        props: { entry: 'en_note' }
+      } as EditOperation
+    );
+    const found = (state: ProjectState) =>
+      validateState(state).find((d) => d.code === 'SECTION_EMPTY' && d.owner?.kind === 'template')?.message;
+    expect(found(s)).toContain('no other entry has a page to show it on, and its own page leaves it out: publish another entry');
+    expect(found(s)).not.toContain('first publish');
+    const two = run(s, {
+      type: 'entry.create',
+      collectionId: 'notes',
+      entryId: 'en_other',
+      title: 'Another',
+      draft: false,
+      body: ['More.']
+    } as EditOperation);
+    expect(found(two)).toContain('the first publish after that includes it');
+  });
+
   it('is left out on the pinned entry’s own page in the collection’s layout, and leads on every other', () => {
     // Wheel basics is neither the newest nor the newest but one: only the pin puts it in the lead.
     const s = run(blog(), {

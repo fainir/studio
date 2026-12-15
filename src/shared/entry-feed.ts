@@ -301,6 +301,14 @@ export function pinState(
   return held ? 'scheduled' : 'shown';
 }
 
+/**
+ * Whether a layout of `collectionId` pinning `entryId` has no page to show it on: no other entry there is out of drafts
+ * with an address, and the pinned entry's own page leaves it out.
+ */
+export function pinnedAlone(state: ProjectState, collectionId: string, entryId: string): boolean {
+  return !siteEntries(state).some((e) => e.collection.settings.id === collectionId && e.entry.id !== entryId && e.entry.draft === false);
+}
+
 /** The entries an entry feed lists, in the collection's order, at most `max` (the list's own limit) and the query's `count`. */
 export function listedEntries(
   state: ProjectState,

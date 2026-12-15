@@ -174,6 +174,21 @@ describe('a post feed in Content mode', () => {
     store.setState({ templateMode: null });
     expect(own).toContain('“Spring show” (scheduled)');
     expect(own).toContain(`from the first publish after ${scheduledMoment(LATER, 'en')}.`);
+    // With no other entry on the website, there is no other page to promise.
+    const alone = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_kiln', draft: true } as EditOperation);
+    const lonely = render(
+      createElement(editors.FeedQueryField as never, {
+        prop: 'entry',
+        label: 'entry',
+        value: 'en_later',
+        query: entryQuery(def.properties, node.props as Record<string, unknown>),
+        layout: { collectionId: 'posts', nodeId: node.id, properties: def.properties },
+        state: alone,
+        onChange: () => undefined
+      }),
+      alone
+    );
+    expect(lonely).toContain('no other entry has a page to show it on');
   });
 
   it('offers nothing for a pin that no longer exists', () => {
