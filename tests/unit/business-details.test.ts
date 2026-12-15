@@ -8,6 +8,7 @@ import type { InstanceNode, ListItem, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
+import { generateLayout, generatePage } from '@generator/routes';
 import {
   clearedHoursIn,
   clearedHoursNote,
@@ -1012,6 +1013,43 @@ describe('the site’s business details on its pages', () => {
         .map((i) => i.value)
         .slice(0, 3)
     ).toEqual(['orders@fernfield.co.za', '+1 555 0134', SAMPLE_CONTACT.address]);
+  });
+});
+
+describe('the links a visitor gets from each way of giving an email address (#6362)', () => {
+  const addresses = (s: ProjectState) => ({
+    page: generatePage(s, contactPage(s), {}).match(/mailto:[\w.@-]+/g) ?? [],
+    layout: generateLayout(s, {}).match(/mailto:[\w.@-]+/g) ?? []
+  });
+  const unique = (found: string[]) => [...new Set(found)].sort();
+
+  it('changes one contact method alone, or every sample through Site details, which leaves that method its own', () => {
+    const start = business();
+    const section = contactSection(start);
+    const method = rows(section, 'items').find((i) => i.value === SAMPLE_CONTACT.email)!;
+    const owner = { kind: 'page' as const, id: contactPage(start).id };
+    const local = apply(
+      start,
+      ...(['value', 'link'] as const).map((field): EditOperation => ({
+        type: 'instance.setProp',
+        owner,
+        nodeId: section.id,
+        prop: 'items',
+        itemId: method.id,
+        field,
+        value: field === 'value' ? 'visits@kloof.test' : { type: 'email', target: 'visits@kloof.test' }
+      }))
+    );
+    expect(unique(addresses(local).page)).toEqual([`mailto:${SAMPLE_CONTACT.email}`, 'mailto:visits@kloof.test']);
+    expect(unique(addresses(local).layout)).toEqual([`mailto:${SAMPLE_CONTACT.email}`]);
+
+    const wide = apply(start, identity({ email: 'hello@kloof.test' }));
+    expect(unique(addresses(wide).page)).toEqual(['mailto:hello@kloof.test']);
+    expect(unique(addresses(wide).layout)).toEqual(['mailto:hello@kloof.test']);
+
+    const both = apply(local, identity({ email: 'hello@kloof.test' }));
+    expect(unique(addresses(both).page)).toEqual(['mailto:hello@kloof.test', 'mailto:visits@kloof.test']);
+    expect(unique(addresses(both).layout)).toEqual(['mailto:hello@kloof.test']);
   });
 });
 

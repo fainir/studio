@@ -9,7 +9,7 @@ import { dirname, resolve } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { InstanceNode, ProjectState } from '@shared/types';
+import type { InstanceNode, ListItem, ProjectState } from '@shared/types';
 import { FORM_SERVICES } from '@shared/form-contract';
 import { listThemes, registerPacks } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
@@ -203,10 +203,10 @@ describe.skipIf(!browserInstalled)('Inspector notes that link where they send th
   });
 
   /** The business starter's Contact details, with the contact method showing the sample email selected on its own. */
-  const emailMethod = () => {
+  const emailMethod = (detail: 'email' | 'telephone' = 'email') => {
     const shown = contactDetails();
-    const place = detailPlaces(shown.s).find((p) => p.node.id === shown.nodeId && p.detail === 'email' && p.itemId && p.field === 'value');
-    if (!place?.itemId) throw new Error('Contact details shows no sample email method');
+    const place = detailPlaces(shown.s).find((p) => p.node.id === shown.nodeId && p.detail === detail && p.itemId && p.field === 'value');
+    if (!place?.itemId) throw new Error(`Contact details shows no sample ${detail} method`);
     const node = shown.s.pages[shown.pageId].nodes[shown.nodeId] as InstanceNode;
     const def = shown.s.components[node.definitionId];
     const selection = {
@@ -221,7 +221,13 @@ describe.skipIf(!browserInstalled)('Inspector notes that link where they send th
         ([st, sel, pg]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(st, { selection: sel, pageId: pg }),
         [shown.s, selection, shown.pageId] as const
       );
-    return { ...shown, itemId: place.itemId, node, select };
+    // The method as the placement comes to keep it, to give it content of its own.
+    const item = () => {
+      const items = structuredClone((node.props.items ?? def.properties.items.default) as ListItem[]);
+      node.props.items = items as never;
+      return items.find((x) => x.id === place.itemId)!;
+    };
+    return { item, select };
   };
 
   it('offers Site details under a selected contact method’s Value while it shows the sample (#6362)', async () => {
@@ -240,18 +246,26 @@ describe.skipIf(!browserInstalled)('Inspector notes that link where they send th
 
   it('says nothing of Site details under a contact method with an address of its own (#6362)', async () => {
     const method = emailMethod();
-    const items = structuredClone(method.node.props.items ?? method.s.components[method.node.definitionId].properties.items.default) as {
-      id: string;
-      value?: unknown;
-      link?: unknown;
-    }[];
-    const item = items.find((x) => x.id === method.itemId)!;
-    item.value = 'visits@kloof.test';
-    item.link = { kind: 'email', email: 'visits@kloof.test' };
-    method.node.props.items = items as never;
+    Object.assign(method.item(), { value: 'visits@kloof.test', link: { type: 'email', target: 'visits@kloof.test' } });
     await method.select();
     await page.locator('[data-field="value"]').waitFor();
     expect(await page.getByText('sample email address.', { exact: false }).count()).toBe(0);
+  });
+
+  it('says it under Address for a contact method whose words are its own, over the sample link (#6362)', async () => {
+    const method = emailMethod();
+    method.item().value = 'Write to us';
+    await method.select();
+    const offer = page.locator('[data-field="link"]').getByText('Opens a sample email address.', { exact: false });
+    await offer.waitFor();
+    expect(await page.getByText('sample email address.', { exact: false }).count()).toBe(1);
+  });
+
+  it('offers Site details under a selected phone method, at the phone number’s field (#6362)', async () => {
+    await emailMethod('telephone').select();
+    const offer = page.locator('[data-field="value"]').getByText('Shows a sample telephone number.', { exact: false });
+    await offer.getByRole('button', { name: 'Site details' }).click();
+    await expect.poll(where).toMatchObject({ leftTab: 'site', group: 'details', toasts: [], focused: 'site-identity-telephone' });
   });
 
   it('opens Site details from the footer’s tagline while it shows the site’s description', async () => {
