@@ -1261,7 +1261,7 @@ function FirstPublishSteps({
             <span className="publish-next-hint">
               So people find you at yourname.com, not {host}’s address.{' '}
               {domainsHere
-                ? 'If your domain shows another website now, add it here too. You’ll see what to change in its DNS, and whether it works yet.'
+                ? 'If your domain shows another website now, add it here too. You’ll see what to change in its DNS, and when it works.'
                 : `If your domain shows another website now, ${host}’s domain settings say how to move it.`}
             </span>
           </li>

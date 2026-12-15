@@ -5197,7 +5197,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await steps.allInnerTexts()).toEqual([
       'Check it on your phone\nShow QR code\nScan it to open the live site.',
       'Test your contact form\nOpen the Contact page\nSend one and check that it reaches you.',
-      'Connect your own domain\nAdd a domain\nSo people find you at yourname.com, not Netlify’s address. If your domain shows another website now, add it here too. You’ll see what to change in its DNS, and whether it works yet.'
+      'Connect your own domain\nAdd a domain\nSo people find you at yourname.com, not Netlify’s address. If your domain shows another website now, add it here too. You’ll see what to change in its DNS, and when it works.'
     ]);
     // One button each, none of them the receipt's.
     for (let i = 0; i < 3; i++) expect(await steps.nth(i).getByRole('button').count()).toBe(1);
@@ -7531,6 +7531,20 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await choice().waitFor();
       expect(await card(OWN).isDisabled()).toBe(true);
       expect(await checked()).toEqual(['true', 'false']);
+    });
+
+    it.each([
+      ['leads', null, 1],
+      ['no longer leads', RECEIPT, 0]
+    ])('a published preview %s to a live publish first for a domain, by whether one was made', async (_, receipt, count) => {
+      await open({ setup: `window.__binding = { ...window.__binding, receipt: ${JSON.stringify(receipt)} };` });
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      await publishButton().click();
+      await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+      const preview = { deployId: 'preview-1', url: 'https://preview-1--test-studio.netlify.app', publishedAt: RECEIPT.publishedAt };
+      await page.evaluate(`window.__settlePublish(${JSON.stringify({ ok: true, preview, previewSaved: true, warnings: [], notes: [] })})`);
+      await page.getByTestId('publish-preview-done').waitFor();
+      expect(await page.getByTestId('publish-preview-domain').count()).toBe(count);
     });
 
     it('is left out for a project with a target, or an account already connected', async () => {
