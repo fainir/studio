@@ -303,6 +303,7 @@ describe.skipIf(!browserInstalled)('the full-image viewer moving through a galle
       await page.keyboard.press('ArrowRight');
       await expect.poll(() => page.locator('.so-viewer__caption').getAttribute('tabindex')).not.toBe('0');
       expect(await focused(page)).toContain('so-viewer__caption');
+      expect(await page.locator('.so-viewer__caption').getAttribute('tabindex')).toBe('-1');
       await page.keyboard.press('ArrowRight');
       await expect.poll(async () => (await captionOf(page)).start).toBe('Third photo.');
       await page.keyboard.press('ArrowLeft');
@@ -321,8 +322,12 @@ describe.skipIf(!browserInstalled)('the full-image viewer moving through a galle
       await page.setViewportSize({ width: 1200, height: 3000 });
       await expect.poll(() => page.locator('.so-viewer__caption').getAttribute('tabindex')).not.toBe('0');
       expect(await focused(page)).toContain('so-viewer__caption');
+      expect(await page.locator('.so-viewer__caption').getAttribute('tabindex')).toBe('-1');
       await page.keyboard.press('ArrowRight');
       await expect.poll(async () => (await captionOf(page)).start).toBe('Second photo.');
+      expect(await focused(page)).toContain('so-viewer__caption');
+      await page.keyboard.press('ArrowLeft');
+      await expect.poll(async () => (await captionOf(page)).start).toBe('First photo. ');
       expect(problems).toEqual([]);
     } finally {
       await page.close();
