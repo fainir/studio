@@ -17,7 +17,7 @@ import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { KEPT_DRAFT_BYTES } from '@shared/api';
-import { atomicWrite } from './project/fsutil';
+import { atomicWrite, RenameConflict } from './project/fsutil';
 
 /** One draft as it is kept. */
 export interface KeptDraftRecord {
@@ -84,6 +84,8 @@ interface Kept {
    * file that could not be read is never written over, since that would lose the drafts in it.
    */
   loaded: Promise<void> | null;
+  /** Versions a move is taking out of the file right now: a write does not read them back from it. */
+  removing: Map<string, number>;
   /** The file has been read (or found missing): until then nothing is put and no write is made. */
   ready: boolean;
   /** The file is behind what is kept: a write is wanted. */
@@ -128,6 +130,7 @@ export class KeptDraftStore {
         loaded: null,
         ready: false,
         dirty: false,
+        removing: new Map(),
         writes: Promise.resolve(),
         pending: 0
       };
@@ -153,7 +156,6 @@ export class KeptDraftStore {
             if ((into.dropped.get(d.id) ?? -1) >= d.seq) gone = true;
             else if (!into.drafts.has(d.id)) into.drafts.set(d.id, d);
           }
-          trimDropped(into);
           if (gone) void this.write(into).catch(() => undefined);
         })(),
         k.dropped.size > 0
@@ -184,7 +186,33 @@ export class KeptDraftStore {
     }
   }
 
-  /** Write the project's drafts as they are once the writes before have finished; none left removes its file. */
+  /** The oldest go first, beyond what one project keeps: counted as dropped, so the file never brings them back. */
+  private trim(k: Kept) {
+    for (const old of [...k.drafts.values()].sort((a, b) => a.at - b.at).slice(0, Math.max(0, k.drafts.size - this.limits.drafts))) {
+      k.drafts.delete(old.id);
+      const was = k.dropped.get(old.id) ?? -1;
+      k.dropped.delete(old.id);
+      k.dropped.set(old.id, Math.max(was, old.seq));
+    }
+  }
+
+  /** The project's file as it is now (which file, its size and times), or none; throws when that cannot be known. */
+  private async stamp(key: string): Promise<string> {
+    try {
+      const st = await fs.stat(this.file(key), { bigint: true });
+      return `${st.dev}:${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException)?.code === 'ENOENT') return 'none';
+      throw e;
+    }
+  }
+
+  /**
+   * Write the project's drafts as they are once the writes before have finished; none left removes its file. The file is
+   * read again first and what it keeps that is not known here (it was missing or empty when first read and has come back
+   * since, #6551) is kept too, unless dropped: a file that cannot be read is not written over, and one that changes
+   * between being read and being replaced is read again.
+   */
   private write(k: Kept): Promise<void> {
     k.dirty = true;
     k.pending++;
@@ -194,14 +222,37 @@ export class KeptDraftStore {
       // A later change's write, queued behind this one, writes the same: only the first of them does.
       if (!k.dirty) return;
       k.dirty = false;
-      const drafts = [...k.drafts.values()];
       try {
-        if (!drafts.length) await fs.rm(this.file(key), { force: true });
-        else
-          await atomicWrite(this.file(key), JSON.stringify({ dir: k.project.dir, projectId: k.project.projectId, drafts }), {
-            durable: false,
-            mode: 0o600
-          });
+        for (let tries = 1; ; tries++) {
+          // What the file is as it is read: it must still be so just before it is replaced, or it is read again.
+          const stamp = await this.stamp(key);
+          const found = await this.read(key, k.project);
+          if (!found) throw new Error('The kept drafts file could not be read.');
+          let added = false;
+          for (const d of found) {
+            if ((k.dropped.get(d.id) ?? -1) >= d.seq || (k.removing.get(d.id) ?? -1) >= d.seq || (k.drafts.get(d.id)?.seq ?? -1) >= d.seq) continue;
+            k.drafts.set(d.id, d);
+            added = true;
+          }
+          if (added) this.trim(k);
+          const drafts = [...k.drafts.values()];
+          const onDisk = new Map(found.map((d) => [d.id, d.seq]));
+          const unchanged = async () => (await this.stamp(key)) === stamp;
+          const json = JSON.stringify({ dir: k.project.dir, projectId: k.project.projectId, drafts });
+          // The file already keeps every version that would be written, and nothing else (a drop of a draft it never had).
+          const same = onDisk.size === found.length && onDisk.size === drafts.length && drafts.every((d) => onDisk.get(d.id) === d.seq);
+          // A rename held back for a moment (Windows) that meets a change gives up, and the file is read again too.
+          const conflict = (e: unknown) => (e instanceof RenameConflict ? false : Promise.reject(e));
+          if (
+            same || !drafts.length
+              ? (await unchanged()) && (same || (await fs.rm(this.file(key), { force: true }), true))
+              : await atomicWrite(this.file(key), json, { durable: false, mode: 0o600, beforeReplace: unchanged }).catch(conflict)
+          )
+            break;
+          if (tries >= 3) throw new Error('The kept drafts file kept changing while it was written.');
+        }
+        // Only once the file has none of the drafts dropped (and no later drop waits) are the oldest drops forgotten.
+        if (!k.dirty) trimDropped(k);
       } catch (e) {
         // Tried again with the next change.
         k.dirty = true;
@@ -247,9 +298,7 @@ export class KeptDraftStore {
     if ((k.drafts.get(d.id)?.seq ?? -1) >= d.seq || (k.dropped.get(d.id) ?? -1) >= d.seq) return false;
     k.drafts.delete(d.id);
     k.drafts.set(d.id, d);
-    // The oldest go first, beyond what one project keeps.
-    for (const old of [...k.drafts.values()].sort((a, b) => a.at - b.at).slice(0, Math.max(0, k.drafts.size - this.limits.drafts)))
-      k.drafts.delete(old.id);
+    this.trim(k);
     try {
       await this.write(k);
     } catch {
@@ -274,15 +323,12 @@ export class KeptDraftStore {
     const was = k.dropped.get(id) ?? -1;
     k.dropped.delete(id);
     k.dropped.set(id, Math.max(was, limit));
-    trimDropped(k);
     // The file is read again before any change: the drop is applied to what it finds then.
     if (!k.ready) return;
     const d = k.drafts.get(id);
-    if (!d || d.seq > limit) {
-      // A write that failed before (taking a draft dropped meanwhile out of the file) is tried again.
-      if (!d && k.dirty) await this.write(k).catch(() => undefined);
-      return;
-    }
+    if (d && d.seq > limit) return;
+    // One not known here is written too: the file can have it (it came back since it was read, #6551), or a write that
+    // failed before, taking a draft dropped meanwhile out of the file, is tried again.
     k.drafts.delete(id);
     await this.write(k).catch(() => undefined);
   }
@@ -321,14 +367,22 @@ export class KeptDraftStore {
     }
     // Only what was moved leaves: a version kept in `from` meanwhile stays there.
     const left = moving.filter((d) => a.drafts.get(d.id) === d);
-    for (const d of left) a.drafts.delete(d.id);
+    for (const d of left) {
+      a.drafts.delete(d.id);
+      a.removing.set(d.id, d.seq);
+    }
     try {
       await this.write(a);
+      for (const d of left) if (a.removing.get(d.id) === d.seq) a.removing.delete(d.id);
     } catch (e) {
+      for (const d of left) if (a.removing.get(d.id) === d.seq) a.removing.delete(d.id);
       // Still in `from`'s file: kept there alone, so no copy outlives the draft discarded in either folder.
       for (const d of left) if (!a.drafts.has(d.id)) a.drafts.set(d.id, d);
       unmove();
+      // The file of `to` has them: taking them out must not read them back from it.
+      for (const d of moving) if (!b.drafts.has(d.id)) b.removing.set(d.id, d.seq);
       await this.write(b).catch(() => undefined);
+      for (const d of moving) if (b.removing.get(d.id) === d.seq) b.removing.delete(d.id);
       throw e;
     }
     return { moved: moving.map((d) => d.id), behind };

@@ -182,6 +182,134 @@ describe('kept drafts on this computer', () => {
     expect(readDraft(null)).toBeNull();
   });
 
+  describe('when its file returns while the project is open (#6551)', () => {
+    const heading = draft('heading', 3, 'Reef trip 578 — 日本語 🌊', 1);
+    const file = () => join(root, `${keptDraftsKey(project)}.json`);
+    /** The project's file as the editor kept it before it was stopped, moved aside. */
+    const keptAside = async () => {
+      await new KeptDraftStore(root).put(project, heading);
+      const text = readFileSync(file(), 'utf8');
+      rmSync(file());
+      return text;
+    };
+
+    for (const [opened, placeholder] of [
+      ['missing', null],
+      ['an empty placeholder', '']
+    ] as const) {
+      it(`keeps the returned drafts when another is typed, after opening with the file ${opened}`, async () => {
+        const text = await keptAside();
+        if (placeholder !== null) writeFileSync(file(), placeholder);
+        const store = new KeptDraftStore(root);
+        expect(await texts(store)).toEqual([]);
+        writeFileSync(file(), text);
+        expect(await store.put(project, draft('text', 1, 'Take the last ferry 237.', 2))).toBe(true);
+        expect(await texts(new KeptDraftStore(root))).toEqual(['heading:Reef trip 578 — 日本語 🌊', 'text:Take the last ferry 237.']);
+        // Once the other draft is committed, the returned one is still there to put back.
+        await store.drop(project, 'text', 1);
+        expect(await texts(new KeptDraftStore(root))).toEqual(['heading:Reef trip 578 — 日本語 🌊']);
+        expect(await texts(store)).toEqual(['heading:Reef trip 578 — 日本語 🌊']);
+      });
+    }
+
+    it('takes a returned draft out of the file when it is dropped', async () => {
+      const text = await keptAside();
+      const store = new KeptDraftStore(root);
+      expect(await texts(store)).toEqual([]);
+      writeFileSync(file(), text);
+      await store.drop(project, 'heading', 3);
+      expect(await texts(new KeptDraftStore(root))).toEqual([]);
+    });
+
+    it('never brings back a draft dropped before its file returned', async () => {
+      const text = await keptAside();
+      const store = new KeptDraftStore(root);
+      expect(await texts(store)).toEqual([]);
+      await store.drop(project, 'heading', 5);
+      writeFileSync(file(), text);
+      expect(await store.put(project, draft('text', 1, 'other', 2))).toBe(true);
+      expect(await texts(new KeptDraftStore(root))).toEqual(['text:other']);
+    });
+
+    it('keeps the returned drafts when the file comes back while another is being written', async () => {
+      const text = await keptAside();
+      const store = new KeptDraftStore(root);
+      expect(await texts(store)).toEqual([]);
+      // The file returns after the write has read it and before its new file takes the path.
+      const real = fsp.open.bind(fsp) as (...a: unknown[]) => Promise<unknown>;
+      let returned = false;
+      vi.spyOn(fsp, 'open').mockImplementation(((path: unknown, ...rest: unknown[]) => {
+        if (!returned && String(path).startsWith(root) && String(path).endsWith('.tmp')) {
+          returned = true;
+          writeFileSync(file(), text);
+        }
+        return real(path, ...rest);
+      }) as never);
+      expect(await store.put(project, draft('text', 1, 'Take the last ferry 237.', 2))).toBe(true);
+      expect(returned).toBe(true);
+      expect(await texts(new KeptDraftStore(root))).toEqual(['heading:Reef trip 578 — 日本語 🌊', 'text:Take the last ferry 237.']);
+    });
+
+    it('takes a draft out of the file when it returns while a drop of it finds nothing to write', async () => {
+      const text = await keptAside();
+      const store = new KeptDraftStore(root);
+      expect(await texts(store)).toEqual([]);
+      // The file returns once the drop's write has found it missing.
+      const real = fsp.stat.bind(fsp) as (...a: unknown[]) => Promise<unknown>;
+      let looks = 0;
+      vi.spyOn(fsp, 'stat').mockImplementation((async (path: unknown, ...rest: unknown[]) => {
+        try {
+          return await real(path, ...rest);
+        } finally {
+          if (String(path) === file() && ++looks === 2) writeFileSync(file(), text);
+        }
+      }) as never);
+      await store.drop(project, 'heading', 3);
+      expect(looks).toBeGreaterThan(2);
+      expect(await texts(new KeptDraftStore(root))).toEqual([]);
+    });
+
+    it('remembers drops asked for while a write is under way until the file has them', async () => {
+      const store = new KeptDraftStore(root);
+      expect(await store.put(project, draft('x', 1, 'x', 1))).toBe(true);
+      const real = fsp.open.bind(fsp) as (...a: unknown[]) => Promise<unknown>;
+      let dropping: Promise<unknown> | null = null;
+      vi.spyOn(fsp, 'open').mockImplementation(((path: unknown, ...rest: unknown[]) => {
+        if (!dropping && String(path).startsWith(root) && String(path).endsWith('.tmp'))
+          dropping = Promise.all([store.drop(project, 'x', 1), ...Array.from({ length: 300 }, (_, n) => store.drop(project, `o${n}`, 1))]);
+        return real(path, ...rest);
+      }) as never);
+      expect(await store.put(project, draft('y', 1, 'y', 2))).toBe(true);
+      await dropping;
+      await store.settled();
+      expect(await texts(new KeptDraftStore(root))).toEqual(['y:y']);
+    });
+
+    it('never brings back from the file a draft the limit let go, when the write that let it go failed', async () => {
+      const limits = { drafts: 1, bytes: 100 };
+      const store = new KeptDraftStore(root, limits);
+      expect(await store.put(project, draft('a', 1, 'a', 1))).toBe(true);
+      const fault = failReads();
+      expect(await store.put(project, draft('b', 1, 'b', 2))).toBe(false);
+      fault.restore();
+      await store.drop(project, 'b', 1);
+      expect(await texts(new KeptDraftStore(root, limits))).toEqual([]);
+    });
+
+    it('writes nothing over a returned file it cannot read', async () => {
+      const text = await keptAside();
+      const store = new KeptDraftStore(root);
+      expect(await texts(store)).toEqual([]);
+      writeFileSync(file(), text);
+      const fault = failReads();
+      expect(await store.put(project, draft('text', 1, 'other', 2))).toBe(false);
+      expect(readFileSync(file(), 'utf8')).toBe(text);
+      fault.restore();
+      expect(await store.put(project, draft('text', 2, 'other', 2))).toBe(true);
+      expect(await texts(new KeptDraftStore(root))).toEqual(['heading:Reef trip 578 — 日本語 🌊', 'text:other']);
+    });
+  });
+
   describe('when its file cannot be read for a moment (#6495)', () => {
     const kept = async () => {
       await new KeptDraftStore(root).put(project, draft('heading', 3, 'Reef trip 578 — 日本語 🌊', 1));
@@ -254,6 +382,18 @@ describe('kept drafts on this computer', () => {
       await store.settled();
       expect(await texts(new KeptDraftStore(root))).toEqual(['text:Take the last ferry 237.']);
       expect((await listing).map((d) => d.id)).toEqual(['text']);
+    });
+
+    it('never brings back a draft dropped while its file could not be read, after many other drops', async () => {
+      await kept();
+      const fault = failReads();
+      const store = new KeptDraftStore(root);
+      await store.drop(project, 'heading', 3);
+      for (let n = 0; n < 300; n++) await store.drop(project, `other${n}`, 1);
+      fault.restore();
+      await store.list(project);
+      await store.settled();
+      expect(await texts(new KeptDraftStore(root))).toEqual([]);
     });
 
     it('tries again to take a dropped draft out of the file when the drop is asked for again', async () => {
