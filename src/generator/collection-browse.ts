@@ -309,7 +309,8 @@ function formerTermIds(
  * The controls a collection's index shows, from its browse setting and the published entries its index lists (those its
  * archive dates keep, #4227), or, for a listing, the entries it shows: a choice offers only the options an entry has,
  * and a filter no entry has anything for (a choice with no option left, a range with no number) is left out, so no
- * control does nothing.
+ * control does nothing. A number field with a numeric default keeps its range while any entry is listed, even with no
+ * number filled in, so a saved bound goes on matching none of them (#6412).
  */
 export function browseControls(state: ProjectState, collectionId: string, shown?: readonly EntryDoc[]): BrowseControls {
   const collection = state.collections[collectionId];
@@ -329,7 +330,8 @@ export function browseControls(state: ProjectState, collectionId: string, shown?
       const renamed = key.startsWith('terms.') ? formerTermIds(settings, key.slice(6), options) : undefined;
       if (options.length) filters.push({ key, kind, label, options, ...(renamed ? { renamed } : {}) });
     } else if (kind === 'range') {
-      if (values.some((v) => typeof v === 'number')) filters.push({ key, kind, label });
+      const numbered = typeof own(settings.fields, key.slice(6))?.default === 'number' && values.length > 0;
+      if (numbered || values.some((v) => typeof v === 'number')) filters.push({ key, kind, label });
     } else filters.push({ key, kind, label });
   }
   const sorts = b.sort.map((key): BrowseSort => {

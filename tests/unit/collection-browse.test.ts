@@ -551,13 +551,15 @@ describe('the matching code', () => {
     expect(h.isActive({ ...none, query: '   ' })).toBe(false);
   });
 
-  it('tells a saved range view its filter is gone once no entry has the number (#6412)', async () => {
+  it('keeps a saved range view matching nothing once no entry has the number (#6412)', async () => {
     const h = await helper();
     const s = homes({ filters: ['field.price'] });
     for (const e of Object.values(s.collections.homes.entries)) delete e.values.price;
     const controls = browseControls(s, 'homes');
-    expect(controls.filters).toEqual([]);
-    expect(h.sharedUnavailable(controls, '?browse.field.price.max=0')).toBe(true);
+    expect(controls.filters.map((f) => f.key)).toEqual(['field.price']);
+    const view = h.sharedCriteria(controls, '?browse.field.price.max=0');
+    expect(h.browse(buildBrowseIndex(s, 'homes'), controls, view, 'en')).toEqual([]);
+    expect(h.sharedUnavailable(controls, '?browse.field.price.max=0')).toBe(false);
   });
 
   it('sorts both ways, entries without a value last either way, ties in the index order', async () => {
