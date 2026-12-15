@@ -16,7 +16,7 @@ import {
   withFirstScreens,
   type KitCoverPage
 } from '@catalogue/kit-covers';
-import { previewFiles } from '@catalogue/preview-files';
+import { listedOffers, previewFiles } from '@catalogue/preview-files';
 import { installedReleaseOffers, type ThemeCatalogueEntry, type ThemeCatalogueRelease } from '@catalogue/theme-catalogue';
 
 const cover = (page: string, viewport: 'desktop' | 'phone', variation?: string) => ({
