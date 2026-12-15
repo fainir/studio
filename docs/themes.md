@@ -322,6 +322,68 @@ picture is given styles inline, or classes the test can't read; when a rule that
 `so-img` classes included) positions it `absolute` or `fixed`; or when the part's hook is used anywhere but an
 `SoImage`'s class list, where the test can't follow it.
 
+### Make it my own
+
+Make it my own (#3478) has the AI rebuild a code section as a managed design the author can edit without Developer mode.
+It is offered on a section only when a person has read its code and found that a managed design can reproduce it. The
+section says so itself, in `rebuildReview`, so the decision is made in the theme and travels with its release (#6330):
+
+```json
+"rebuildReview": { "implementation": "5f0c…64 hex characters…" }
+```
+
+`implementation` is the SHA-256 of what was read: the code, and the contract around it (properties, parts, slots,
+options and the other declarations), without the theme, the version, the section's name or how it is listed
+(`rebuildImplementation` in `src/engine/rebuild-review.ts`). A release that leaves the section as it was keeps its review
+under a new version; the first one that changes it ends the offer until someone reads it again. A section that was read
+and can't be reproduced says why, as one line that follows its name, and the editor shows it in those words:
+
+```json
+"rebuildReview": {
+  "implementation": "5f0c…64 hex characters…",
+  "refused": "fades its photographs into each other on a timer, which a design of your own can’t do."
+}
+```
+
+A declaration counts as every other one here does, only on a definition that is exactly one a first-party release on the
+computer ships, the loaded one or one kept for the project, and it is that release's word alone (`rebuildRefusal` in
+`src/engine/theme-rebuild.ts`). A theme's name, a component ID or a declaration copied onto other code grants nothing.
+Some sections are refused whatever they declare, for what their definition says they are (`rebuildExclusion`): the shared
+header and footer, store components, forms, blocks used inside sections, lists of the site's pages or posts, and media
+players. A section with no declaration is refused as not checked.
+
+To submit a section, in studio-themes:
+
+1. **Read its code against what a managed design can do.** A design has elements, text, pictures, links, icons, lists
+   shown by a repeat, options, styles for each size and state, UI state (tabs, steps, a switch, a disclosure) and
+   Foundation's blocks for a table, a map or an embed. It has no script. Look for `onMount`, `$effect`, timers, observers,
+   measuring, scroll or pointer handlers, a search, data for search engines, and anything worked out from a list's items
+   (grouping, sorting, totals, categories). If visitors would miss any of it, the section is `refused`, with what they
+   would miss. Read every option: one that rotates pictures refuses the section, since the author may choose it.
+2. **Print its declaration** from the theme's build output, with a checkout of this repository:
+
+   ```sh
+   npm run check:rebuild -- ../studio-themes/dist/packs/<id> hero.split
+   ```
+
+   Paste the line into the section's `component.json`, adding `refused` where it applies, and build the theme again. With
+   no section named, the command lists every one: offered, refused, changed since it was reviewed, not reviewed, or never
+   offered. A shared Svelte file or a common layout is not needed: each section is read as it is.
+
+3. **Try it.** A development build is never first-party, so the editor doesn't offer it there, whatever it declares. Have
+   the pull request's reviewer read the section too, and after the release is out, make the section one's own once with
+   Developer mode off and compare the two at phone and desktop widths.
+
+The loader refuses a malformed declaration, or one on a section with `dependencies`, whose code the hash doesn't read
+(`rebuildReviewProblems`). One whose code moved on still loads, since the
+theme works, but `check:rebuild` ends with an error, `npm run pack:sopack` won't package the release, and neither
+`npm run build:packs` nor `tests/unit/committed-packs.test.ts` accepts it here. Change a reviewed section, and its
+declaration is read and printed again in the same change.
+
+Foundation 0.5.0, and the two releases committed here, were reviewed before a section could say so. Their decisions are
+listed in `src/engine/theme-rebuild.ts` for those releases alone, by digest. The next Foundation release declares its own,
+or Make it my own ends with it; those lists go once the catalogue and this checkout have it.
+
 ## Canvas handles on a section's parts
 
 A part's `styleControls` (in `component.json`) are the styles the Inspector offers on it, and they also decide which

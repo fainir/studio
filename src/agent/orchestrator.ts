@@ -194,7 +194,7 @@ import { healthRulesOf, withoutTurnedOff } from '@shared/health-rules';
 import { asksAboutLivePage, newWebRoom } from './web-page-tool';
 import { designReferenceScale } from './theme-design-reference';
 import { rebuildBrief, rebuildCheckFindings, rebuildCheckSteps, type RebuildBrief } from './theme-rebuild';
-import { rebuildRefusal } from '@shared/theme-rebuild';
+import { rebuildRefusal } from '@engine/theme-rebuild';
 import { themeDefinition } from '@engine/install';
 import { attachedFileChars, attachedFileMap, attachedFilesContext, messageTextFiles } from './attached-files';
 import {

@@ -1667,6 +1667,14 @@ export interface ComponentDefinition {
    * ships (engine/shipped-copy.ts bundledClippedPictures), held to the release's code by tests.
    */
   clippedPictures?: string[];
+  /**
+   * Whether Make it my own (#3478) can rebuild a theme's code section as a managed design, as someone who read it found
+   * (docs/themes.md, engine/rebuild-review.ts): the SHA-256 of the implementation they read, and, when a managed design
+   * can't reproduce it, why, read after the section's name. Read only on a definition that is exactly one a first-party
+   * theme ships (engine/theme-rebuild.ts), and only while that implementation is the one named; anywhere else it grants
+   * nothing.
+   */
+  rebuildReview?: { implementation: string; refused?: string };
   /** Canvas controls bound to the variables its parts declare (code components only, shared/part-variables.ts). */
   handles?: ComponentHandle[];
   /** Project-relative path of an authored project code component. */
