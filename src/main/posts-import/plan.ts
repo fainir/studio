@@ -596,8 +596,8 @@ export interface PostImportPlan {
      */
     unnoted?: string[];
     /**
-     * A few posts that bring the ticked fields (#6146), as the review shows a sample of them: those with values for the
-     * most, in the export's order.
+     * A few posts that bring the ticked fields (#6146), as the review shows a sample of them: those that between them
+     * have values for as many of them as they can (#6151), in the export's order.
      */
     sample?: CustomFieldSample[];
   };
@@ -5835,8 +5835,8 @@ export interface CustomFieldSample {
 const SAMPLE_POSTS = 3;
 
 /**
- * A sample of what the ticked custom fields `offers` bring (#6146): new posts of `planned` (read as `read`) with values for
- * the most of them, in the export's order, each value as `planned` keeps it and what `notes` (by post and key) say of
+ * A sample of what the ticked custom fields `offers` bring (#6146): new posts of `planned` (read as `read`) that between
+ * them have values for as many of them as a few posts can (#6151), in the export's order, each value as `planned` keeps it and what `notes` (by post and key) say of
  * the rest. A link names the post or page it goes to, by its title as the import brings it (`pageTitles`) or as the
  * project has it; one to the collection's index (`collection`) names the collection.
  */
@@ -5850,15 +5850,29 @@ function customFieldSample(
   collection: string
 ): CustomFieldSample[] {
   // New posts alone: one already here may be skipped, or not updated.
-  const brought = (i: number) =>
-    planned[i].existing ? 0 : offers.filter((o) => read[i].customFields && Object.hasOwn(read[i].customFields!, o.key)).length;
-  const chosen = planned
-    .map((_, i) => ({ i, n: brought(i) }))
-    .filter((x) => x.n > 0)
-    .sort((a, b) => b.n - a.n || a.i - b.i)
-    .slice(0, SAMPLE_POSTS)
-    .map((x) => x.i)
-    .sort((a, b) => a - b);
+  const keysOf = (i: number) =>
+    planned[i].existing ? [] : offers.flatMap((o) => (read[i].customFields && Object.hasOwn(read[i].customFields!, o.key) ? [o.key] : []));
+  const has = planned.map((_, i) => keysOf(i));
+  // Each next post the one bringing the most fields none chosen so far shows, then the most fields, then the first
+  // (#6151): every ticked field a few posts can show is shown, a field only one post of a type has included.
+  const chosen: number[] = [];
+  const seen = new Set<string>();
+  while (chosen.length < SAMPLE_POSTS) {
+    let best = -1;
+    let bestNew = 0;
+    for (let i = 0; i < planned.length; i++) {
+      if (!has[i].length || chosen.includes(i)) continue;
+      const fresh = has[i].filter((k) => !seen.has(k)).length;
+      if (best < 0 || fresh > bestNew || (fresh === bestNew && has[i].length > has[best].length)) {
+        best = i;
+        bestNew = fresh;
+      }
+    }
+    if (best < 0) break;
+    chosen.push(best);
+    for (const k of has[best]) seen.add(k);
+  }
+  chosen.sort((a, b) => a - b);
   const titles = new Map(planned.map((p) => [p.entryId, p.title]));
   const shown = (v: unknown): { text: string; to?: string } => {
     if (typeof v === 'boolean') return { text: v ? 'yes' : 'no' };

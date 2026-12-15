@@ -1255,7 +1255,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
 
   it('issue 3879: offers the posts’ custom fields unticked, and reads the export again with those ticked', async () => {
     const fields = [
-      { key: 'capacity', name: 'capacity', label: 'Capacity', type: 'number' as const, count: 2, chosen: false },
+      { key: 'capacity', name: 'capacity', label: 'Capacity', type: 'number' as const, count: 2, chosen: false, values: ['120', '80'] },
       {
         key: 'venue_url',
         name: 'venueUrl',
@@ -1263,18 +1263,21 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
         type: 'link' as const,
         count: 1,
         chosen: false,
-        existing: true as const
+        existing: true as const,
+        values: ['https://hall.example/']
       }
     ];
     await open(preview([post('Open day'), post('Night walk')], { customFields: fields }), 'post-import-fields');
-    expect(await page.getByTestId('post-import-fields').textContent()).toBe(
-      ' Capacity Number in 2 posts Venue website Link in 1 post, fills its field'
-    );
+    // A row a field: its name, the values its posts keep, its kind and how many posts have it (#6151).
+    const rows = page.getByTestId('post-import-fields').locator('label');
+    expect(await rows.count()).toBe(2);
+    expect(await rows.nth(0).innerText()).toMatch(/^Capacity\s+120\s*,?\s*80\s+Number\s*,?\s*in 2 posts$/);
+    expect(await rows.nth(1).innerText()).toMatch(/^Venue website\s+https:\/\/hall\.example\/\s+Link, fills its field\s*,?\s*in 1 post$/);
     expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Import 2 posts');
     // Ticked, the review is read again before anything imports.
     await page.getByRole('checkbox', { name: 'Capacity' }).check();
     expect(await page.getByTestId('post-import-confirm').count()).toBe(0);
-    expect(await page.getByText('Update the review to bring the custom fields as ticked.').count()).toBe(1);
+    expect(await page.getByText('Update the review to include your chosen custom fields.').count()).toBe(1);
     await page.evaluate(
       `window.__refresh = ${JSON.stringify({ ok: true, preview: preview([post('Open day'), post('Night walk')], { id: 'r2', customFields: fields.map((f) => ({ ...f, chosen: f.key === 'capacity' })) }) })}`
     );
@@ -1300,6 +1303,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
       count: 1,
       chosen: true,
       existing: true as const,
+      values: ['20270115'],
       conflict: {
         kind: 'date' as const,
         own: 'number' as const,
@@ -1322,6 +1326,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
       count: 1,
       chosen: true,
       existing: true as const,
+      values: ['2'],
       conflict: {
         kind: 'boolean' as const,
         own: 'number' as const,
@@ -1366,7 +1371,9 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
       { timeout: 5000 }
     );
     expect(await page.getByRole('radio', { name: 'Change Move in to a date' }).isChecked()).toBe(true);
-    expect(await page.getByTestId('post-import-fields').textContent()).toContain('Available from Date in 1 post, fills its field');
+    expect(await page.getByTestId('post-import-fields').locator('label[data-field-key=move_in]').innerText()).toMatch(
+      /^Available from\s+20270115\s+Date, fills its field\s*,?\s*in 1 post$/
+    );
     // The posts already here left as they are, the field change is still something to import.
     expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Change the field');
     expect(await page.getByTestId('post-import-confirm').isDisabled()).toBe(false);
@@ -1387,6 +1394,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
       type: chosen ? ('link' as const) : ('number' as const),
       count: 3,
       chosen: true,
+      values: ['57', '12', '99'],
       ids: { chosen, found: 2, unfound: 1, types: ['agent'], examples: ['99'] }
     });
     const sample = (chosen: boolean) => [
@@ -1420,7 +1428,10 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     // Kept as numbers until the author chooses, and the sample says so.
     expect(await page.getByRole('radio', { name: 'Keep Agent as numbers' }).isChecked()).toBe(true);
     const shown = page.getByTestId('post-import-field-sample');
-    expect(await shown.textContent()).toContain('Harbour flatAgent57');
+    // A column a post and a row a field (#6151).
+    expect(await shown.locator('thead th').allTextContents()).toEqual(['Harbour flat', 'Old barn']);
+    expect(await shown.locator('tbody th').allTextContents()).toEqual(['Agent']);
+    expect(await shown.locator('td[data-field-key=agent]').allTextContents()).toEqual(['57', '99']);
     await page.evaluate(
       `window.__refresh = ${JSON.stringify({ ok: true, preview: preview(listings, { id: 'r2', customFields: [agent(true)], customFieldSample: sample(true) }) })}`
     );
