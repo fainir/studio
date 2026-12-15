@@ -5,10 +5,10 @@
  * the siteorigin command-line tool, stays removed.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, promises as fsp, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { AUTHORS_FILE } from '@shared/authors';
@@ -33,6 +33,7 @@ import type { HistoryEntry, HistoryFile } from '../../src/main/project/session-t
 const dirs: string[] = [];
 const sessions: ProjectSession[] = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const s of sessions.splice(0)) await s.close().catch(() => undefined);
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
 });
@@ -626,5 +627,197 @@ describe('opening a project whose brief, to-do list, welcome note or author dire
     const s = await open(dir);
     expect(s.conflicts).toEqual([]);
     expect(s.missingHeld()).toEqual([]);
+  });
+});
+
+/** The draft's text as last saved, from History's store. */
+const savedText = (dir: string) => {
+  const record = readSavedDocuments(readFileSync(join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE), 'utf8'))!;
+  return readFileSync(join(dir, '.siteorigin/history/blobs', `${record.docs[at('en_supper1')]}.json`), 'utf8');
+};
+
+/** A closed project with a draft saved beside the two published posts, its file since moved out of the folder. */
+async function draftGone(): Promise<string> {
+  const dir = await project();
+  const s = await open(dir);
+  const made = await s.apply(
+    {
+      operations: [
+        {
+          type: 'entry.create',
+          collectionId: 'posts',
+          entryId: 'en_supper1',
+          title: 'Winter supper',
+          publishedAt: '2026-02-01',
+          draft: true
+        }
+      ]
+    },
+    { label: 'New post' }
+  );
+  expect(made.ok).toBe(true);
+  await close(s);
+  rmSync(join(dir, at('en_supper1')));
+  return dir;
+}
+
+/**
+ * One EIO from listing the posts' entries folder (#6469): the first listing `when` picks (by the functions on the call's
+ * stack, and whether the opening has looked for missing documents yet), every other listing as it is.
+ */
+function failOneListing(dir: string, when: (stack: string, looked: boolean) => boolean) {
+  const folder = join(dir, 'siteorigin/collections/posts/entries');
+  const readdir = fsp.readdir.bind(fsp);
+  let looked = false;
+  let failed = false;
+  vi.spyOn(fsp, 'readdir').mockImplementation(((path: string, ...rest: unknown[]) => {
+    const stack = new Error().stack ?? '';
+    if (!failed && String(path) === folder && when(stack, looked)) {
+      failed = true;
+      return Promise.reject(
+        Object.assign(new Error(`EIO: i/o error, scandir '${folder}'`), { code: 'EIO', errno: -5, syscall: 'scandir' })
+      );
+    }
+    if (String(path) === folder && stack.includes('absentFiles')) looked = true;
+    return (readdir as (...a: unknown[]) => unknown)(path, ...rest);
+  }) as typeof fsp.readdir);
+  return () => failed;
+}
+
+describe('opening a project whose saved post went missing, with a folder read failing (#6469)', () => {
+  const recorded = (dir: string) =>
+    Object.keys(readSavedDocuments(readFileSync(join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE), 'utf8'))!.docs);
+
+  /** A clean reopen offers the draft as last saved, and putting it back restores the text saved. */
+  async function stillOffered(dir: string, saved: string) {
+    vi.restoreAllMocks();
+    const s = await open(dir);
+    expect(held(s)).toEqual([at('en_supper1')]);
+    expect(entries(s)).toEqual(['en_supper1', PUBLISHED, OTHER].sort());
+    expect(s.missingHeld()).toEqual([at('en_supper1')]);
+    expect(recorded(dir)).toContain(at('en_supper1'));
+    expect(await s.resolveConflict(at('en_supper1'), 'restore')).toEqual({ ok: true });
+    expect(readFileSync(join(dir, at('en_supper1')), 'utf8')).toBe(saved);
+  }
+
+  it('lists the folder again when looking for missing documents fails once, and holds the draft', async () => {
+    const dir = await draftGone();
+    const saved = savedText(dir);
+    const failed = failOneListing(dir, (stack) => stack.includes('absentFiles'));
+    const s = await open(dir);
+    expect(failed()).toBe(true);
+    expect(held(s)).toEqual([at('en_supper1')]);
+    expect(entries(s)).toEqual(['en_supper1', PUBLISHED, OTHER].sort());
+    // Counted as missing, so a backup keeps the last one that has it.
+    expect(s.missingHeld()).toEqual([at('en_supper1')]);
+    expect(s.recoveryNotes.join(' ')).toContain('“Winter supper” was missing from the project folder when it opened');
+    await close(s);
+    expect(recorded(dir)).toContain(at('en_supper1'));
+    await stillOffered(dir, saved);
+  });
+
+  it('stops opening when the folder still cannot be listed, the draft still recorded', async () => {
+    const dir = await draftGone();
+    const saved = savedText(dir);
+    const folder = join(dir, 'siteorigin/collections/posts/entries');
+    const readdir = fsp.readdir.bind(fsp);
+    let tries = 0;
+    vi.spyOn(fsp, 'readdir').mockImplementation(((path: string, ...rest: unknown[]) => {
+      if (String(path) !== folder || !(new Error().stack ?? '').includes('absentFiles'))
+        return (readdir as (...a: unknown[]) => unknown)(path, ...rest);
+      tries++;
+      return Promise.reject(Object.assign(new Error(`EIO: i/o error, scandir '${folder}'`), { code: 'EIO' }));
+    }) as typeof fsp.readdir);
+    await expect(open(dir)).rejects.toMatchObject({ code: 'EIO' });
+    // Listed again once, then given up on.
+    expect(tries).toBe(2);
+    expect(recorded(dir)).toContain(at('en_supper1'));
+    await stillOffered(dir, saved);
+  });
+
+  it('reads the project again when a passing fault makes a post read as missing, and holds the draft', async () => {
+    const dir = await draftGone();
+    const post = join(dir, at(PUBLISHED));
+    const readFile = fsp.readFile.bind(fsp);
+    let looked = false;
+    let failed = false;
+    vi.spyOn(fsp, 'readFile').mockImplementation(((path: string, ...rest: unknown[]) => {
+      const stack = new Error().stack ?? '';
+      if (stack.includes('absentFiles') || stack.includes('holdMissingDocuments')) looked = true;
+      if (!failed && looked && String(path) === post && stack.includes('readStoredState')) {
+        failed = true;
+        return Promise.reject(Object.assign(new Error(`EIO: i/o error, open '${post}'`), { code: 'EIO' }));
+      }
+      return (readFile as (...a: unknown[]) => unknown)(path, ...rest);
+    }) as typeof fsp.readFile);
+    const s = await open(dir);
+    expect(failed).toBe(true);
+    expect(held(s)).toEqual([at('en_supper1')]);
+    expect(entries(s)).toEqual(['en_supper1', PUBLISHED, OTHER].sort());
+    await close(s);
+    expect(recorded(dir)).toContain(at('en_supper1'));
+  });
+
+  it('holds what History has and leaves the record as it is when the record cannot be read as the project opens', async () => {
+    // The draft has a step in History; the published post has none, so only the record says it was saved.
+    const dir = await draftGone();
+    rmSync(join(dir, at(PUBLISHED)));
+    const file = join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE);
+    const before = readFileSync(file, 'utf8');
+    const readFile = fsp.readFile.bind(fsp);
+    let failed = false;
+    vi.spyOn(fsp, 'readFile').mockImplementation(((path: string, ...rest: unknown[]) => {
+      if (!failed && String(path) === file) {
+        failed = true;
+        return Promise.reject(Object.assign(new Error(`EIO: i/o error, open '${file}'`), { code: 'EIO' }));
+      }
+      return (readFile as (...a: unknown[]) => unknown)(path, ...rest);
+    }) as typeof fsp.readFile);
+    let s = await open(dir);
+    expect(failed).toBe(true);
+    expect(held(s)).toEqual([at('en_supper1')]);
+    await close(s);
+    expect(readFileSync(file, 'utf8')).toBe(before);
+    vi.restoreAllMocks();
+    s = await open(dir);
+    expect(held(s).sort()).toEqual([at('en_supper1'), at(PUBLISHED)].sort());
+    expect(s.missingHeld()).toEqual([at('en_supper1'), at(PUBLISHED)].sort());
+  });
+
+  it('keeps the copy only the record names while the record cannot be read', async () => {
+    // A post History has no step for, missing: only the record names its saved copy. (The draft gives the project a
+    // History, so the sweep collects what nothing names.)
+    const dir = await draftGone();
+    rmSync(join(dir, at(PUBLISHED)));
+    const blob = readSavedDocuments(readFileSync(join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE), 'utf8'))!.docs[at(PUBLISHED)];
+    const file = join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE);
+    const readFile = fsp.readFile.bind(fsp);
+    let faults = 0;
+    vi.spyOn(fsp, 'readFile').mockImplementation(((path: string, ...rest: unknown[]) => {
+      if (String(path) === file) {
+        faults++;
+        return Promise.reject(Object.assign(new Error(`EIO: i/o error, open '${file}'`), { code: 'EIO' }));
+      }
+      return (readFile as (...a: unknown[]) => unknown)(path, ...rest);
+    }) as typeof fsp.readFile);
+    // Unreadable as the project opens and as it is swept: what the record names is never collected.
+    await close(await open(dir));
+    expect(faults).toBeGreaterThan(1);
+    expect(existsSync(join(dir, '.siteorigin/history/blobs', `${blob}.json`))).toBe(true);
+    vi.restoreAllMocks();
+    const s = await open(dir);
+    expect(held(s).sort()).toEqual([at('en_supper1'), at(PUBLISHED)].sort());
+    expect(entries(s)).toEqual(['en_supper1', PUBLISHED, OTHER].sort());
+  });
+
+  it('stops opening when reading the project with the draft held cannot list its folder, the draft still held', async () => {
+    const dir = await draftGone();
+    const saved = savedText(dir);
+    const failed = failOneListing(dir, (stack, looked) => looked && stack.includes('readStoredState'));
+    await expect(open(dir)).rejects.toMatchObject({ code: 'EIO' });
+    expect(failed()).toBe(true);
+    expect(recorded(dir)).toContain(at('en_supper1'));
+    expect(readFileSync(join(dir, '.siteorigin/conflicts.json'), 'utf8')).toContain(at('en_supper1'));
+    await stillOffered(dir, saved);
   });
 });

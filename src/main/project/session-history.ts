@@ -10,7 +10,7 @@ import type { ProjectState } from '@shared/types';
 import type { ApplyResult } from '@shared/ops';
 import { HISTORY_LIMIT, type StorageInfo } from '@shared/api';
 import { assetSearchText, assetToken, IMPORTED_MEDIA_FILE, IMPORTED_WHOLE_FILE, libraryFiles } from './asset-files';
-import { atomicWrite, readIfExists, safeJoin, sha } from './fsutil';
+import { atomicWrite, safeJoin, sha } from './fsutil';
 import { ASSETS_DOC, DOC_DIR } from './documents';
 import { isRecordedPath, SAVED_DOCUMENTS_FILE } from './saved-documents';
 import { perf, timed } from '../perf';
@@ -29,7 +29,16 @@ import type {
   ReadOnlyInfo,
   SessionEvent
 } from './session-types';
-import { DiskConflictError, HISTORY_UNREADABLE, historyText, LOCAL_DIR, stepsSavedAs, UNSETTLED, withNotesPending } from './session-shared';
+import {
+  DiskConflictError,
+  HISTORY_UNREADABLE,
+  historyText,
+  LOCAL_DIR,
+  readPresent,
+  stepsSavedAs,
+  UNSETTLED,
+  withNotesPending
+} from './session-shared';
 
 /** How many let-go AI runs History remembers the standing of (see HistoryFile.droppedRuns). */
 const DROPPED_RUN_LIMIT = 200;
@@ -571,7 +580,8 @@ export function pinnedBlobs(session: HistoryHost): Set<string> {
 
 /**
  * Blobs a journal, a run marker, a conflict list or the record of the documents as saved (#6376) on disk names
- * (written by this session or a crash).
+ * (written by this session or a crash). One that is there but can't be read just now may name any: the fault is thrown,
+ * so nothing is collected for it (#6469).
  */
 export async function blobsNamedOnDisk(
   session: HistoryHost,
@@ -586,7 +596,7 @@ export async function blobsNamedOnDisk(
 ): Promise<Set<string>> {
   const named = new Set<string>();
   for (const f of files) {
-    const t = await readIfExists(f);
+    const t = await readPresent(f);
     if (t) for (const m of t.matchAll(/[a-f0-9]{64}/g)) named.add(m[0]);
   }
   return named;

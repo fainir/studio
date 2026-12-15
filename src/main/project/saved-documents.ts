@@ -169,8 +169,10 @@ export function removedWithCli(journal: CliJournal | null, since: string | null)
 }
 
 /**
- * Which of `paths` (project-relative) have no file in the project folder `dir`: each folder is listed once. A folder
- * that can't be listed for any reason but its absence counts as holding them, so nothing is held for a passing fault.
+ * Which of `paths` (project-relative) have no file in the project folder `dir`: each folder is listed once. A folder that
+ * can't be listed for any reason but its absence is listed again, and a second failure is thrown (#6469): taken for
+ * holding them, a document missing from it would open as never there, and the record and the last backup that has it
+ * would be made without it.
  */
 export async function absentFiles(dir: string, paths: readonly string[]): Promise<string[]> {
   const byFolder = new Map<string, string[]>();
@@ -182,11 +184,16 @@ export async function absentFiles(dir: string, paths: readonly string[]): Promis
   }
   const absent: string[] = [];
   for (const [folder, inside] of byFolder) {
-    const names = await fs.readdir(join(dir, folder)).then(
-      (list) => new Set(list),
-      (e: NodeJS.ErrnoException) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? new Set<string>() : null)
-    );
-    if (names) for (const path of inside) if (!names.has(path.slice(folder.length + 1))) absent.push(path);
+    const list = () =>
+      fs.readdir(join(dir, folder)).then(
+        (names) => new Set(names),
+        (e: NodeJS.ErrnoException) => {
+          if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return new Set<string>();
+          throw e;
+        }
+      );
+    const names = await list().catch(list);
+    for (const path of inside) if (!names.has(path.slice(folder.length + 1))) absent.push(path);
   }
   return absent.sort();
 }

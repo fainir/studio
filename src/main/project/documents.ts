@@ -578,7 +578,8 @@ async function readStoredState(
     try {
       t = await text(rel);
     } catch (e) {
-      throw unreadable(rel, (e as Error).message);
+      // The fault kept, so an opening can tell a file it could not read from one that is damaged (#6469).
+      throw Object.assign(unreadable(rel, (e as Error).message), { cause: e });
     }
     if (t === null) throw unreadable(rel, exists(rel) ? 'the file could not be opened' : 'the file is missing');
     let doc: unknown;
