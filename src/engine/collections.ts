@@ -457,7 +457,8 @@ function releaseArchiveAddresses(
   collectionId: string,
   prefix: string,
   folders: readonly string[],
-  only?: readonly string[]
+  only?: readonly string[],
+  leaving?: string
 ) {
   const list = keptAddresses(state);
   // With `only`, just those in these folders (the ones a grouping it did not have takes) that a move kept, leading to
@@ -471,7 +472,10 @@ function releaseArchiveAddresses(
     if (authorArchiveTail(prefix, from)) return typeof to === 'string' && redirectTargetKey(to).endsWith(`/${t}`);
     // So does a term's old address leading to another term's archive (a renamed term's, #5734): only one leading to
     // the same page at another address is taken back.
-    // As is a later page's of the index kept by hand, leading elsewhere in the archive (#6384).
+    // As is a later page's of the index kept by hand, leading elsewhere in the archive (#6384): only one leading to the
+    // same page at the address the collection leaves is taken back, whatever that address ends in.
+    if (!only && leaving !== undefined && isLaterIndexPage(prefix, from))
+      return typeof to === 'string' && redirectTargetKey(to) === redirectTargetKey(`${leaving}${tail}`);
     if (!only)
       return !isRetiringArchiveAddress(prefix, from, folders) || (typeof to === 'string' && redirectTargetKey(to).endsWith(`/${t}`));
     return only.some((f) => t.startsWith(`${f}/`)) && typeof to === 'string' && redirectTargetKey(to).endsWith(`/${t}`);
@@ -1521,7 +1525,14 @@ export function collectionUpdate(
     const prefix = route!;
     // Old addresses where its own archive pages can be generated are taken back.
     if (pages.archive)
-      releaseArchiveAddresses(state, c.settings.id, prefix, archiveFolders({ taxonomies: op.taxonomies ?? c.settings.taxonomies }));
+      releaseArchiveAddresses(
+        state,
+        c.settings.id,
+        prefix,
+        archiveFolders({ taxonomies: op.taxonomies ?? c.settings.taxonomies }),
+        undefined,
+        moved && typeof was.route === 'string' ? was.route : undefined
+      );
     // The collection and every entry move together: each new address must be free of everything else, apart from
     // an old address of the entry's own, which it takes back.
     const except = { collectionId: c.settings.id };

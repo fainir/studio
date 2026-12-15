@@ -195,4 +195,11 @@ describe('a later page the archive no longer has', () => {
     const back = run(retargeted, move('/journal/'));
     expect(sent(back)).toMatchObject({ '/journal/page/2/': '/journal/author/ana/' });
   });
+
+  it('stays the collection’s through a move to an address ending in the same page and back', () => {
+    const moved = run(journal(), perPage(12), add('/journal/page/2/', '/journal/'), move('/notes/page/2/'));
+    expect(sent(moved)).toMatchObject({ '/journal/page/2/': '/notes/page/2/' });
+    const back = run(moved, move('/journal/'));
+    expect(sent(back)).toMatchObject({ '/journal/page/2/': '/journal/' });
+  });
 });
