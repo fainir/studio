@@ -505,7 +505,8 @@ export function codePartShowsList(source: string, partId: string, list: string, 
   return tags.some(
     (tag, i) =>
       isPartTag(tag, partId) &&
-      ([...shown].some((at) => at >= tag.at && at < (closeOf(tags, i) ?? tag.end)) || blocks.some((b) => b.row && tag.at >= b.from && tag.at < b.to))
+      ([...shown].some((at) => at >= tag.at && at < (closeOf(tags, i) ?? tag.end)) ||
+        blocks.some((b) => b.row && tag.at >= b.from && tag.at < b.to))
   );
 }
 
