@@ -8,6 +8,7 @@ import type { EditOperation } from '@shared/ops';
 import { applyOps, getState, setState } from '../store';
 import { draftBlockers } from './draft-page';
 import { afterLanding } from './pending';
+import { shellRole } from './remote-session';
 
 /** Saves a change to one page's settings. */
 export type PageUpd = (patch: Record<string, unknown>, label?: string) => void;
@@ -39,8 +40,11 @@ export function requestDraft(pageId: string, label: string): void {
   afterLanding(() => {
     const snap = getState().snapshot;
     if (!snap || snap.workspaceKey !== opening) return;
-    if (draftBlockers(snap.state, pageId).length) setState({ modal: { kind: 'draft-page', pageId, label, opening } });
-    else void applyOps([{ type: 'page.update', pageId, draft: true }], label);
+    // A guest is not asked: drafting is the host's, whose refusal says so.
+    if (!shellRole(getState()) && draftBlockers(snap.state, pageId).length)
+      setState({ modal: { kind: 'draft-page', pageId, label, opening } });
+    // Only the project found to have no such link: one landing first refuses the change.
+    else void applyOps([{ type: 'page.update', pageId, draft: true }], label, undefined, snap.revision);
   });
 }
 

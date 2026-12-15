@@ -3036,7 +3036,9 @@ export function DraftPageModal({ pageId, label, opening }: { pageId: string; lab
   const snap = useStore((s) => s.snapshot);
   const st = snap!.state;
   const page = st.pages[pageId];
-  const links = useMemo(() => draftBlockers(st, pageId), [st, pageId]);
+  // Read again on Make draft: a scheduled post going live adds its links with no change to the project.
+  const [read, setRead] = useState(0);
+  const links = useMemo(() => draftBlockers(st, pageId), [st, pageId, read]);
   const [busy, setBusy] = useState(false);
   const hold = useProjectBlock('make this page a draft');
   // Nothing left to ask once the page is gone, is a draft or is Home (an undo, the assistant).
@@ -3049,6 +3051,8 @@ export function DraftPageModal({ pageId, label, opening }: { pageId: string; lab
   if (settled) return null;
   const draft = async () => {
     if (busy || hold) return;
+    // A list that has changed is shown before it is agreed to.
+    if (draftBlockers(st, pageId).length !== links.length) return setRead(read + 1);
     setBusy(true);
     let done: Awaited<ReturnType<typeof applyOps>> = null;
     try {

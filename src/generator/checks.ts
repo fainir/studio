@@ -6257,9 +6257,7 @@ export function draftLinkPlace(state: ProjectState, l: DraftLink): string {
           ? `${entry.entry.title} (${entry.collection.settings.name})`
           : (state.pages[l.owner.id]?.title ?? 'A page');
   const node = tree?.nodes[l.nodeId];
-  const holder = node && node.kind === 'instance' ? displayName(state, node) : undefined;
-  // The shared header placed in Header is said once.
-  return holder && holder !== place ? `${holder} on ${place}` : place;
+  return node && node.kind === 'instance' ? `${displayName(state, node)} on ${place}` : place;
 }
 
 /**

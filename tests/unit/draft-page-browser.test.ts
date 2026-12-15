@@ -158,6 +158,7 @@ describe.skipIf(!browserInstalled)('Make draft for a linked page (#6500)', { tim
       await expect.poll(() => sent(page)).toHaveLength(1);
       // The draft alone, its links left as they are, under the name the menu's step has in History.
       const call = JSON.stringify((await sent(page))[0]);
+      expect(call).toContain('"expectedRevision":1');
       expect(call).toContain(JSON.stringify([{ type: 'page.update', pageId: ABOUT, draft: true }]));
       expect(call).toContain('Make page About a draft');
     }));
@@ -165,6 +166,19 @@ describe.skipIf(!browserInstalled)('Make draft for a linked page (#6500)', { tim
   it('sets a page nothing links to aside at once', () =>
     withPanel(async (page) => {
       await makeDraft(page, ALONE);
+      await expect.poll(() => sent(page)).toHaveLength(1);
+      expect(await page.getByRole('dialog').count()).toBe(0);
+      // Against the project that was read, so a link landing first refuses it.
+      expect(JSON.stringify((await sent(page))[0])).toContain('"expectedRevision":1');
+    }));
+
+  it('leaves a guest’s Keep as draft to the host, who refuses it', () =>
+    withPanel(async (page) => {
+      await page.evaluate(
+        `window.store.setState((s) => ({ remote: { phase: 'admitted', role: 'editor', joinId: 'j1' }, snapshot: { ...s.snapshot, workspaceKey: 'remote:j1' } }))`
+      );
+      await page.evaluate(`window.showSettings('${ABOUT}')`);
+      await page.locator('#page-draft').click();
       await expect.poll(() => sent(page)).toHaveLength(1);
       expect(await page.getByRole('dialog').count()).toBe(0);
     }));
