@@ -316,6 +316,13 @@
     outline: 1.5px dashed var(--select);
     outline-offset: -2.5px;
   }
+  /* The headings a section's Heading level sets together (#6256), while that setting is in view: the related items'
+     dashed ring of the selection colour, over a white keyline so it holds on any page, lighter than a selection. */
+  .ov-level-scope {
+    box-shadow: inset 0 0 0 1px #fff;
+    outline: 1.5px dashed var(--select);
+    outline-offset: -2.5px;
+  }
   /* The part of the selected placement its Style → Part edits (#4179): a dashed ring of the selection colour over a
      white band, on a faint tint, every element of the part marked. Drawn over the selection's ring, so a part as large
      as the placement (its container) still reads apart from it: the dashes break the solid ring with white. */

@@ -43,6 +43,7 @@ import {
   type ScrollMotionPreviewDetail
 } from '../lib/scroll-motion-preview';
 import { MOTION_MARK_KEY, MotionMark, firstWords } from './canvas/MotionMark';
+import { levelScopeKey } from '../lib/level-scope';
 import { isScrollMotion } from '@shared/scroll-motion';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { CANVAS_DRAFT, setCanvasCommit } from '../lib/pending';
@@ -2795,6 +2796,8 @@ export function Canvas() {
         ...(shownJump(currentScrollMotionJump()) && s.selection
           ? [{ key: MOTION_MARK_KEY, desc: descFor(s.selection), point: null, motion: true }]
           : []),
+        // The headings a section's Heading level sets (#6256), while it is in view in Headings or the Inspector.
+        ...(s.mode === 'edit' ? getOverlay().levelScope.map((ref, i) => ({ key: levelScopeKey(i), desc: descFor(ref), point: null })) : []),
         // The slot a Layers row points at (#6066), by what it holds: last, as it is the editor's own and always shown.
         ...trackedSlotRegion()
       ],
@@ -2933,6 +2936,8 @@ export function Canvas() {
     () =>
       overlayView.subscribe((now, was) => {
         if (!sameSlotTarget(now.slotHover, was.slotHover) && (now.slotHover || was.slotHover) && readyNow.current) syncTrackNow.current();
+        // The headings a Heading level sets, shown or taken away (#6256): measured, or no longer.
+        if (now.levelScope !== was.levelScope && readyNow.current) syncTrackNow.current();
       }),
     []
   );
@@ -5607,7 +5612,8 @@ export function Canvas() {
     empty: emptyArea,
     stylePart,
     handleParts,
-    slotHover
+    slotHover,
+    levelScope
   }: OverlayState) => {
     // The page's report must be for this selection: one from before it changed measured something else. A code
     // component's marked part is measured only where it declares a size or spacing of its own (#4900), and a report for
@@ -6131,6 +6137,22 @@ export function Canvas() {
                   height={frameH * z}
                 />
               )}
+              {/* The headings a section's Heading level sets (#6256), while it is in view: a dashed ring around each, as
+                  related items are marked, a little outside its words; the selected one keeps its own outline. */}
+              {!staleFrame &&
+                mode === 'edit' &&
+                levelScope.map((ref, i) => {
+                  // The selected heading keeps its own solid outline alone.
+                  if (sameRef(ref, selection)) return null;
+                  const box = Object.hasOwn(markBoxes, levelScopeKey(i)) ? toBox(markBoxes[levelScopeKey(i)]) : null;
+                  return box ? (
+                    <div
+                      key={`level-scope-${i}`}
+                      className="ov-box ov-level-scope"
+                      style={{ left: box.left - 3, top: box.top - 3, width: box.width + 6, height: box.height + 6 }}
+                    />
+                  ) : null;
+                })}
               {/* Under the rest of the editor's marks, so a hover's name, an Add button or a spacing handle it meets keeps
                   its press. */}
               {placeGrip && !handlesCrowd && <OutlineGrip place={placeGrip} onGrip={onGrip} />}
