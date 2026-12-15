@@ -301,8 +301,16 @@ function underGenerated(target, x, y) {
   // No box of its own (`display: contents`): nothing it generates can have been found instead of it.
   if (!rects.length) return target;
   for (const r of rects) if (x >= r.left && x < r.right && y >= r.top && y < r.bottom) return target;
+  // Found off its own box through text that overflows it (a title set on one line, wider than its box): it was pressed.
+  // Only a layer laid out of the flow reaches past the box, so only then is something else under the point.
+  if (!laidOver(target, '::after') && !laidOver(target, '::before')) return target;
   for (const el of document.elementsFromPoint(x, y)) if (!CONTAINS.call(el, target)) return el;
   return target;
+}
+/** Whether `el` generates the box `pseudo` names, taken out of the flow (`position: absolute` or `fixed`). */
+function laidOver(el, pseudo) {
+  const style = getComputedStyle(el, pseudo);
+  return style.content !== 'none' && style.content !== 'normal' && (style.position === 'absolute' || style.position === 'fixed');
 }
 /**
  * What a pointer event in Edit is on (see underGenerated and frameAt). A click with no pointer (Enter or Space on a

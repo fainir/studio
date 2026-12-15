@@ -27,6 +27,8 @@ body{margin:0}section{padding:10px}
 .cover{position:relative;width:300px;height:200px}
 .cover img{display:block;width:100%;height:100%}
 .cover::after{content:'';position:absolute;inset:0;background:rgb(0 0 0 / 0.2)}
+.banner img{display:block;width:300px;height:100px}
+.banner h3{position:relative;z-index:1;width:20px;margin:-60px 0 40px;white-space:nowrap;font:16px/20px sans-serif}
 </style></head><body>
 <main data-so-node="s" data-so-ctx="page:p">
   <section data-so-node="t" data-so-ctx="page:p">${code(
@@ -36,6 +38,10 @@ body{margin:0}section{padding:10px}
   <section data-so-node="c" data-so-ctx="page:p">${code(
     'q',
     `<div class="cover" data-so-part="cover"><img data-so-part="image" src="${PIXEL}" alt="" /></div>`
+  )}</section>
+  <section data-so-node="o" data-so-ctx="page:p">${code(
+    'r',
+    `<div class="banner"><img data-so-part="pic" src="${PIXEL}" alt="" /><h3 data-so-part="heading">A title wider than its box</h3></div>`
   )}</section>
 </main><script type="module" src="/bridge.js"></script></body></html>`;
 
@@ -139,5 +145,18 @@ describe.skipIf(!browserInstalled)('picking a picture under a stretched link', (
     // A scrim over a cover picture belongs to the cover: a press there picks the cover, as it always has.
     const [select] = await pressAt('[data-so-part="image"]', 'select');
     expect(select?.payload.chain?.[0]).toMatchObject({ node: 'q', part: 'cover' });
+  });
+
+  it('keeps a press on text that overflows its box as that text', async () => {
+    // Laid over the picture past its own narrow box: the words pressed are the title's, with no layer of its own there.
+    const at = await frame.evaluate<{ x: number; y: number }>(`(() => {
+      const r = document.querySelector('[data-so-part="heading"]').getBoundingClientRect();
+      return { x: r.right + 60, y: r.top + r.height / 2 };
+    })()`);
+    expect(await frame.evaluate<string>(`document.elementFromPoint(${at.x}, ${at.y})?.getAttribute('data-so-part') ?? ''`)).toBe('heading');
+    await page.evaluate(`window.seen = []`);
+    await page.mouse.click(at.x, at.y);
+    const [select] = (await flushed()).filter((m) => m.type === 'select');
+    expect(select?.payload.chain?.[0]).toMatchObject({ node: 'r', part: 'heading' });
   });
 });
