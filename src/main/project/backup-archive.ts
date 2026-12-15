@@ -291,6 +291,11 @@ async function backupContents(
       return true;
     }
   };
+  const sizeOf = (rel: string) =>
+    fs.lstat(safeJoin(dir, rel)).then(
+      (st) => (st.isFile() ? st.size : -1),
+      () => -1
+    );
   // The others of the files findMissingAssetFiles looks at, as it looks at them: an original, and the smaller copies of
   // anything but a font.
   const held = new Set<string>();
@@ -298,9 +303,11 @@ async function backupContents(
     if (!a || !HELD_KINDS.has(a.kind) || typeof a.file !== 'string') continue;
     for (const f of [a.file, ...(a.kind === 'font' ? [] : (a.variants ?? []).map((v) => v?.file))])
       if (typeof f === 'string' && !unwhole.has(f)) held.add(f);
-    // A cropped or turned picture's source (#1932): its file again in a version from before the edit.
-    const source = a.edit?.source?.file;
-    if (typeof source === 'string' && !unwhole.has(source) && !(await gone(source))) held.add(source);
+    // A cropped or turned picture's source (#1932): its file again in a version from before the edit. Only one of the
+    // size its edit recorded, so a copy cut short is never credited.
+    const source = a.edit?.source;
+    if (typeof source?.file === 'string' && !unwhole.has(source.file) && (await sizeOf(source.file)) === source.bytes)
+      held.add(source.file);
   }
   // A project code component whose file is gone (#6419): deleted outside the app, its code is only in the editor and in
   // older backups, whatever the watcher has said of it by the time they would be pruned.
