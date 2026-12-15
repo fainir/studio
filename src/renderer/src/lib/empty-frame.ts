@@ -8,7 +8,7 @@ import { shownValue } from '@shared/required';
 import { treeFor } from '@shared/model';
 import { placedItemIndex } from '@engine/install';
 import { hiddenLayers } from '@generator/search';
-import { unfilledImages, type PlacementField } from '@generator/checks';
+import { imageShownByCode, unfilledImages, type PlacementField } from '@generator/checks';
 
 /** Said on Remove, before it is pressed, where the design keeps the picture's place. */
 export const LEAVES_FRAME = 'Leaves an empty frame on the page. The picture stays in Assets';
@@ -34,7 +34,10 @@ export function leavesEmptyFrame(state: ProjectState, owner: OwnerRef, nodeId: s
   if (!tree || node?.kind !== 'instance' || !Object.hasOwn(state.components, node.definitionId)) return false;
   // Hidden at every size, itself or by what it is in: visitors see nothing of it either way.
   if (hiddenLayers(tree).has(nodeId)) return false;
-  const { properties } = state.components[node.definitionId];
+  const def = state.components[node.definitionId];
+  // Never said of a picture the component's own code decides whether to show.
+  if (def.kind === 'code' && imageShownByCode(def)) return false;
+  const { properties } = def;
   const schema = Object.hasOwn(properties, at.prop) ? properties[at.prop] : undefined;
   if (!schema) return false;
   const held = Object.hasOwn(node.props, at.prop) ? node.props[at.prop] : schema.default;
@@ -52,7 +55,13 @@ export function leavesEmptyFrame(state: ProjectState, owner: OwnerRef, nodeId: s
     value = items.map((it, i) => (i === index ? { ...it, [at.field!]: empty } : it));
   } else if (at.field !== undefined) value = { ...(shownValue(schema, held) as object), [at.field]: empty };
   const cleared = { ...node, props: { ...node.props, [at.prop]: value } };
-  return unfilledImages(state, { ...tree, nodes: { ...tree.nodes, [nodeId]: cleared } }).some(
+  const place =
+    owner.kind === 'template'
+      ? { entry: { collectionId: owner.id, entryId: '' } }
+      : owner.kind === 'archive'
+        ? { archive: { collectionId: owner.id } }
+        : undefined;
+  return unfilledImages(state, { ...tree, nodes: { ...tree.nodes, [nodeId]: cleared } }, place).some(
     ({ nodeId: id, field }) => id === nodeId && field?.prop === at.prop && field.itemId === itemId && field.field === at.field
   );
 }

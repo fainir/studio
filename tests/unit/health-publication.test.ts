@@ -262,6 +262,9 @@ describe('images the published website shows as empty placeholder boxes', () => 
     );
     expect(new Set(found.map((d) => d.site)).size).toBe(3);
     void P;
+    const content = { ...t, manifest: { ...t.manifest, editingMode: 'content' as const } };
+    expect(of(content, 'IMAGE_UNFILLED')).toHaveLength(3);
+    for (const d of of(content, 'IMAGE_UNFILLED')) expect(d.message).not.toContain('from the list');
     // At the fewest the list may hold, no item can go: only a picture fills the box.
     for (const limit of [{ min: 3 }, { required: true }]) {
       const least = structuredClone(t);
@@ -289,6 +292,18 @@ describe('images the published website shows as empty placeholder boxes', () => 
       n_image: 'Choose a picture for it, or remove it.',
       n_hero: 'Choose a picture for it. It is part of the component’s design, so it can’t be removed on its own.'
     });
+    // Content mode keeps every element, and a lock keeps the picture too until it is taken off.
+    const content = { ...t, manifest: { ...t.manifest, editingMode: 'content' as const } };
+    expect(of(content, 'IMAGE_UNFILLED').find((d) => d.nodeId === 'n_image')!.message).toMatch(/Choose a picture for it\.$/);
+    const locked = run(t, { type: 'node.setLocked', owner, nodeId: 'n_image', locked: true });
+    expect(of(locked, 'IMAGE_UNFILLED').find((d) => d.nodeId === 'n_image')!.message).toMatch(
+      /It is locked: unlock it, then choose a picture for it\.$/
+    );
+    // In Content mode nothing is unlocked until design editing is.
+    const both = { ...locked, manifest: content.manifest };
+    expect(of(both, 'IMAGE_UNFILLED').find((d) => d.nodeId === 'n_image')!.message).toMatch(
+      /It is locked: unlock design editing, then unlock it, then choose a picture for it\.$/
+    );
     // The advice holds: the image of its own can be deleted.
     expect(of(run(t, { type: 'node.remove', owner, nodeId: 'n_image' }), 'IMAGE_UNFILLED').map((d) => d.nodeId)).toEqual(['n_hero']);
   });

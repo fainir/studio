@@ -4397,18 +4397,59 @@ const mentions = (code: string, name: string) => new RegExp(`(?<![\\w$])${name.r
  */
 function guardedImage(source: string, at: number, names: string[]): boolean {
   const known = namesFor(source, names);
-  // The markup alone, at its own offsets: braces in a script, a stylesheet or a comment open no block.
-  const markup = source.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/g, (m) => ' '.repeat(m.length));
-  const open: Array<{ block: string; conditions: string[] }> = [];
+  return blocksAround(source, at).some((b) => b.block === 'snippet' || b.conditions.some((c) => known.some((n) => mentions(c, n))));
+}
+
+/**
+ * Whether a code component's one `<SoImage>` sits under a condition only its code can settle (`{#if showPhoto}`), so
+ * nobody can say from here that its box shows. A list asked only whether it has items is settled by the item itself.
+ */
+export function imageShownByCode(def: ComponentDefinition): boolean {
+  const source = def.source ?? '';
+  const shown = soImageAttr(source);
+  // A block's tag quoted in an expression (`{"{/if}"}`) would be read as one: nothing around it is certain.
+  const markup = markupOf(source);
+  if (
+    shown &&
+    [...markup.slice(0, shown.at).matchAll(/\{/g)].some((m) => /\{[#:/]/.test(markup.slice(m.index + 1, closingBrace(markup, m.index))))
+  )
+    return true;
+  // The list itself, under its own name: one the script makes of it may hold anything.
+  const prop = codeImageList(def)?.prop;
+  const list = prop && !new RegExp(`(?:const|let|var)\\s+${prop.replace(/\$/g, '\\$')}\\s*[=:]`).test(source) ? prop : undefined;
+  // Asked in so many words whether it has any, by the site's own `has`: any other question (`images.length > 1`) is the code's own.
+  const has = /import\s*\{(?:[^}]*,)?\s*has\s*(?:,[^}]*)?\}\s*from\s*['"][^'"]*runtime\//.test(source);
+  const any = list ? [...(has ? [`has(${list})`] : []), `${list}.length`, `${list}?.length`, `${list}.length > 0`] : [];
+  const settled = (b: MarkupBlock) =>
+    b.block === 'key' ||
+    (b.block === 'each' && !b.conditions.length && !!list && b.head.replace(/^#\s*each\s+/, '').split(/\s/)[0] === list) ||
+    (b.block === 'if' && b.conditions.length === 1 && any.includes(b.conditions[0].trim()));
+  return !!shown && !blocksAround(source, shown.at).every(settled);
+}
+
+/** The markup alone, at its own offsets: braces in a script, a stylesheet or a comment open no block. */
+const markupOf = (source: string) => source.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/g, (m) => ' '.repeat(m.length));
+
+/** One open markup block: its opening tag's words, and an `{#if}`'s conditions. */
+interface MarkupBlock {
+  block: string;
+  head: string;
+  conditions: string[];
+}
+
+/** The markup blocks open at `at`, outermost first, with the conditions of each `{#if}` up to the branch `at` is in. */
+function blocksAround(source: string, at: number): MarkupBlock[] {
+  const markup = markupOf(source);
+  const open: MarkupBlock[] = [];
   for (const m of markup.slice(0, at).matchAll(/\{([#:/])\s*([a-z]+)/g)) {
     const end = closingBrace(markup, m.index);
     const inner = end < 0 ? markup.slice(m.index + 1, at) : markup.slice(m.index + 1, end);
-    if (m[1] === '#') open.push({ block: m[2], conditions: m[2] === 'if' ? [inner.replace(/^#\s*if\b/, '')] : [] });
+    if (m[1] === '#') open.push({ block: m[2], head: inner, conditions: m[2] === 'if' ? [inner.replace(/^#\s*if\b/, '')] : [] });
     else if (m[1] === '/') open.pop();
-    else if (m[2] === 'else' && open.length && open[open.length - 1].block === 'if')
-      open[open.length - 1].conditions.push(inner.replace(/^:\s*else\b\s*(?:if\b)?/, ''));
+    // An `{#each}`'s fallback too, which shows for a list with nothing in it.
+    else if (m[2] === 'else' && open.length) open[open.length - 1].conditions.push(inner.replace(/^:\s*else\b\s*(?:if\b)?/, ''));
   }
-  return open.some((b) => b.block === 'snippet' || b.conditions.some((c) => known.some((n) => mentions(c, n))));
+  return open;
 }
 
 /**
@@ -4417,9 +4458,10 @@ function guardedImage(source: string, at: number, names: string[]): boolean {
  * chosen (`assetId: null`); and a code placement's one image property, or each item's picture of its one list of
  * pictures, left empty where its markup shows it with no condition on it. An image a design leaves out until it has
  * one (`when` on its own value), one marked decorative, and one whose picture is gone from the library (reported as a
- * missing asset) are not listed, and neither is code placed inside a design.
+ * missing asset) are not listed, and neither is code placed inside a design. `place` is the collection whose layout a
+ * copy of a layout stands for, which the layout itself is known by.
  */
-export function unfilledImages(state: ProjectState, tree: NodeTree): UnfilledImage[] {
+export function unfilledImages(state: ProjectState, tree: NodeTree, place?: Pick<Visit, 'entry' | 'archive'>): UnfilledImage[] {
   const out: UnfilledImage[] = [];
   const seen = new Set<string>();
   const add = (nodeId: string, site: string, name: string, item: unknown, field: PlacementField | null) => {
@@ -4435,6 +4477,7 @@ export function unfilledImages(state: ProjectState, tree: NodeTree): UnfilledIma
     });
   };
   walkRendered(state, tree, {
+    ...place,
     everyState: true,
     image: (n, scope, reportId) => {
       if (!emptyImage(shownImage(state, n, scope))) return;

@@ -80,6 +80,56 @@ describe('whether a section keeps the frame of a picture taken out of it', () =>
     expect(leavesEmptyFrame(hidden, owner, 'n_at', { prop: 'image' })).toBe(false);
   });
 
+  it('is never said of a picture only the component’s code decides to show', () => {
+    const { state, owner, node } = placed('block.feature');
+    const withMarkup = (markup: string) => {
+      const t = structuredClone(state);
+      t.components[node.definitionId].source =
+        `<script>\n  import SoImage from '../runtime/Image.svelte';\n  let { image, showPhoto } = $props();\n</script>\n${markup}`;
+      return leavesEmptyFrame(t, owner, 'n_at', { prop: 'image' });
+    };
+    expect(withMarkup('<SoImage {image} />')).toBe(true);
+    expect(withMarkup('{#if showPhoto}<p>Photo</p>{/if}<SoImage {image} />')).toBe(true);
+    expect(withMarkup('{#if showPhoto}<SoImage {image} />{/if}')).toBe(false);
+    expect(withMarkup('{#if showPhoto}<p>Photo</p>{:else}<SoImage {image} />{/if}')).toBe(false);
+  });
+
+  it('is told for a theme gallery’s picture, whose list is only asked whether it has any', () => {
+    const { state, owner } = placed('media.gallery');
+    const t = run(state, { type: 'instance.setProp', owner, nodeId: 'n_at', prop: 'images', value: [{ id: 'i_one', image: PICTURE }] });
+    const at = { prop: 'images', itemId: 'i_one', field: 'image' };
+    expect(leavesEmptyFrame(t, owner, 'n_at', at)).toBe(true);
+    // Any other question of the list, or a loop over another one, is the code's own to answer.
+    const { definitionId } = t.pages[owner.id].nodes.n_at as InstanceNode;
+    const source = t.components[definitionId].source!;
+    for (const [was, now] of [
+      ['{#if has(images)}', '{#if images.length > 1}'],
+      ['{#each images as', '{#each shown as'],
+      // The each's own fallback, a `has` of the component's own, a list its script makes, and a quoted tag.
+      ['<SoImage', '{:else}<SoImage'],
+      ['import { has,', 'import { has as any,'],
+      ['</script>', 'const images = [];</script>'],
+      ['<SoImage', '{"{/if}"}<SoImage']
+    ]) {
+      expect(source).toContain(was);
+      t.components[definitionId].source = source.replace(was, now);
+      expect(leavesEmptyFrame(t, owner, 'n_at', at), now).toBe(false);
+    }
+  });
+
+  it('is told in a collection’s layout', () => {
+    const s = run(
+      createStarterState('blank', 'Studio', true),
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'collection.update', collectionId: 'posts', archiveTemplate: 'start' }
+    );
+    for (const kind of ['template', 'archive'] as const) {
+      const owner: OwnerRef = { kind, id: 'posts' };
+      const t = run(s, { type: 'node.insert', newNodeId: 'n_at', owner, parentId: null, componentId: 'hero.split' });
+      expect(leavesEmptyFrame(t, owner, 'n_at', { prop: 'image' }), kind).toBe(true);
+    }
+  });
+
   it('is told for one item of a list, beside others that are empty', () => {
     const { state, owner } = placed(GALLERY);
     const images = [

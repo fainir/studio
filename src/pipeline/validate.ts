@@ -191,6 +191,8 @@ import { componentReusabilityDiagnostics } from '@engine/reusability';
 import { layoutGuardrailDiagnostics } from '@engine/layout-guardrails';
 import { elementContrastDiagnostics } from './element-contrast';
 import { sampleContentDiagnostics } from './sample-content';
+import { hasLocks, lockedAt } from '@engine/locks';
+import { contentModeOn } from '@shared/content-mode';
 import { freshKeeper, type CheckedTree, type Keeper, type ValidationCache } from '@engine/validation-cache';
 import { emptyHeadingDiagnostics, pageAccessibilityDiagnostics, paletteContrastDiagnostics } from './accessibility';
 import { codeProblemText, globalCssProblem, headCodeProblem, type CodeProblem } from '@shared/site-code';
@@ -2229,7 +2231,7 @@ function unfilledImageDiagnostics(state: ProjectState, keep: Keeper): Diagnostic
         return {
           severity: 'warning',
           code: 'IMAGE_UNFILLED',
-          message: `${t.label}: ${what} with no picture chosen, so visitors see an empty placeholder box. ${unfilledImageRemedy(live, node, img)}`,
+          message: `${t.label}: ${what} with no picture chosen, so visitors see an empty placeholder box. ${unfilledImageRemedy(live, t.tree, img)}`,
           owner: t.owner,
           nodeId: img.nodeId,
           site: img.site,
@@ -2243,14 +2245,19 @@ function unfilledImageDiagnostics(state: ProjectState, keep: Keeper): Diagnostic
 /**
  * What can be done about an empty image: one placed on its own can be removed; one a component shows for an item of its
  * list can go with that item, while the list may hold fewer; any other is the component's design, which keeps its place.
+ * A locked one takes neither until it is unlocked, and Content mode keeps every element and item.
  */
-function unfilledImageRemedy(state: ProjectState, node: GraphNode | undefined, img: UnfilledImage): string {
-  if (node?.kind !== 'instance') return 'Choose a picture for it, or remove it.';
+function unfilledImageRemedy(state: ProjectState, tree: NodeTree, img: UnfilledImage): string {
+  const node = tree.nodes[img.nodeId];
+  const removes = !contentModeOn(state);
+  if (hasLocks(tree) && lockedAt(tree, img.nodeId))
+    return `It is locked: ${removes ? '' : 'unlock design editing, then '}unlock it, then choose a picture for it.`;
+  if (node?.kind !== 'instance') return removes ? 'Choose a picture for it, or remove it.' : 'Choose a picture for it.';
   const { prop, itemId } = img.field ?? {};
   const schema = prop !== undefined && itemId !== undefined ? state.components[node.definitionId]?.properties[prop] : undefined;
   if (schema?.type === 'list') {
     const items = Object.hasOwn(node.props, prop!) ? node.props[prop!] : schema.default;
-    if (Array.isArray(items) && items.length > Math.max(schema.min ?? 0, schema.required ? 1 : 0))
+    if (removes && Array.isArray(items) && items.length > Math.max(schema.min ?? 0, schema.required ? 1 : 0))
       return `Choose a picture for it, or remove that ${schema.itemLabel.toLowerCase()} from the list.`;
   }
   return 'Choose a picture for it. It is part of the component’s design, so it can’t be removed on its own.';
