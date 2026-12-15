@@ -83,6 +83,7 @@ import {
   canInlineEditCode,
   commitCodeText,
   commitText,
+  holdTextHit,
   showsCodeText,
   showsInlineText,
   selectOnPage
@@ -1167,6 +1168,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             const opening = s.snapshot!.workspaceKey;
             notePressOnHeading(opening);
             selectOnPage(text.ref);
+            holdTextHit(text.code ? text.desc : null);
             const panel = canvasPickPanel(getState());
             if (panel) setState(panel);
             // Refused by the page (a later press took over, or an update replaced the heading meanwhile): the next press
@@ -1183,6 +1185,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           const moved = !!held && (!keyboardAt(s).frameFocused || frameTextFocus.active);
           if (text && hit && p.fromEdit === true && !p.alt && !p.meta && !moved) {
             selectOnPage(text.ref);
+            holdTextHit(text.code ? text.desc : null);
             const panel = !held || held.right === rightSideKey(getState()) ? canvasPickPanel(getState()) : null;
             if (panel) setState(panel);
             const pressed = { pointer: p.pointer, picked: true, held: !!held };
@@ -1200,6 +1203,8 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           const clicked = !s.definitionMode && next && JSON.stringify(next) !== before ? clickedListItem(st, chain, next) : null;
           if (clicked && next) holdRevealedItem({ ref: next, list: clicked.list }, clicked.itemId);
           selectOnPage(next);
+          // The marked words pressed, for an Edit text on what the press selected to begin on (#6360).
+          holdTextHit(text?.code && next && !p.alt && !p.meta ? text.desc : null);
           // A pick the pointer made on the page leaves no focus ring in the Inspector (#1476). Compared whole, as the
           // Inspector keys its content (a part named in Component Studio is a new panel).
           if (p.pointer === true)
@@ -1227,12 +1232,14 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           const text = ref ? inlineTextAt(chain, p.bind, ref) : null;
           if (text) {
             selectOnPage(text.ref);
+            holdTextHit(text.code ? text.desc : null);
             // The double-click it answers, so the edit starts at the word clicked (and not after a newer one).
             const hit = typeof p.hit === 'string' && p.hit.length <= 20 ? p.hit : undefined;
             beginTextEdit(text.ref, text.desc, hit, text.code);
           } else if (ref) {
             // Nothing here to type into: the double-click asks for the element's Inspector (lib/right-rail).
             selectOnPage(ref, doubleClickPanel(s));
+            holdTextHit(null);
             nothingToType(s, st, ref, marked, code);
           }
           break;
@@ -1687,6 +1694,9 @@ export function useBridgeMessages(ctx: BridgeContext): void {
         const clicked = !s.definitionMode && next && JSON.stringify(next) !== before ? clickedListItem(st, chain, next) : null;
         if (clicked && next) holdRevealedItem({ ref: next, list: clicked.list }, clicked.itemId);
         show(next);
+        // The marked words pressed, for an Edit text on what the press selected to begin on, as on the canvas (#6360).
+        const pressed = next && !made.deep ? inlineTextAt(chain, made.bind) : null;
+        holdTextHit(pressed?.code ? pressed.desc : null);
         pointerPickOnPage({ changed: JSON.stringify(getState().selection ?? null) !== before, madeAt: held?.madeAt });
         const now = getState();
         const panel = next && (!held || held.right === rightSideKey(now)) ? clickPickPanel(now, false) : null;

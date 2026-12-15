@@ -219,6 +219,7 @@ import {
   canInlineEditCode,
   canvasTextMultiline,
   chromeCodeText,
+  heldCodeText,
   dropAsset,
   dropAssetAt,
   insertHere,
@@ -2102,6 +2103,9 @@ export function Canvas() {
   /** The marked text Edit text begins on for `ref` (see chromeCodeText), from the page's report `at` for the selection
    *  it measured: none from a report measured for anything else. */
   function chromeTextFor(ref: ElementRef | null, at = selTexts) {
+    // The words a press on the page landed on as it made this selection come first (#6360).
+    const held = heldCodeText(ref);
+    if (held) return held;
     if (!ref || !at.texts.length || JSON.stringify(descFor(ref) ?? null) !== at.desc) return null;
     return chromeCodeText(at.texts);
   }
