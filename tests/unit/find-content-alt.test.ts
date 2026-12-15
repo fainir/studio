@@ -290,7 +290,10 @@ describe('finding alt text on pages', () => {
     const ms = findContent(s, 'linen curtains');
     expect(ms.map(row)).toEqual([['Home', 'Image › Alt text', 'linen curtains', null]]);
     expect(ms[0].field.destination).toMatchObject({ kind: 'prop', nodeId: hero.id, prop: 'image', control: 'alt' });
-    expect(findContent(replace(s, ms, 'wool drapes').after, 'linen curtains')).toEqual([]);
+    const { after } = replace(s, ms, 'wool drapes');
+    expect((after.pages[pageAt(s, '/').id].nodes[hero.id] as InstanceNode).props.image).toMatchObject({
+      alt: 'A bright living room with oak furniture and wool drapes'
+    });
   });
 
   it.each<[string, string, string, string[]]>([
@@ -355,13 +358,20 @@ describe('finding alt text on pages', () => {
       '{#each list as item}<button onclick={() => (chosen = item)}>{item.name}</button>{/each}<SoImage image={chosen?.image} />',
       ['list.image']
     ],
+    ['a list in brackets', '', '{#each (list ?? []) as item}<SoImage image={item.image} />{/each}', ['list.image']],
+    [
+      'a copy at another address',
+      '',
+      '<SoImage image={{ ...a, src: `${a.src}?v=1` }} /><SoImage image={{ ...b, src: b.src + c }} />',
+      ['a', 'b']
+    ],
+    ['by name, code too deep to follow', `const sum = ${Array(6000).fill('1').join('+')};`, '<SoImage image={a} />', ['a']],
     ['a name each loop gives its own item', '', '{#each list as a}{a.name}{/each}<SoImage image={a} />', ['a']],
     ['a script written in TypeScript, by the names its tags write', 'const n: number = 1;', '<SoImage image={a} />', ['a']]
   ])('follows a picture to its field: %s', (_what, script, markup, fields) => {
     const source = `<script>\nimport { has } from '../runtime/util.js';\nlet { a, b, c, list = [], kind } = $props();\n${script}\n</script>\n${markup}`;
-    const named = ['a', 'b', 'c', 'list.image', 'list.plan', 'list.item'];
     const reads = soImageReads({ source } as unknown as ComponentDefinition);
-    expect(named.filter((f) => reads.has(f))).toEqual(fields);
+    expect([...reads.keys()].sort()).toEqual(fields);
   });
 
   it('reads which of a theme section’s images its markup hands to a picture, and leaves a video’s poster out', () => {

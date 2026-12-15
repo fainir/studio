@@ -55,6 +55,8 @@ export interface ImageTag {
 }
 
 const NONE: Values = new Set();
+/** The most expressions read for one component, many times what the largest theme component takes. */
+const WORK = 250_000;
 /** Methods that give back the list they are called on, some of it or in another order. */
 const SAME_LIST = new Set(['filter', 'slice', 'sort', 'reverse', 'toSorted', 'toReversed', 'splice', 'toSpliced', 'values']);
 const ONE_ITEM = new Set(['find', 'findLast', 'at', 'pop', 'shift', 'get']);
@@ -62,7 +64,7 @@ const ONE_ITEM = new Set(['find', 'findLast', 'at', 'pop', 'shift', 'get']);
 const NO_VALUE = new Set('forEach some every findIndex findLastIndex indexOf lastIndexOf includes join keys has delete test'.split(' '));
 const ADDS = new Set(['push', 'unshift', 'add', 'set']);
 
-/** The images each tag may show, by path (`image`, `featured.image`, `items.image`); null when the script can't be read. */
+/** The images each tag may show, by path (`image`, `featured.image`, `items.image`); null when its code can't be followed. */
 export function shownImages(source: string, markup: string, tags: readonly ImageTag[]): Map<string, number[]> | null {
   const acorn = scriptParser();
   if (!acorn) return null;
@@ -82,7 +84,12 @@ export function shownImages(source: string, markup: string, tags: readonly Image
     }
   };
   const images = new Map(tags.map((t) => [t.at, t.exprs.flatMap((e) => at(`(${e})`) ?? [])]));
-  return new Flow().read(programs, markupParts(markup, at, images));
+  try {
+    return new Flow().read(programs, markupParts(markup, at, images));
+  } catch {
+    // Too deep or too much to follow.
+    return null;
+  }
 }
 
 type MarkupPart = Part | { kind: 'image'; at: number; exprs: Expression[] };
@@ -119,7 +126,8 @@ function markupParts(
       enter({ kind: 'block', body: [] });
     } else if (sign === '#' && word === 'each') {
       const list = parse(markup, from);
-      const as = list && /^\s*as\s+/.exec(markup.slice(list.end, list.end + 200));
+      // A list in brackets ends before the last of them.
+      const as = list && /^[\s)]*\bas\s+/.exec(markup.slice(list.end, list.end + 200));
       // An item, its index and its key (`item, i (item.id)`) read as values separated by a comma, the last one called.
       let item = list && as ? parse(markup, list.end + as[0].length) : null;
       const end = item?.end ?? list?.end ?? from;
@@ -159,6 +167,7 @@ class Flow {
   private fields = new Map<string, Field>();
   private scopes = new Map<unknown, Scope>();
   private changed = false;
+  private work = 0;
 
   read(programs: readonly Program[], markup: readonly MarkupPart[]): Map<string, number[]> {
     const root = this.scope(this, null, null);
@@ -352,6 +361,7 @@ class Flow {
   }
 
   private eval(node: Expression | SpreadElement | Super, scope: Scope): Values {
+    if (++this.work > WORK) throw new Error('Too much to follow');
     switch (node.type) {
       case 'Identifier':
         // A name nothing declares is taken for a property's own.
@@ -377,9 +387,10 @@ class Flow {
         return node.operator === '&&' ? right : union(left, right);
       }
       case 'BinaryExpression':
-        if (node.left.type !== 'PrivateIdentifier') this.eval(node.left, scope);
-        this.eval(node.right, scope);
-        return NONE;
+        // An address with more added to it is still its picture's.
+        return union(node.left.type === 'PrivateIdentifier' ? NONE : this.eval(node.left, scope), this.eval(node.right, scope));
+      case 'TemplateLiteral':
+        return union(...node.expressions.map((e) => this.eval(e, scope)));
       case 'UnaryExpression':
         this.eval(node.argument, scope);
         return NONE;
