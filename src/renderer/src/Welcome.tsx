@@ -1328,13 +1328,13 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
               onClick={(e) => browseThemes(e.currentTarget)}
             >
               <LayoutTemplate className="ico" aria-hidden="true" />
-              {/* New designs the Themes view hasn't shown yet (#5149). */}
+              <span className="label">{t('places.designs')}</span>
+              {/* New designs the Themes view hasn't shown yet (#5149), after the name so it starts on the rail's text line. */}
               {unseenDesigns && (
                 <span className="badge welcome-new" aria-hidden="true">
                   {t('actions.themesNew')}
                 </span>
               )}
-              <span className="label">{t('places.designs')}</span>
             </button>
             {/* Outside the button, so its name stays "Browse themes": only its description. */}
             {unseenDesigns && (

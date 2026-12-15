@@ -641,4 +641,84 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
       await close();
     }
   });
+
+  it('keeps Browse themes on the rail’s text line with its New badge after the name, whole in the narrowest rail (#6389)', async () => {
+    // A window 1100 wide: the narrowest rail, 240px.
+    const { page, errors, close } = await open([project(1)], { width: 1100, height: 760 });
+    try {
+      await answer(page, view());
+      const rail = page.locator('.welcome-side');
+      const browse = rail.getByRole('button', { name: 'Browse themes', exact: true });
+      await browse.locator('.welcome-new').waitFor();
+      // The name stays exactly Browse themes, the New badge hidden from it and said as its description.
+      expect(await browse.locator('.welcome-new').getAttribute('aria-hidden')).toBe('true');
+      const described = await browse.getAttribute('aria-describedby');
+      expect(await page.locator(`[id="${described}"]`).textContent()).toBe('New theme designs since you last looked');
+      const edges = () =>
+        page.evaluate<{
+          home: number;
+          label: number;
+          labelEnd: number;
+          badge: number;
+          badgeEnd: number;
+          row: number;
+          cut: number;
+          badgeCut: number;
+        }>(
+          `(() => {
+            const rows = [...document.querySelectorAll('.welcome-side .welcome-place')];
+            const home = rows.find((b) => b.textContent.trim() === 'Home');
+            const browse = rows.find((b) => b.querySelector('.welcome-new'));
+            const label = browse.querySelector('.label');
+            const badge = browse.querySelector('.welcome-new');
+            const box = (el) => el.getBoundingClientRect();
+            return {
+              home: box(home.querySelector('.label')).left,
+              label: box(label).left,
+              labelEnd: box(label).right,
+              badge: box(badge).left,
+              badgeEnd: box(badge).right,
+              row: box(browse).right,
+              cut: label.scrollWidth - label.clientWidth,
+              badgeCut: badge.scrollWidth - badge.clientWidth
+            };
+          })()`
+        );
+      // Both names start on the rail's one text line, and the badge follows the name, inside the row.
+      const seen = await edges();
+      expect(seen.label).toBe(seen.home);
+      expect(seen.badge).toBeGreaterThanOrEqual(seen.labelEnd);
+      expect(seen.badgeEnd).toBeLessThanOrEqual(seen.row);
+      // A name too long for the row is the part cut short: it ends in its ellipsis, and the badge stays whole after it.
+      await browse.locator('.label').evaluate((el) => (el.textContent = 'Browse every theme design in the catalogue'));
+      const long = await edges();
+      expect(long.cut).toBeGreaterThan(0);
+      expect(long.badgeCut).toBeLessThanOrEqual(0);
+      expect(long.label).toBe(long.home);
+      expect(long.badge).toBeGreaterThanOrEqual(long.labelEnd);
+      expect(long.badgeEnd).toBeLessThanOrEqual(long.row);
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  });
+
+  it('starts Browse themes on Home’s text line with no New badge to show', async () => {
+    const { page, close } = await open([]);
+    try {
+      await answer(page, view());
+      const rail = page.locator('.welcome-side');
+      const browse = rail.getByRole('button', { name: 'Browse themes', exact: true });
+      await browse.waitFor();
+      expect(await browse.locator('.welcome-new').count()).toBe(0);
+      const left = (name: string) =>
+        rail
+          .getByRole('button', { name, exact: true })
+          .locator('.label')
+          .evaluate((el) => el.getBoundingClientRect().left);
+      expect(await left('Browse themes')).toBe(await left('Home'));
+    } finally {
+      await close();
+    }
+  });
 });
