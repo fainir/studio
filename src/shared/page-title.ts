@@ -44,6 +44,7 @@ export function headingText(value: unknown): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 
+type Row = Record<string, unknown>;
 const own = <T>(record: Record<string, T> | undefined, key: string): T | undefined =>
   record && Object.hasOwn(record, key) ? record[key] : undefined;
 
@@ -116,7 +117,7 @@ export function* pageTitles(state: ProjectState, page: PageDoc): Generator<PageT
   function listed(n: InstanceNode, def: ComponentDefinition): PageTitle | undefined {
     const lists = Object.keys(def.properties).filter((name) => def.properties[name].type === 'list');
     const props = lists.length ? shownProps(state, def, n, page) : {};
-    const rows = lists.flatMap((name) => (props[name] as Array<Record<string, unknown>>)?.find?.((row) => headingText(row?.title)) ?? []);
+    const rows = lists.flatMap<Row>((name) => (props[name] as Row[])?.find?.((row) => headingText(row?.title)) ?? []);
     if (!rows.length) return undefined;
     const value = headingText(rows[0].title);
     const found = rows.length === 1 && typeof rows[0].id === 'string' ? findEntry(state, rows[0].id) : undefined;

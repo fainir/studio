@@ -111,7 +111,7 @@ const feed = () => {
 export const listedPosts = (s: ProjectState) =>
   Object.values(s.collections)
     .flatMap((c) =>
-      Object.values(c.entries).map((e) => ({ collectionId: c.settings.id, entryId: e.id, title: e.title, date: e.date ?? '' }))
+      Object.values(c.entries).map((e) => ({ collectionId: c.settings.id, entryId: e.id, title: e.title, date: e.publishedAt }))
     )
     .sort((a, b) => b.date.localeCompare(a.date));
 

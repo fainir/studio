@@ -477,7 +477,7 @@ export function FirstSteps() {
                     <span className="gs-step-text">
                       <span id={`${listId}-${id}`} className="gs-step-title">
                         {isDone && <span className="sr-only">Done: </span>}
-                        {stepTitle(id, record, content, route?.goal)}
+                        {stepTitle(id, record, content || !!lead, route?.goal)}
                       </span>
                       {hinted && (
                         <span id={`${listId}-${id}-hint`} className="gs-step-hint">
