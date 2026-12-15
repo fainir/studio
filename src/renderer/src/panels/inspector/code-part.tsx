@@ -26,12 +26,14 @@ import { CountsLinks, PropField, ScalarField, useRevealedItem } from '../PropEdi
 import { asCodeTakes } from '../../lib/richtext';
 import { StyleControls } from '../StyleControls';
 import { useStyleCopyItems } from '../StylePaste';
+import { detailPlaces } from '@engine/business-details';
 import type { FocusImage } from '../FocusEditor';
 import { resolveRef } from '@shared/model';
 import { partInInteractionGroup } from '@shared/interaction-groups';
 import { unlinkedAt, unlinkedField, hideAt, unlinkedNote, hideButtonOp } from '../../lib/unlinked';
 import { EntrySourceNote } from '../CollectionListControls';
 import { entryAt } from '../../lib/entry-source';
+import { detailNote, rowDetailPlace } from './detail-note';
 import { CodeImportantNote, codeDefault, Header, LEVEL, Section, type Tokens } from './chrome';
 import { SelectionActions, useDeletePartItems } from './selection-actions';
 import {
@@ -217,6 +219,18 @@ export function CodePartInspector({
       ),
       `${inst.id}:${itemList}:${itemId}:${field}`
     );
+  // Where the part's fields show the site's business details, or their samples, said here too, so the site-wide way is
+  // offered before this part is given a value of its own (#6362).
+  const detailShown = detailPlaces(state, { owner, node: inst });
+  const detailHint = (prop: string) => {
+    const place = detailShown.find((d) => d.prop === prop && d.itemId === undefined && d.field === undefined);
+    return place ? detailNote(state.site, place) : undefined;
+  };
+  const itemDetail = listItem
+    ? rowDetailPlace(
+        detailShown.filter((d) => d.prop === itemList && d.itemId === itemId && d.field !== undefined && itemFields.includes(d.field))
+      )
+    : undefined;
   // A button whose link is set here and goes nowhere: said under its link, as in the placement's Content.
   const unlinked = linkProps.length ? unlinkedAt(state, owner, inst.id) : [];
   const unlinkedOf = (prop: string) => {
@@ -341,6 +355,7 @@ export function CodePartInspector({
                     read={() => readProp(owner, inst.id, prop)}
                     alive={propAlive(owner, inst.id, prop)}
                     typedAt={parent}
+                    hint={detailHint(prop)}
                     {...(schema.type === 'link' ? unlinkedOf(prop) : {})}
                   />
                 </CountsLinks.Provider>
@@ -367,7 +382,7 @@ export function CodePartInspector({
                             const row = Array.isArray(list?.value) ? (list.value as ListItem[]).find((x) => x?.id === itemId) : undefined;
                             return row && list ? { value: row[f], revision: list.revision } : undefined;
                           }}
-                          hint={teaser?.hint}
+                          hint={teaser?.hint ?? (itemDetail?.field === f ? detailNote(state.site, itemDetail) : undefined)}
                           placeholder={teaser?.placeholder}
                         />
                       </CountsLinks.Provider>

@@ -202,6 +202,58 @@ describe.skipIf(!browserInstalled)('Inspector notes that link where they send th
     await expect.poll(where).toMatchObject({ leftTab: 'site', group: 'details', toasts: [], focused: 'site-identity-hours' });
   });
 
+  /** The business starter's Contact details, with the contact method showing the sample email selected on its own. */
+  const emailMethod = () => {
+    const shown = contactDetails();
+    const place = detailPlaces(shown.s).find((p) => p.node.id === shown.nodeId && p.detail === 'email' && p.itemId && p.field === 'value');
+    if (!place?.itemId) throw new Error('Contact details shows no sample email method');
+    const node = shown.s.pages[shown.pageId].nodes[shown.nodeId] as InstanceNode;
+    const def = shown.s.components[node.definitionId];
+    const selection = {
+      owner: { kind: 'page', id: shown.pageId },
+      instancePath: [shown.nodeId],
+      nodeId: def.parts.method.nodeId,
+      partId: 'method',
+      itemPath: [place.itemId]
+    };
+    const select = () =>
+      page.evaluate(
+        ([st, sel, pg]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(st, { selection: sel, pageId: pg }),
+        [shown.s, selection, shown.pageId] as const
+      );
+    return { ...shown, itemId: place.itemId, node, select };
+  };
+
+  it('offers Site details under a selected contact method’s Value while it shows the sample (#6362)', async () => {
+    const method = emailMethod();
+    await method.select();
+    const value = page.locator('[data-field="value"]');
+    const offer = value.getByText('Shows a sample email address.', { exact: false });
+    await offer.waitFor();
+    expect(await offer.textContent()).toBe("Shows a sample email address. The site's email address in Site details replaces it.");
+    // One note for the contact method, as its row in the section's list has.
+    expect(await page.getByText('sample email address.', { exact: false }).count()).toBe(1);
+    expect(await page.getByText('This contact method only').count()).toBe(1);
+    await offer.getByRole('button', { name: 'Site details' }).click();
+    await expect.poll(where).toMatchObject({ leftTab: 'site', group: 'details', toasts: [], focused: 'site-identity-email' });
+  });
+
+  it('says nothing of Site details under a contact method with an address of its own (#6362)', async () => {
+    const method = emailMethod();
+    const items = structuredClone(method.node.props.items ?? method.s.components[method.node.definitionId].properties.items.default) as {
+      id: string;
+      value?: unknown;
+      link?: unknown;
+    }[];
+    const item = items.find((x) => x.id === method.itemId)!;
+    item.value = 'visits@kloof.test';
+    item.link = { kind: 'email', email: 'visits@kloof.test' };
+    method.node.props.items = items as never;
+    await method.select();
+    await page.locator('[data-field="value"]').waitFor();
+    expect(await page.getByText('sample email address.', { exact: false }).count()).toBe(0);
+  });
+
   it('opens Site details from the footer’s tagline while it shows the site’s description', async () => {
     registerPacks(listThemes());
     const s: ProjectState = createStarterState('business', 'Test Studio', false);
