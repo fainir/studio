@@ -296,6 +296,12 @@ interface IntegrationBase {
    * pages. A function of its settings for one whose names carry them (Matomo's, its site ID).
    */
   cookies?: RegExp | ((settings: Readonly<Record<string, string>>) => RegExp);
+  /**
+   * The keys its script keeps in the browser's localStorage or sessionStorage on the site's pages (a session ID): a
+   * withdrawal of consent removes these, and only these, as it expires `cookies`, in every tab where the yes it took back
+   * held, whether or not the service had started there.
+   */
+  storage?: readonly string[];
   /** Whether, with these settings (as integrationSettings reads them), it sets the cookies `cookies` names; absent, it always does. */
   setsCookies?(settings: Readonly<Record<string, string>>): boolean;
   /**
@@ -2711,6 +2717,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     links: { service: 'https://betterloopai.com/', setting: 'https://betterloopai.com/docs/install#sveltekit' },
     setup: `Add the published site’s origin in your Betterloop project’s settings, then check for a pageview in Setup. Each form sent is its “${GA_FORM_EVENT_NAME}” event.`,
     handover: 'it records pageviews, clicks, errors and page speed',
+    storage: [BETTERLOOP_SESSION],
     fields: [
       {
         key: 'writeKey',
@@ -3345,6 +3352,11 @@ export function integrationCookies(site: Pick<SiteDoc, 'integrations'>): string 
     return cookies ? [`(?:${cookies.source})`] : [];
   });
   return own.join('|');
+}
+
+/** The web storage keys the site's integrations keep (Integration.storage), each once. */
+export function integrationStorage(site: Pick<SiteDoc, 'integrations'>): string[] {
+  return [...new Set(usableIntegrations(site).flatMap(({ integration: i }) => i.storage ?? []))];
 }
 
 /**
