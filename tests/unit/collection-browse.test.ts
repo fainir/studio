@@ -663,6 +663,11 @@ describe('the matching code', () => {
     const bare = { search: false, filters: [], sorts: [] };
     expect([undefined, 'n_a', 'n_a-people', 'n_b'].map((at) => h.sharedUnavailable(controls, both, at))).toEqual(Array(4).fill(false));
     expect(['n_a', 'n_b'].map((at) => h.sharedUnavailable(bare, both, at))).toEqual([true, false]);
+    // An item's ID may hold a dot: the name it is in still starts no other's.
+    const dotted = h.shareSearch(controls, north, '?browse-west-n_a.q=dune', 'west-n_a.east-n_a');
+    expect(h.sharedCriteria(controls, dotted, 'west-n_a.east-n_a')).toEqual(north);
+    expect(h.sharedUnavailable(controls, dotted, 'west-n_a')).toBe(false);
+    expect(h.sharedCriteria(controls, h.shareSearch(controls, none, dotted, 'west-n_a'), 'west-n_a.east-n_a')).toEqual(north);
     // Cleared, one takes only its own with it.
     expect(h.shareSearch(controls, none, both, 'n_a')).toBe('?ref=mail&browse.q=index&browse-n_a-people.sort=title%3Aasc');
     expect(h.shareSearch(controls, none, both)).toBe(
@@ -708,15 +713,23 @@ describe('the matching code', () => {
       two.write((search: string) => `${search}&d=1`);
       await expect.poll(() => at.href).toBe('https://homes.test/?ref=mail&a=1&b=1&d=1');
       expect(kit.writes).toHaveLength(3);
+      // On the way to another page it changes nothing.
+      const { navigating } = (globalThis as unknown as { kitStub: { navigating: { type: string | null } } }).kitStub;
+      navigating.type = 'link';
+      one.write((search: string) => `${search}&e=1`);
+      await new Promise((done) => setTimeout(done, 30));
+      expect(kit.writes).toHaveLength(3);
       // Back within the page keeps it; a header that stays from page to page follows the page it is on.
       const heard: string[] = [];
-      one.arrived((type: string) => heard.push(type));
+      const stop = one.arrived((type: string) => heard.push(type));
       expect(one.stays()).toBe(true);
       at.pathname = '/about/';
       expect(one.stays()).toBe(false);
       kit.hooks.forEach((fn) => fn({ type: 'link', shallow: false }));
       kit.hooks.forEach((fn) => fn({ type: 'goto', shallow: true }));
       expect(one.stays()).toBe(true);
+      stop();
+      kit.hooks.forEach((fn) => fn({ type: 'link', shallow: false }));
       expect(heard).toEqual(['link']);
     } finally {
       vi.unstubAllGlobals();

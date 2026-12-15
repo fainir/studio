@@ -326,6 +326,7 @@ describe("a listing's visitor browsing", () => {
 
   it("declares the footer's listings beside the header's, numbered apart", () => {
     const { s: base } = site();
+    const loops: string[] = [];
     let s = base;
     for (const part of ['header', 'footer'] as const) {
       const owner: OwnerRef = { kind: 'shell', id: part };
@@ -340,6 +341,7 @@ describe("a listing's visitor browsing", () => {
         }
       ]);
       const loop = looped.results[0].nodeId as string;
+      loops.push(loop);
       const heading = applyOperations(looped.state, [{ type: 'node.insert', owner, parentId: loop, primitive: 'heading', text: 'Title' }]);
       s = run(
         heading.state,
@@ -352,7 +354,7 @@ describe("a listing's visitor browsing", () => {
     expect(declared(layout, 1).map((r) => r.id)).toEqual(['en_dune', 'en_orchard', 'en_cliff']);
     expect(layout).toContain('const so_rows_1 = ');
     // They show beside every page, so each part's name sets its listing apart from any page's.
-    expect(names(layout)).toEqual([expect.stringMatching(/^"header-" \+ "n_/), expect.stringMatching(/^"footer-" \+ "n_/)]);
+    expect(names(layout)).toEqual([`"header-" + "${loops[0]}"`, `"footer-" + "${loops[1]}"`]);
     expect(layout.match(/browseAddress\(\)/g)).toHaveLength(1);
     expect(warnings(layout, 'src/routes/+layout.svelte')).toEqual([]);
   });
@@ -440,7 +442,7 @@ describe("a listing's visitor browsing", () => {
     expect(page).toContain(`import { browseAddress } from "../lib/siteorigin/runtime/${BROWSE_ADDRESS_FILE}";`);
     // Written while a listing browses and no index does.
     const unindexed = structuredClone(s);
-    unindexed.collections.homes.settings.pages = { archive: false };
+    unindexed.collections.homes.settings.pages = { detail: true, archive: false };
     const files = generateProject(publishedState(unindexed));
     expect(files.has(archiveFile('/homes/'))).toBe(false);
     expect(files.has(`${RUNTIME_DIR}/${BROWSE_ADDRESS_FILE}`)).toBe(true);
@@ -492,6 +494,15 @@ describe("a listing's visitor browsing", () => {
         expect(warnings(file, 'src/lib/siteorigin/components/List.svelte')).toEqual([]);
       }
     }
+    // Once for each item of a list, it takes the item's ID as well.
+    const repeated = structuredClone(s);
+    const tree = repeated.components[inner].tree!;
+    tree.nodes.n_rows = { id: 'n_rows', kind: 'repeat', list: { $prop: 'rows' }, children: [loop] } as unknown as RepeatNode;
+    for (const n of Object.values(tree.nodes)) if (n.kind === 'element') n.children = n.children.map((c) => (c === loop ? 'n_rows' : c));
+    repeated.components[inner].properties.rows = { type: 'list', label: 'Rows', default: [], fields: {} } as never;
+    expect(names(generateProject(repeated).get(defFile(repeated.components[inner]))!)).toEqual([
+      `so_browse_at + item.id + '-' + ${JSON.stringify(loop)}`
+    ]);
     // A design placing one whose file was converted to code is told where it is too, and tells the code.
     const converted = structuredClone(s);
     Object.assign(converted.components[inner], { kind: 'code', source: '<script>let { so_browse_at } = $props();</script>' });

@@ -542,9 +542,10 @@ export function isActive(criteria) {
 
 /**
  * The start of the names of an address's parameters that hold a view, apart from any others it has: an index's own, or,
- * with a name (\`at\`), those of the listing of that name (#6490). Neither ever starts another's.
+ * with a name (\`at\`), those of the listing of that name (#6490). Neither ever starts another's: a dot only ends a name,
+ * so one in an item's ID is written another way.
  */
-const sharedPrefix = (at) => (at ? '${LISTING_PREFIX}' + at + '.' : '${BROWSE_PREFIX}');
+const sharedPrefix = (at) => (at ? '${LISTING_PREFIX}' + at.replaceAll('.', '~') + '.' : '${BROWSE_PREFIX}');
 
 /** Whether a sort is one the controls offer, either way. */
 const offersSort = (controls, sort) => controls.sorts.some((s) => sort === s.key + ':asc' || sort === s.key + ':desc');
@@ -902,6 +903,13 @@ export const BROWSE_SVELTE = String.raw`<script>
 			more_pages = saved.morePages;
 			// What the address it comes back to names, as a reload of a shared link still names it.
 			unavailable = !!address && sharedUnavailable(controls, location.search, at);
+			// A header's or footer's list stays from page to page, so what is put back can be what it showed on the page
+			// left, which changes nothing here: an address that names another view is put right all the same.
+			const named = address ? shareSearch(controls, sharedCriteria(controls, location.search, at), '', at) : '';
+			if (address && named !== shareSearch(controls, $state.snapshot(criteria), '', at)) {
+				clearTimeout(soon);
+				soon = setTimeout(share);
+			}
 		}
 	}));
 

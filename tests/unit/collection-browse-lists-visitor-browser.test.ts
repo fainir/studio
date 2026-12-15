@@ -152,7 +152,7 @@ async function bundle(files: Map<string, string>, route: string): Promise<Map<st
     ],
     ['app/state.js', APP_STATE]
   ]);
-  const entry = `import { hydrate } from 'svelte';\nimport Page from ${JSON.stringify(GEN + route)};\nwindow.site = hydrate(Page, { target: document.getElementById('app'), props: {} });`;
+  const entry = `import { hydrate } from 'svelte';\nimport Page from ${JSON.stringify(GEN + route)};\nimport { keptSearches } from ${JSON.stringify(GEN + RUNTIME_DIR + '/search-history.js')};\nwindow.browseHistory = keptSearches;\nwindow.site = hydrate(Page, { target: document.getElementById('app'), props: {} });`;
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
@@ -283,6 +283,7 @@ describe.skipIf(!browserInstalled)('listings and a designed index for a visitor'
       await expect(people()).resolves.toEqual([]);
       await expect(loop()).resolves.toEqual(['Dune House', 'Café Corner', 'Orchard Farm']);
       await expect(dearest.getByRole('status').innerText()).resolves.toBe('');
+      await expect.poll(() => new URL(page.url()).search).toBe(`?browse-${names.team}.q=orchard`);
       // The other listing filters and sorts its own three, leaving the team's search as it is.
       await dearest.getByRole('combobox', { name: 'Garden' }).selectOption({ label: 'Yes' });
       await expect.poll(() => loop()).toEqual(['Dune House', 'Orchard Farm']);
@@ -378,6 +379,16 @@ describe.skipIf(!browserInstalled)('listings and a designed index for a visitor'
       await expect.poll(() => search(reader!.page)).toContain(garden);
       await follow('/', 'popstate');
       await expect.poll(() => rows(reader!.page)).toEqual(written);
+
+      // Back to an address left before it named the view: what the history entry kept is put back, the same a list of
+      // the header or footer still showed, and the address names it.
+      await theirs.nth(0).getByRole('combobox', { name: 'Sort by' }).selectOption({ label: 'Price: Highest first' });
+      await expect.poll(() => search(reader!.page)).toBe(`?browse-${names.team}.sort=field.price%3Adesc`);
+      await reader.page.evaluate(
+        `{ const kept = window.browseHistory.capture(); history.replaceState(null, '', '/'); window.navigated.forEach((fn) => fn({ type: 'popstate', shallow: false })); window.browseHistory.restore(kept); }`
+      );
+      await expect.poll(() => search(reader!.page)).toBe(`?browse-${names.team}.sort=field.price%3Adesc`);
+      await expect(rows(reader.page)).resolves.toEqual([chosen[0], written[1]]);
 
       // Clearing one leaves the other's part of the address, and the rest of it, as they were.
       await forms.nth(0).getByRole('button', { name: 'Clear all' }).click();
