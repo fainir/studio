@@ -756,6 +756,59 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
     }
   });
 
+  // #6390: at 0 of 5 the empty meter was a 1px ring around a 2px inside the card's own colour, which read as two rules.
+  // Like the app's other meters it is a tube: a ring around an inside at least 4px tall, a tint off the card in both
+  // appearances, with no accent at all before a step is done.
+  for (const appearance of ['light', 'dark'] as const) {
+    it(`draws the empty meter as one bar with a visible inside, in ${appearance}`, async () => {
+      const page = await open(business, 280, 820);
+      try {
+        await page.evaluate(`document.documentElement.dataset.appearance = ${JSON.stringify(appearance)}`);
+        const meter = await page.evaluate<{ height: number; ring: string; spread: number; fill: number; contrast: number }>(`(() => {
+          const rgba = (s) => { const [r, g, b, a = 1] = s.match(/[\\d.]+/g).map(Number); return { r, g, b, a }; };
+          const lum = ({ r, g, b }) => [r, g, b].map((c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }).reduce((s, c, i) => s + c * [0.2126, 0.7152, 0.0722][i], 0);
+          const el = document.querySelector('.get-started-meter');
+          const card = rgba(getComputedStyle(document.querySelector('.get-started')).backgroundColor);
+          const track = rgba(getComputedStyle(el).backgroundColor);
+          const inside = { r: track.r * track.a + card.r * (1 - track.a), g: track.g * track.a + card.g * (1 - track.a), b: track.b * track.a + card.b * (1 - track.a) };
+          const [hi, lo] = [lum(card), lum(inside)].sort((a, b) => b - a);
+          return {
+            height: el.getBoundingClientRect().height,
+            ring: getComputedStyle(el).boxShadow,
+            // The ring's width: the fourth length of the one inset shadow, its colour taken out first.
+            spread: Number(getComputedStyle(el).boxShadow.replace(/rgba?\\([^)]*\\)/g, '').match(/-?[\\d.]+px/g)?.[3]?.slice(0, -2) ?? NaN),
+            fill: el.querySelector('span').getBoundingClientRect().width,
+            contrast: (hi + 0.05) / (lo + 0.05)
+          };
+        })()`);
+        // The ring top and bottom leaves an inside at least 4px tall, as the SEO and startup meters have.
+        expect(meter.spread).toBeGreaterThan(0);
+        expect(meter.height - 2 * meter.spread).toBeGreaterThanOrEqual(4);
+        expect(meter.ring).toContain('inset');
+        // The inside stands off the card, where --panel on --raised in light was all but the card itself.
+        expect(meter.contrast).toBeGreaterThanOrEqual(1.12);
+        expect(meter.fill).toBe(0);
+      } finally {
+        await page.context().close();
+      }
+    });
+  }
+
+  it('describes the heading step by what the author does, naming the page once (#6390)', async () => {
+    const page = await open(business, 280, 820);
+    try {
+      // The step's accessible description: the text of what its aria-describedby names.
+      const description = await page.evaluate<string>(`(() => {
+        const step = [...document.querySelectorAll('.gs-step')].find((b) => b.textContent.includes('Rewrite the main heading'));
+        return (step.getAttribute('aria-describedby') ?? '').split(/\\s+/).map((id) => document.getElementById(id)?.textContent ?? '').join(' ').trim();
+      })()`);
+      expect(description).toBe('Type your own words over the heading on your home page.');
+      expect(description.match(/\bpage\b/gi)).toHaveLength(1);
+    } finally {
+      await page.context().close();
+    }
+  });
+
   it('leads its last step to Publish to web (#2664)', async () => {
     const page = await open(business, 320, 800);
     await page.getByRole('button', { name: 'Publish or export your site' }).click();

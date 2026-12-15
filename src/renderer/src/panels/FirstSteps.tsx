@@ -44,7 +44,7 @@ import { VisitorRoutePanel, visitorStepHint, visitorStepTitle } from './VisitorR
  */
 
 const STEPS: Record<FirstStepId, { title: string; hint: string }> = {
-  heading: { title: 'Rewrite the main heading', hint: 'Selects the home page heading on the page, ready to type over.' },
+  heading: { title: 'Rewrite the main heading', hint: 'Type your own words over the heading on your home page.' },
   style: { title: 'Choose your brand color', hint: 'Opens Site styles at Brand color.' },
   page: { title: 'Add a page', hint: 'Opens the new page form above your pages.' },
   visitors: { title: visitorStepTitle(null), hint: 'Shows every place your form appears, and whether each one can send.' },
