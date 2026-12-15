@@ -35,7 +35,15 @@ export interface ReplaceReview {
 
 /** A call link as the author chose it: one whose number, or the pages that show it, change since has to be chosen again. */
 export const callKey = (state: ProjectState, m: ContentMatch): string =>
-  JSON.stringify([m.id, m.match, m.field.owner.kind === 'shell' ? pagesShowing(state, m.field.owner.id).map((p) => p.id) : null]);
+  JSON.stringify([
+    m.id,
+    m.match,
+    m.field.owner.kind === 'shell'
+      ? pagesShowing(state, m.field.owner.id, m.field.nodeId)
+          .map((p) => p.id)
+          .sort()
+      : null
+  ]);
 
 /** The edits a replacement makes and what is in its way, dry-run away from the editor's thread. */
 export const reviewReplace = projectQuery<ReplaceAsk, ReplaceReview>('plan-replace');

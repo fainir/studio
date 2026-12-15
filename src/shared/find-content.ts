@@ -2627,8 +2627,7 @@ function replacedNumbers(state: ProjectState, chosen: ContentMatch[], replacemen
       const start = moved(Math.min(n.start, ...over.map((m) => m.start)));
       const end = moved(Math.max(n.end, ...over.map((m) => m.end)));
       const here = all.filter((x) => x.start < end && x.end > start);
-      const whole = here.filter((x) => x.contact);
-      out.push({ field, part, start: n.start, end: n.end, was: plainDashes(n.text), contact, now: whole.length ? whole : here });
+      out.push({ field, part, start: n.start, end: n.end, was: plainDashes(n.text), contact, now: here });
     }
   }
   return out;
@@ -2729,10 +2728,15 @@ export function callLinksLeft(
     const { labels, its, run } = labelsOf(state, l.field, l.part, words.get(labelledWith(l.field)) ?? []);
     const inRun = (n: { start: number; end: number }) => !run || (n.start < run.end && n.end > run.start);
     const changed = l.from.filter((r) => inRun(r) && labels.some((w) => w.key === r.field.key && w.path === r.part));
+    // Linked words as they are now, less the numbers changed; any other label as the batch leaves it.
+    const text = (w: (typeof labels)[number]) => {
+      const f = run ? undefined : after.get(w.key);
+      return f ? (partsOf(state, f).find((p) => p.path === w.path)?.text ?? '') : w.text;
+    };
     const keeps = labels.some((w) =>
-      numbersInText(w.text, 5).some((n) => {
+      numbersInText(text(w), 5).some((n) => {
         const c = inRun(n) ? numberOf(n) : null;
-        return !!c && sameContact(c, l.opens) && !changed.some((r) => r.field.key === w.key && r.part === w.path && r.start === n.start);
+        return !!c && sameContact(c, l.opens) && !(run && changed.some((r) => r.start === n.start));
       })
     );
     if (its) l.own = changed;
@@ -2742,8 +2746,8 @@ export function callLinksLeft(
   const sure = (l: (typeof links)[number], r: ReplacedNumber) =>
     l.own.includes(r) ||
     contactKey(r.contact) === contactKey(l.opens) ||
-    links.some((o) => o.own.includes(r) && sameContact(o.opens, l.opens)) ||
-    (/^[+0]|\d{10}/.test(r.contact.digits) && links.every((o) => !o.from.includes(r) || sameContact(o.opens, l.opens)));
+    links.some((o) => o.own.includes(r) && contactKey(o.opens) === contactKey(l.opens)) ||
+    (/^[+0]|\d{10}/.test(dialString(r.was)) && links.every((o) => !o.from.includes(r) || sameContact(o.opens, l.opens)));
   // Asked of the field as the batch leaves it: rich text may have tidied its spans, so any link of the field counts.
   const dials = (f: ContentField, target: string) =>
     partsOf(state, f).some((p) => {

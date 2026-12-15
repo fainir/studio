@@ -139,6 +139,11 @@ describe('the call links a replaced number leaves behind', () => {
     ]);
   });
 
+  it('lists a link for a number written whole in words that label nothing', () => {
+    const s = site([rich('n_text', [{ type: 'p', spans: [{ text: `Ring ${OLD}` }] }]), button('n_us', 'Call us', DIAL)]);
+    expect(rows(left(s, words(s), NEW))).toEqual([['n_us', DIAL, '+12025550138']]);
+  });
+
   it('holds a link only the inspector can change, and leaves it out of the batch', () => {
     const s = site([button('n_call', OLD, DIAL)]);
     const home = s.pages[s.site.homePageId];
@@ -166,6 +171,9 @@ describe('the call links a replaced number leaves behind', () => {
     // Nothing says the plain words mean Boston's number.
     const boston = site([text('n_text', 'Ring 555-0142'), button('n_boston', 'Call Boston', '+16175550142')]);
     expect(left(boston, words(boston, '555-0142'), '555-0138')).toEqual([]);
+    // Nor does a button that dials the number just as it is written, beside Boston's.
+    const local = site([button('n_local', '555-0142', '5550142'), button('n_boston', 'Call Boston', '+16175550142')]);
+    expect(rows(left(local, words(local, '555-0142'), '555-0138'))).toEqual([['n_local', '5550142', '5550138']]);
     // Beside a number written whole, only that one's link is listed.
     const both = site([
       text('n_whole', '+1 202 555-0142'),
@@ -202,6 +210,10 @@ describe('the call links a replaced number leaves behind', () => {
   it('leaves out a link whose label still shows the old number beside the new one', () => {
     const s = site([button('n_call', `Call ${DIAL} or text ${DIAL}`, DIAL)]);
     expect(left(s, words(s, `text ${DIAL}`), 'text +12025550138')).toEqual([]);
+    expect(left(s, words(s, `Call ${DIAL}`), 'Call +12025550138')).toEqual([]);
+    // Words that join the second number to a new one no longer show the old one.
+    const joined = site([button('n_call', 'Call 555-0142 then 555-0142', '+12025550142')]);
+    expect(left(joined, words(joined, '555-0142 then'), '+1 617')).toHaveLength(1);
   });
 
   it('reads the new number in the whole label, with digits beside the words replaced', () => {
@@ -212,6 +224,8 @@ describe('the call links a replaced number leaves behind', () => {
   it('lists a short number’s link, and no longer number that ends with it', () => {
     const s = site([button('n_short', 'Call 116117', '116117'), button('n_long', 'Call us', '+4930116117')]);
     expect(rows(left(s, words(s, 'Call 116117'), 'Call 116123'))).toEqual([['n_short', '116117', '116123']]);
+    expect(rows(left(s, words(s, 'Call 116117'), 'Call 116123 or +1 202 555 0138'))).toEqual([['n_short', '116117', undefined]]);
+    expect(left(s, words(s, 'Call 116117'), 'Call 116117 or +1 202 555 0138')).toEqual([]);
   });
 
   it('follows each linked run of rich text on its own', () => {
