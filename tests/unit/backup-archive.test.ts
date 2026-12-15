@@ -205,8 +205,12 @@ describe('a backup ZIP file', () => {
       hash: '854c5a0c',
       variants: [480, 768].map((width) => ({ width, file: `static/assets/${stem}-${width}w.png` }))
     });
-    // The site shows the kitchen picture; the yard one is only in the library.
-    assets.assets.kitchen = image('kitchen', 'kitchen-854c5a0c');
+    // The site shows the kitchen picture, cropped from another; the yard one is only in the library.
+    const source = { file: 'static/assets/kitchen-0f0f0f0f.png', mime: 'image/png', bytes: 4, hash: '0f0f0f0f', width: 960, height: 640 };
+    assets.assets.kitchen = {
+      ...image('kitchen', 'kitchen-854c5a0c'),
+      edit: { rotate: 0, crop: { x: 0, y: 0, width: 480, height: 320 }, source }
+    };
     assets.assets.yard = image('yard', 'yard-1a2b3c4d');
     writeFileSync(assetsFile, JSON.stringify(assets));
     const site = JSON.parse(readFileSync(siteFile, 'utf8'));
@@ -226,13 +230,20 @@ describe('a backup ZIP file', () => {
     // damaged copy is never recorded as in it, though the picture isn't used.
     for (const f of ['kitchen-854c5a0c.png', 'kitchen-854c5a0c-768w.png', 'yard-1a2b3c4d.png', 'yard-1a2b3c4d-768w.png'])
       writeFileSync(join(project, 'static', 'assets', f), PNG);
+    // The picture it was cropped from too: its file again in a version from before the crop.
+    writeFileSync(join(project, source.file), PNG);
     writeFileSync(join(project, 'static', 'assets', 'yard-1a2b3c4d-480w.png'), PNG.subarray(0, 24));
     const whole = await writeBackup({ folder, name: 'storefront-backup-b.zip', capture: capture(project), scratch });
     expect(whole).not.toHaveProperty('lacking');
     expect(whole.held.filter((f) => f.startsWith('static/'))).toEqual(
-      ['kitchen-854c5a0c-480w.png', 'kitchen-854c5a0c-768w.png', 'kitchen-854c5a0c.png', 'yard-1a2b3c4d-768w.png', 'yard-1a2b3c4d.png'].map(
-        (f) => `static/assets/${f}`
-      )
+      [
+        'kitchen-0f0f0f0f.png',
+        'kitchen-854c5a0c-480w.png',
+        'kitchen-854c5a0c-768w.png',
+        'kitchen-854c5a0c.png',
+        'yard-1a2b3c4d-768w.png',
+        'yard-1a2b3c4d.png'
+      ].map((f) => `static/assets/${f}`)
     );
   });
 
@@ -819,6 +830,30 @@ describe('keeping the number of backups set', () => {
     const r = await pruneBackups(folder, [a, b, c], 1);
     expect(r.files.map((f) => f.name)).toEqual(['storefront-backup-a.zip', 'storefront-backup-c.zip']);
     expect(readdirSync(folder).sort()).toEqual(['storefront-backup-a.zip', 'storefront-backup-c.zip']);
+  });
+
+  it('keeps the backup that holds a file one of the newest lacks, though the newest doesn’t use it (#6530)', async () => {
+    const folder = temp('folder');
+    const picture = 'static/assets/kitchen-854c5a0c.png';
+    // A has the picture; B was made once its original went missing; C once a version without the picture was restored.
+    const files = [
+      made(put(folder, 'w1.zip', 1), [picture]),
+      made(put(folder, 'w2.zip', 2), [], [picture]),
+      made(put(folder, 'w3.zip', 3), [])
+    ];
+    let r = await pruneBackups(folder, files, 2);
+    expect(r.files.map((f) => f.name)).toEqual(['w1.zip', 'w2.zip', 'w3.zip']);
+    // Once B is no longer among the newest, A goes too.
+    r = await pruneBackups(folder, [...r.files, made(put(folder, 'w4.zip', 4), [])], 2);
+    expect(r.files.map((f) => f.name)).toEqual(['w3.zip', 'w4.zip']);
+    // One of the newest newer than B holds it: nothing more is kept.
+    const held = temp('held');
+    const again = [
+      made(put(held, 'x1.zip', 1), [picture]),
+      made(put(held, 'x2.zip', 2), [], [picture]),
+      made(put(held, 'x3.zip', 3), [picture])
+    ];
+    expect((await pruneBackups(held, again, 2)).files.map((f) => f.name)).toEqual(['x2.zip', 'x3.zip']);
   });
 
   it('takes the last recorded as the newest, whatever the clock or its name says', async () => {

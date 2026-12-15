@@ -283,6 +283,14 @@ async function backupContents(
       if (used[m.assetId]) paths.add(f);
     }
   }
+  const gone = async (rel: string) => {
+    try {
+      // A folder or a link in its place holds nothing to load either.
+      return !(await fs.lstat(safeJoin(dir, rel))).isFile();
+    } catch {
+      return true;
+    }
+  };
   // The others of the files findMissingAssetFiles looks at, as it looks at them: an original, and the smaller copies of
   // anything but a font.
   const held = new Set<string>();
@@ -290,19 +298,16 @@ async function backupContents(
     if (!a || !HELD_KINDS.has(a.kind) || typeof a.file !== 'string') continue;
     for (const f of [a.file, ...(a.kind === 'font' ? [] : (a.variants ?? []).map((v) => v?.file))])
       if (typeof f === 'string' && !unwhole.has(f)) held.add(f);
+    // A cropped or turned picture's source (#1932): its file again in a version from before the edit.
+    const source = a.edit?.source?.file;
+    if (typeof source === 'string' && !unwhole.has(source) && !(await gone(source))) held.add(source);
   }
   // A project code component whose file is gone (#6419): deleted outside the app, its code is only in the editor and in
   // older backups, whatever the watcher has said of it by the time they would be pruned.
-  const gone = async (rel: string) => {
-    try {
-      // A folder or a link in its place holds no code to load either.
-      return !(await fs.lstat(safeJoin(dir, rel))).isFile();
-    } catch {
-      return true;
-    }
-  };
-  for (const c of Object.values(state.components)) if (c.sourcePath && (await gone(c.sourcePath))) paths.add(c.sourcePath);
-  // Every document read, and each code component's file read: what reading the project found there.
+  for (const c of Object.values(state.components))
+    if (c.sourcePath && (await gone(c.sourcePath))) paths.add(c.sourcePath);
+    else if (c.sourcePath) held.add(c.sourcePath);
+  // Every document read: what reading the project found there.
   for (const rel of raw.keys()) if (!paths.has(rel)) held.add(rel);
   return { lacking: [...paths].sort(), held: [...held].sort() };
 }
@@ -517,11 +522,12 @@ export async function pruneBackups(
   // The newest still as they were written stay. None is read: a cloud drive may hold the older ones online only, and
   // reading them would download them all again.
   let good = 0;
-  // The files every backup kept so far was made without. For each, the newest backup made with it stays too, past the
-  // number kept (#6349): a backup made after a file went missing never displaces the last one that has it, whatever
-  // else that one lacks (#6475), and one that doesn't hold it (a backup of a version without it) never stands in for
-  // it (#6530).
-  let need: Set<string> | null = null;
+  // The files a backup kept as one of the newest was made without that none kept newer than it holds. For each, the
+  // newest backup that holds it stays too, past the number kept (#6349): a backup made after a file went missing never
+  // displaces the last one that has it, whatever else that one lacks (#6475), and one that doesn't hold it (a backup of
+  // a version without it) never stands in for it (#6530).
+  let need = new Set<string>();
+  const holding = new Set<string>();
   // Of those, the files a backup kept for them that couldn't be checked has, and those only such backups have (settle).
   const doubt = new Set<string>();
   const unsure = new Set<string>();
@@ -530,7 +536,7 @@ export async function pruneBackups(
     // Kept for files newer ones lack: read first, since only a backup still as it was made has them (#6433). Its size
     // and time say nothing of a byte changed in place since. One with files only unchecked ones have is read too, and
     // kept unless it is found damaged. None other is read.
-    const holds: boolean = !!need && hasSome(f, need);
+    const holds: boolean = hasSome(f, need);
     const surer: boolean = hasSome(f, unsure);
     const check: Checked | null = (holds || surer) && !signal?.aborted ? await checkBackup(file, f, stats.get(f)!, signal) : null;
     // Damaged since: forgotten, neither kept nor removed, as one changed in place is (asWritten).
@@ -541,9 +547,13 @@ export async function pruneBackups(
     const keep = keeping();
     const newest = !isBackupKeep(keep) || good < keep || !!signal?.aborted;
     if (newest || holds || surer) {
-      if (newest) good++;
+      if (newest) {
+        good++;
+        for (const p of f.lacking ?? []) if (!holding.has(p)) need.add(p);
+      }
       kept.push(f);
-      need = need ? settle(need, now, doubt, unsure) : new Set(f.lacking);
+      need = settle(need, now, doubt, unsure);
+      for (const p of f.held) if (!need.has(p)) holding.add(p);
       continue;
     }
     try {
