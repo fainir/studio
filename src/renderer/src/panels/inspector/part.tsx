@@ -8,6 +8,7 @@ import { findEntry } from '@shared/collections';
 import { usePanelHidden } from '../../lib/hideable';
 import { ownStatesOf, partStyleControls } from '@shared/styles';
 import { enclosingRepeatProp, itemLinkPairs, codeTakesOverrides, codeImportantProps, isHeaderMenuList } from '@engine/tree';
+import { unusedProps } from '@engine/unused-props';
 import { itemActionHidden, itemActionHiddenFields } from '@engine/item-actions';
 import { templateKindOf } from '@engine/storefront-templates';
 import { listEditLabel } from '../../lib/list-editor';
@@ -116,8 +117,11 @@ export function PartInspector({
   if (node.kind === 'element') pushB(node.link, 'link');
   if (node.kind === 'icon') pushB(node.icon, 'icon');
   // A component placed in the design (in one of its lists, say) shows what its values are bound to: the selected
-  // item's own fields, or the section's properties.
-  if (node.kind === 'instance') for (const v of Object.values(node.props)) pushB(v, 'value');
+  // item's own fields, or the section's properties. Not one it is given and nothing in it shows (#6508).
+  if (node.kind === 'instance') {
+    const unused = unusedProps(state, state.components[node.definitionId]);
+    for (const [k, v] of Object.entries(node.props)) if (!unused.includes(k)) pushB(v, 'value');
+  }
   const contentList = Object.entries(def.properties).find(
     ([, p]) => p.type === 'list' && bindings.some((b) => b.item && b.item in (p as { fields: object }).fields)
   )?.[0];
