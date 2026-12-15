@@ -14,8 +14,10 @@ import type { EditorialDeployGuard } from '../editorial/deploy';
 import type { listEndpoints } from '../project/endpoints';
 import type { ProjectSession } from '../project/session';
 import { opaqueOk } from '../remote/binding';
+import { publishedState } from '@engine/published-state';
+import { protectedRoutes, routeProtectionApplies } from '@shared/route-protection';
 import type { ProjectState } from '@shared/types';
-import type { PasswordHost } from '@shared/site-visibility';
+import { passwordProtected, type PasswordHost } from '@shared/site-visibility';
 import {
   isHostingPublishMode,
   type HostingBinding,
@@ -31,7 +33,7 @@ import {
   type HostingStage,
   type WebServerBackup
 } from '@shared/hosting';
-import type { HostingPublishing } from './hosting';
+import type { HostingState } from './hosting-state';
 import type { BrokenPagesStop, DeployHandoff } from './shared';
 
 /** What a publish was asked for, read from its request. */
@@ -60,7 +62,7 @@ export interface PublishAttempt {
   /** Gets the publish's log once it is known to go to a web server (#3334). */
   logged: { log?: WebServerLog };
   editorial: EditorialDeployGuard | undefined;
-  run: NonNullable<HostingPublishing['hostingRun']>;
+  run: NonNullable<HostingState['hostingRun']>;
   signal: AbortSignal;
   /** Every value it must never say: the user's secrets, the provider's token among them, once they are read. */
   secretValues: string[];
@@ -198,4 +200,15 @@ export function readPublishRequest(request: unknown, editorial: boolean): Publis
     preview,
     promote
   };
+}
+
+/**
+ * Whether `now` protects an address the website built from `built` doesn't (#5516): one turned on while it was built
+ * or sent, which would go live open. The whole site made Password protected meanwhile is one too.
+ */
+export function newlyProtected(built: ProjectState, now: ProjectState): boolean {
+  if (passwordProtected(now.site) && !passwordProtected(built.site)) return true;
+  if (!routeProtectionApplies(now.site)) return false;
+  const before = new Set(protectedRoutes(publishedState(built)));
+  return protectedRoutes(publishedState(now)).some((route) => !before.has(route));
 }
