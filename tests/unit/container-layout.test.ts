@@ -405,7 +405,13 @@ describe('column sizes chosen for a twelve-column split (#6505)', () => {
   /** The rule a selector gets inside the @media block for `query`, or outside every block for null. */
   const ruleIn = (text: string, query: string | null, selector: string) => {
     const block = /@media ([^{]+) \{\n([\s\S]*?)\n\}/g;
-    const body = query === null ? text.replace(block, '') : [...text.matchAll(block)].filter((m) => m[1] === query).map((m) => m[2]).join('\n');
+    const body =
+      query === null
+        ? text.replace(block, '')
+        : [...text.matchAll(block)]
+            .filter((m) => m[1] === query)
+            .map((m) => m[2])
+            .join('\n');
     const at = body.indexOf(`${selector} {`);
     return at < 0 ? '' : body.slice(at, body.indexOf('}', at));
   };

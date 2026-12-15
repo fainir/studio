@@ -724,7 +724,10 @@ export function DefinitionNodeInspector({
                 const restore = value === null ? original?.[styleScopeKey(scope, inState)]?.[property] : undefined;
                 const along = styleChangesWith(owner, node.id, scope, property, restore ?? value, inState);
                 return commitOps(
-                  [{ type: 'node.setStyle', owner, nodeId: node.id, ...styleAt(scope, inState), property, value: restore ?? value }, ...along],
+                  [
+                    { type: 'node.setStyle', owner, nodeId: node.id, ...styleAt(scope, inState), property, value: restore ?? value },
+                    ...along
+                  ],
                   styleLabel(state, property, refTo(owner, node.id), undefined, restore ?? value, inState),
                   along.length
                     ? undefined
