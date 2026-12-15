@@ -1,5 +1,5 @@
 /**
- * The theme catalogue index (#4979): the one list of published theme releases that builder-themes' CI writes and signs
+ * The theme catalogue index (#4979): the one list of published theme releases that studio-themes' CI writes and signs
  * and the app fetches and trusts. It tells the app which releases it may install, and lets a person browse the themes
  * and the kinds of site each one offers before anything downloads.
  *
@@ -18,7 +18,7 @@ export const CATALOGUE_INDEX_FORMAT = 1;
  * The most the pictures an index lists may be (#5139), which the picture fetcher (main/packs/catalogue-images.ts) reads
  * no more than:
  * - `bytes`: any picture, a cover or a render. The fetcher refuses a heavier cover when it is asked for; the index
- *   refuses a heavier render, so builder-themes can never publish one too heavy for the app to fetch;
+ *   refuses a heavier render, so studio-themes can never publish one too heavy for the app to fetch;
  * - a render is a whole page at its viewport's capture width in pixels (`renderWidth`: its CSS width times its
  *   density, CAPTURE_VIEWPORTS, #5211) and at most `renderHeight` pixels tall, the most a WebP picture can be: a page
  *   taller than that is cut there.
@@ -33,7 +33,7 @@ export const CATALOGUE_PICTURE_LIMITS = {
 } as const;
 
 /**
- * The file builder-themes publishes: the index and its signature as one object, so a cache can never pair an index
+ * The file studio-themes publishes: the index and its signature as one object, so a cache can never pair an index
  * with another's signature. The signature covers the exact bytes `payload` decodes to, and only those bytes are read.
  */
 export interface SignedCatalogueIndex {
@@ -89,8 +89,8 @@ export interface CatalogueTheme {
   license: string;
   tags: string[];
   /**
-   * Its releases, in any order. The format takes any number, listed or archived; builder-themes publishes each theme's
-   * current release alone, so a new release replaces the one before it (docs/themes.md, "What builder-themes publishes").
+   * Its releases, in any order. The format takes any number, listed or archived; studio-themes publishes each theme's
+   * current release alone, so a new release replaces the one before it (docs/themes.md, "What studio-themes publishes").
    */
   releases: CatalogueRelease[];
   /**
@@ -99,7 +99,7 @@ export interface CatalogueTheme {
    */
   firstPublishedAt?: string;
   /**
-   * Its editorial priority (#5566), from 0 to 10, higher first, as builder-themes' `catalogue/ratings.json` gives it:
+   * Its editorial priority (#5566), from 0 to 10, higher first, as studio-themes' `catalogue/ratings.json` gives it:
    * what orders the catalogue's themes after its featured designs, and settles ties between designs a search finds as
    * closely. Any finite decimal in that range, kept at full precision. Never a review score, and never shown. Absent
    * when the index doesn't rate the theme. On the theme rather than a release, so a new index can move a theme without

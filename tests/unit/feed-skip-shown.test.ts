@@ -63,7 +63,7 @@ function blog(): ProjectState {
   );
 }
 
-/** The theme's Posts with the choice to leave out what is shown above it, as builder-themes declares it. */
+/** The theme's Posts with the choice to leave out what is shown above it, as studio-themes declares it. */
 function withSkip(s: ProjectState): ProjectState {
   const def = Object.values(s.components).find((d) => d.componentId === 'blog.posts');
   if (!def) return s;

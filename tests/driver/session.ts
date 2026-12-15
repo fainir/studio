@@ -530,7 +530,7 @@ export interface SessionPaths {
 
 /**
  * The variable in the driver's own environment naming development theme folders for its sessions (#3781): folders as
- * SITEORIGIN_DEV_PACKS takes them, each holding release folders (builder-themes' `npm run builder:check` names its
+ * SITEORIGIN_DEV_PACKS takes them, each holding release folders (studio-themes' `npm run studio:check` names its
  * build). Set by whoever starts the driver, never by a request, as SITEORIGIN_DRIVER_LIVE is: a development release
  * brings code of its own, which runs unsigned.
  */
