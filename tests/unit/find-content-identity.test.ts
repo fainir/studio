@@ -282,3 +282,61 @@ describe('Find and replace in a local business’s service area (#2161)', () => 
     expect(publishedBy(findContent(s, 'Bærum'))).toEqual([]);
   });
 });
+
+describe('Find and replace in a local business’s postal address and price range (#6372)', () => {
+  const OLD = '5 Fig Tree Mews';
+  const NEW = '18 Pepper Grove';
+  const moved = () =>
+    applyOperations(business(), [
+      {
+        type: 'site.update',
+        identity: {
+          address: `${OLD}, Gardens, Cape Town`,
+          streetAddress: `${OLD}, Gardens`,
+          addressLocality: 'Cape Town',
+          addressRegion: 'Western Cape',
+          postalCode: '8001',
+          addressCountry: 'ZA',
+          priceRange: 'R2,625–R26,500'
+        }
+      }
+    ]).state;
+
+  it('finds each part and the price range, named as Site details names them', () => {
+    const s = moved();
+    const found = (q: string) => publishedBy(findContent(s, q, { matchCase: true })).map((m) => m.field.label);
+    expect(found(OLD)).toEqual(['Address', 'Street address']);
+    expect(found('Cape Town')).toEqual(['Address', 'City or locality']);
+    expect(found('Western Cape')).toEqual(['Region']);
+    expect(found('8001')).toEqual(['Postal code']);
+    expect(found('ZA')).toEqual(['Country']);
+    expect(found('26,500')).toEqual(['Price range']);
+  });
+
+  it('replaces the street in the address line and in the structured data’s street, each keeping its own form', () => {
+    const s = moved();
+    const { plan, after } = replaced(s, findContent(s, OLD), NEW);
+    expect(plan.operations[0]).toMatchObject({
+      type: 'site.update',
+      identity: { address: `${NEW}, Gardens, Cape Town`, streetAddress: `${NEW}, Gardens` }
+    });
+    expect(sitePublisher(after.site, () => true).postalAddress).toMatchObject({
+      streetAddress: `${NEW}, Gardens`,
+      addressLocality: 'Cape Town'
+    });
+    expect(findContent(after, OLD)).toEqual([]);
+  });
+
+  it('replaces the price range', () => {
+    const s = moved();
+    const { after } = replaced(s, findContent(s, 'R26,500'), 'R29,500');
+    expect(sitePublisher(after.site, () => true).priceRange).toBe('R2,625–R29,500');
+  });
+
+  it('reads none of them for another kind of publisher, which does not publish them', () => {
+    const s = moved();
+    const org = { ...s, site: { ...s.site, identity: { ...s.site.identity!, kind: 'Organization' as const } } };
+    expect(publishedBy(findContent(org, 'Western Cape'))).toEqual([]);
+    expect(publishedBy(findContent(org, '26,500'))).toEqual([]);
+  });
+});
