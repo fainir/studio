@@ -84,6 +84,8 @@ interface Kept {
    * file that could not be read is never written over, since that would lose the drafts in it.
    */
   loaded: Promise<void> | null;
+  /** Versions a move is taking out of the file right now: a write does not read them back from it. */
+  removing: Map<string, number>;
   /** The file has been read (or found missing): until then nothing is put and no write is made. */
   ready: boolean;
   /** The file is behind what is kept: a write is wanted. */
@@ -128,6 +130,7 @@ export class KeptDraftStore {
         loaded: null,
         ready: false,
         dirty: false,
+        removing: new Map(),
         writes: Promise.resolve(),
         pending: 0
       };
@@ -227,7 +230,7 @@ export class KeptDraftStore {
           if (!found) throw new Error('The kept drafts file could not be read.');
           let added = false;
           for (const d of found) {
-            if ((k.dropped.get(d.id) ?? -1) >= d.seq || (k.drafts.get(d.id)?.seq ?? -1) >= d.seq) continue;
+            if ((k.dropped.get(d.id) ?? -1) >= d.seq || (k.removing.get(d.id) ?? -1) >= d.seq || (k.drafts.get(d.id)?.seq ?? -1) >= d.seq) continue;
             k.drafts.set(d.id, d);
             added = true;
           }
@@ -364,14 +367,22 @@ export class KeptDraftStore {
     }
     // Only what was moved leaves: a version kept in `from` meanwhile stays there.
     const left = moving.filter((d) => a.drafts.get(d.id) === d);
-    for (const d of left) a.drafts.delete(d.id);
+    for (const d of left) {
+      a.drafts.delete(d.id);
+      a.removing.set(d.id, d.seq);
+    }
     try {
       await this.write(a);
+      for (const d of left) if (a.removing.get(d.id) === d.seq) a.removing.delete(d.id);
     } catch (e) {
+      for (const d of left) if (a.removing.get(d.id) === d.seq) a.removing.delete(d.id);
       // Still in `from`'s file: kept there alone, so no copy outlives the draft discarded in either folder.
       for (const d of left) if (!a.drafts.has(d.id)) a.drafts.set(d.id, d);
       unmove();
+      // The file of `to` has them: taking them out must not read them back from it.
+      for (const d of moving) if (!b.drafts.has(d.id)) b.removing.set(d.id, d.seq);
       await this.write(b).catch(() => undefined);
+      for (const d of moving) if (b.removing.get(d.id) === d.seq) b.removing.delete(d.id);
       throw e;
     }
     return { moved: moving.map((d) => d.id), behind };
