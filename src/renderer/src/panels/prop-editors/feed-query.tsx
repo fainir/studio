@@ -3,7 +3,8 @@ import { useStore } from '../../store';
 import { contentMode } from '../../lib/content-mode';
 import { Field } from '../../components/ui';
 import { type EntryQuery, feedCollection, publishedEntries, pinState, termsNamed } from '@shared/entry-feed';
-import { entryTitleCounts, entryPickerLabel, findEntry, isDraftEntry } from '@shared/collections';
+import { entryTitleCounts, entryPickerLabel, findEntry } from '@shared/collections';
+import { scheduledMoment } from '@shared/dates';
 import { sampleQuery } from '@shared/model';
 
 /** The properties of a post feed's placement that name a collection, its terms and a pinned entry, chosen by name (see FeedQueryField). */
@@ -71,6 +72,7 @@ export function FeedQueryField({
     const listed = collection ? publishedEntries(state, collection) : [];
     const titles = collection ? entryTitleCounts(collection) : undefined;
     options = [{ value: '', label: 'Automatic' }, ...listed.map((e) => ({ value: e.id, label: entryPickerLabel(collection!, e, titles) }))];
+    const pin = pinState(state, { ...query, entry: current }, where);
     if (current && !listed.some((e) => e.id === current)) {
       // A pin that cannot show stays selected, saying why, until another is chosen or it is set back to automatic.
       const found = findEntry(state, current);
@@ -78,22 +80,25 @@ export function FeedQueryField({
         ? 'no longer exists'
         : found.collection.settings.id !== collection?.settings.id
           ? `in ${found.collection.settings.name}`
-          : isDraftEntry(found.entry)
+          : pin === 'draft'
             ? 'draft'
-            : 'no page on the site';
+            : pin === 'unlisted'
+              ? 'no page on the site'
+              : 'scheduled';
       options.push({ value: current, label: `${found ? `“${found.entry.title}”` : `“${current}”`} (${why})` });
     }
-    const pin = pinState(state, { ...query, entry: current }, where);
     hint =
       pin === 'shown'
         ? 'Shown in place of the automatic choice, whatever the category and tag.'
         : pin === 'here'
           ? 'Left out on its own page; shown on the layout’s other entries’ pages.'
-          : current
-            ? `It cannot show here, so the section is empty${locked ? '.' : ': choose another, or Automatic.'}`
-            : collection && !listed.length
-              ? `Nothing in ${collection.settings.name} is published yet.`
-              : undefined;
+          : pin === 'scheduled'
+            ? `Scheduled for ${scheduledMoment(findEntry(state, current)?.entry.publishAt, state.site.language)}. The first publish after that includes it. The section is empty until then${locked ? '.' : ': to fill it sooner, choose another, or Automatic.'}`
+            : current
+              ? `It cannot show here, so the section is empty${locked ? '.' : ': choose another, or Automatic.'}`
+              : collection && !listed.length
+                ? `Nothing in ${collection.settings.name} is published yet.`
+                : undefined;
   } else {
     // With no collection (none at all, or one that is not there) there is nothing to filter: the list above says so
     // and offers the fix.

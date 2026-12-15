@@ -11,6 +11,7 @@ import type { InstanceNode, ListProp, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { entryQuery } from '@shared/entry-feed';
+import { scheduledMoment } from '@shared/dates';
 import { contentModeRefusal } from '@pipeline/content-mode';
 import { getTree } from '@engine/tree';
 
@@ -41,6 +42,7 @@ beforeAll(async () => {
   entryFields = await load('../../src/renderer/src/panels/EntryFields');
 });
 
+const LATER = '2999-03-03T09:00:00+00:00';
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const post = (entryId: string, title: string, draft = false): EditOperation =>
   ({
@@ -59,7 +61,9 @@ function placed(props: Record<string, unknown>, mode: 'content' | 'full') {
     createStarterState('business', 'Riverside Studio', false),
     { type: 'collection.create', collectionId: 'posts' } as EditOperation,
     post('en_kiln', 'New kiln'),
-    post('en_plans', 'Secret plans', true)
+    post('en_plans', 'Secret plans', true),
+    post('en_later', 'Spring show'),
+    { type: 'entry.update', collectionId: 'posts', entryId: 'en_later', publishAt: LATER } as EditOperation
   );
   // A category and a tag to choose between: a picker with nothing but its default is unavailable either way.
   const { settings } = s.collections!.posts;
@@ -133,6 +137,23 @@ describe('a post feed in Content mode', () => {
     expect(html).toContain('Unlock design editing to change the pinned entry.');
     expect(html).not.toContain('Choose another');
     expect(buttons(html)).toEqual(['Open in Content']);
+  });
+
+  it('says when a scheduled pin is due, in the list and the picker, without calling it a draft', () => {
+    const due = scheduledMoment(LATER, 'en');
+    const said = `is scheduled for ${due}. The first publish after that includes it.`;
+    const full = list({ entry: 'en_later' }, 'full');
+    expect(full).toContain(`“Spring show”, ${said}`);
+    expect(full).toContain('To fill the section sooner, choose another under Pinned entry, or use the automatic choice.');
+    expect(full).not.toContain('draft. Publish');
+    expect(buttons(full)).toEqual(['Use automatic']);
+    const locked = list({ entry: 'en_later' }, 'content');
+    expect(locked).toContain(`“Spring show”, ${said}`);
+    expect(buttons(locked)).toEqual(['Open in Content']);
+    const choice = picker('entry', { entry: 'en_later' }, 'full');
+    expect(choice).toContain('“Spring show” (scheduled)');
+    expect(choice).not.toContain('(draft)');
+    expect(choice).toContain(`Scheduled for ${due}. The first publish after that includes it.`);
   });
 
   it('offers nothing for a pin that no longer exists', () => {

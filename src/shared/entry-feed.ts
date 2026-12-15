@@ -35,6 +35,7 @@ import {
 } from './collections';
 import { cardPicture, entryFieldPresent, entryFieldValue, type EntryReadContext } from './entry-fields';
 import { neverShows } from './layer-visibility';
+import { instantMs } from './dates';
 
 /** The properties a placement of an entry feed chooses its entries with. */
 export const ENTRY_QUERY_PROPS = ['collection', 'category', 'tag', 'entry', 'count', 'skipShown'] as const;
@@ -275,11 +276,12 @@ export function publishedEntries(state: ProjectState, collection: Collection): E
 /**
  * Where a feed's pinned entry stands: `none` with no pin; `shown` when the feed shows it; else why it cannot show:
  * `missing` (no entry has that ID), `elsewhere` (it is in another collection than the feed's, or the feed has none),
- * `draft`, `unlisted` (published, but at no address the site can have) or `here` (it is the entry whose page the feed
- * is on, which a feed leaves out). A pin that cannot show leaves the feed empty rather than putting another entry in
+ * `draft`, `unlisted` (at no address the site can have), `here` (it is the entry whose page the feed is on, which a feed
+ * leaves out) or `scheduled` (out of drafts, and shown once its time has come; one whose stored time names no moment
+ * never is, and stays `draft`). A pin that cannot show leaves the feed empty rather than putting another entry in
  * its place, and is kept, so the entry comes back when it can show again.
  */
-export type PinState = 'none' | 'shown' | 'missing' | 'elsewhere' | 'draft' | 'unlisted' | 'here';
+export type PinState = 'none' | 'shown' | 'missing' | 'elsewhere' | 'draft' | 'unlisted' | 'here' | 'scheduled';
 
 export function pinState(
   state: ProjectState,
@@ -291,9 +293,12 @@ export function pinState(
   if (!found) return 'missing';
   const collection = feedCollection(state, query, place);
   if (!collection || found.collection.settings?.id !== collection.settings?.id) return 'elsewhere';
-  if (isDraftEntry(found.entry)) return 'draft';
-  if (!publishedEntries(state, collection).some((e) => e.id === found.entry.id)) return 'unlisted';
-  return place.entry?.entryId === found.entry.id ? 'here' : 'shown';
+  const held = isDraftEntry(found.entry);
+  if (held && (found.entry.draft !== false || instantMs(found.entry.publishAt) === undefined)) return 'draft';
+  if (!siteEntries(state).some((e) => e.collection.settings.id === collection.settings.id && e.entry.id === found.entry.id))
+    return 'unlisted';
+  if (place.entry?.entryId === found.entry.id) return 'here';
+  return held ? 'scheduled' : 'shown';
 }
 
 /** The entries an entry feed lists, in the collection's order, at most `max` (the list's own limit) and the query's `count`. */
