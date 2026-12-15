@@ -243,12 +243,31 @@ describe('kept drafts on this computer', () => {
 
     it('takes a draft dropped while its file could not be read out of the file once it can be, without another change', async () => {
       await kept();
+      await new KeptDraftStore(root).put(project, draft('text', 1, 'Take the last ferry 237.', 2));
       const fault = failReads();
       const store = new KeptDraftStore(root);
       await store.drop(project, 'heading', 3);
       fault.restore();
+      // Quitting while the file is read again waits for the drop to reach it.
+      const listing = store.list(project);
+      expect(store.busy).toBe(true);
+      await store.settled();
+      expect(await texts(new KeptDraftStore(root))).toEqual(['text:Take the last ferry 237.']);
+      expect((await listing).map((d) => d.id)).toEqual(['text']);
+    });
+
+    it('tries again to take a dropped draft out of the file when the drop is asked for again', async () => {
+      await kept();
+      const fault = failReads();
+      const store = new KeptDraftStore(root);
+      await store.drop(project, 'heading', 3);
+      fault.restore();
+      const rm = vi.spyOn(fsp, 'rm').mockRejectedValueOnce(Object.assign(new Error('EBUSY'), { code: 'EBUSY' }));
       expect(await texts(store)).toEqual([]);
       await store.settled();
+      expect(readdirSync(root)).toHaveLength(1);
+      await store.drop(project, 'heading', 3);
+      expect(rm).toHaveBeenCalledTimes(2);
       expect(readdirSync(root)).toEqual([]);
     });
 

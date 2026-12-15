@@ -135,24 +135,27 @@ export class KeptDraftStore {
     }
     if (!k.loaded) {
       const into = k;
-      k.loaded = (async () => {
-        // A moment's failure (a disk or a permission briefly withheld) is tried again at once.
-        const found = (await this.read(key, project)) ?? (await this.read(key, project));
-        if (!found) {
-          // Nothing is known of what the file keeps: the next call reads it again, and nothing writes over it meanwhile.
-          into.loaded = null;
-          return;
-        }
-        into.ready = true;
-        // Drafts dropped while the file could not be read stay dropped, in the file too.
-        let gone = false;
-        for (const d of found) {
-          if ((into.dropped.get(d.id) ?? -1) >= d.seq) gone = true;
-          else if (!into.drafts.has(d.id)) into.drafts.set(d.id, d);
-        }
-        trimDropped(into);
-        if (gone) void this.write(into).catch(() => undefined);
-      })();
+      // Counted as under way, so that closing or quitting waits for what it writes (a drop made while it could not be read).
+      k.loaded = this.track(
+        (async () => {
+          // A moment's failure (a disk or a permission briefly withheld) is tried again at once.
+          const found = (await this.read(key, project)) ?? (await this.read(key, project));
+          if (!found) {
+            // Nothing is known of what the file keeps: the next call reads it again, and nothing writes over it meanwhile.
+            into.loaded = null;
+            return;
+          }
+          into.ready = true;
+          // Drafts dropped while the file could not be read stay dropped, in the file too.
+          let gone = false;
+          for (const d of found) {
+            if ((into.dropped.get(d.id) ?? -1) >= d.seq) gone = true;
+            else if (!into.drafts.has(d.id)) into.drafts.set(d.id, d);
+          }
+          trimDropped(into);
+          if (gone) void this.write(into).catch(() => undefined);
+        })()
+      );
     }
     return k;
   }
@@ -272,7 +275,11 @@ export class KeptDraftStore {
     // The file is read again before any change: the drop is applied to what it finds then.
     if (!k.ready) return;
     const d = k.drafts.get(id);
-    if (!d || d.seq > limit) return;
+    if (!d || d.seq > limit) {
+      // A write that failed before (taking a draft dropped meanwhile out of the file) is tried again.
+      if (!d && k.dirty) await this.write(k).catch(() => undefined);
+      return;
+    }
     k.drafts.delete(id);
     await this.write(k).catch(() => undefined);
   }
