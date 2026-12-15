@@ -79,7 +79,7 @@ async function doubleClick(node: string, word: string, at = 2): Promise<Message>
   return (await messages()).slice(before).find((m) => m.type === 'dblclick')!;
 }
 
-/** The editor's answer to a double-click on text it lets the author edit there (Canvas.tsx does the same). */
+/** The editor's answer to a double-click on text it lets the author edit there (useTextEditing does the same). */
 async function answer(dbl: Message, hit: string | null = dbl.payload.hit ?? null, extra: Record<string, unknown> = {}) {
   const desc = dbl.payload.chain![0];
   const editId = `e-${Math.random().toString(36).slice(2)}`;

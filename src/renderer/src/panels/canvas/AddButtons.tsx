@@ -49,7 +49,7 @@ export function AddButtons(canvas: {
                 onFocus={() => (addFocused.current = true)}
                 onBlur={(e) => {
                   addFocused.current = false;
-                  // Gone with its focus (its hover moved on): focus goes to the canvas, as below.
+                  // Gone with its focus (its hover moved on): focus goes to the canvas.
                   const el = e.currentTarget;
                   requestAnimationFrame(() => {
                     const a = document.activeElement;

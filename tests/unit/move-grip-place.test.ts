@@ -181,6 +181,7 @@ describe('the grip on the selection’s outline', () => {
   it('is offered by the same rule as the toolbar’s grip, and calls the same pickup', () => {
     // The outline's grip and the toolbar's are one gesture (#4074): the same offer (gripOffered) and the same onGrip,
     // so the drop targets, refusals, Escape and the one undo step are the toolbar's own.
+    const canvas = readFileSync('src/renderer/src/panels/Canvas.tsx', 'utf8');
     const controls = readFileSync('src/renderer/src/panels/canvas/overlayControls.ts', 'utf8');
     const marks = readFileSync('src/renderer/src/panels/canvas/PageMarks.tsx', 'utf8');
     const chrome = readFileSync('src/renderer/src/panels/canvas/SelectionChrome.tsx', 'utf8');
@@ -190,6 +191,9 @@ describe('the grip on the selection’s outline', () => {
     expect(controls).toMatch(
       /gripOffered\(\s*structure,\s*state,\s*selection,\s*siblings\(state, structuralTarget\(selection\)\),\s*canMoveSelection,/
     );
+    const drawn = canvas.match(/<PageMarks\s([^>]*)\/>/)?.[1] ?? '';
+    expect(drawn).toContain('moves={moves}');
+    expect(drawn).toContain('controls={controls}');
     expect(marks).toMatch(/<OutlineGrip place=\{placeGrip\} onGrip=\{onGrip\} \/>/);
     expect(chrome).toMatch(/data-testid="canvas-move-grip"\s+onPointerDown=\{\(e\) => e\.button === 0 && onGrip\(e\)\}/);
   });

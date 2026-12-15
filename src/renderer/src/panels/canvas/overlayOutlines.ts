@@ -139,8 +139,8 @@ export function overlayOutlines(canvas: {
       : [];
   const hovering = hover && !sameRef(hover, selection) && !reorder && !dragging && !menu.isOpen;
   const firstSel = selBoxes[0];
-  // What the page draws of the selection's outline while it scrolls: the plain outline only, as drawn below (no repeated
-  // items dimmed, nothing moved, placed, typed or arriving), and not while a control on it is in use.
+  // What the page draws of the selection's outline while it scrolls: the plain outline only, as OutlineMarks draws it (no
+  // repeated items dimmed, nothing moved, placed, typed or arriving), and not while a control on it is in use.
   const plainInk =
     selBoxes.length > 0 &&
     !selHair.some(Boolean) &&

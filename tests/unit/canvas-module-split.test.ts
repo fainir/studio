@@ -5,7 +5,7 @@
  * can be read.
  */
 import { readdirSync, readFileSync } from 'node:fs';
-import { basename, resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 // The canvas reads the platform as it loads, for how its shortcuts are written.
@@ -39,21 +39,34 @@ describe('Canvas.tsx after the split', () => {
     expect(over).toEqual(NOT_YET_SPLIT);
   });
 
+  // A test that reads a view's source holds only while the canvas draws that view.
+  it('draws every view that takes the canvas’s own groups', () => {
+    const source = readFileSync(resolve(`${DIR}/../Canvas.tsx`), 'utf8');
+    const views = readdirSync(DIR).flatMap((f) =>
+      [...readFileSync(resolve(DIR, f), 'utf8').matchAll(/^export function ([A-Z]\w*)\(canvas: \{/gm)].map((m) => m[1])
+    );
+    expect(views).toEqual(expect.arrayContaining(['PageMarks', 'PreviewingBar', 'SelectionToolbar']));
+    expect(views.filter((view) => !new RegExp(`<${view}\\s`).test(source))).toEqual([]);
+  });
+
   it('keeps the pieces free of imports back into the canvas and of cycles between them', () => {
     const files = readdirSync(DIR).filter((f) => /\.tsx?$/.test(f));
     expect(files.length).toBeGreaterThan(5);
+    // Every import by the file it names, however it is written: relative or through the alias, with its extension or not.
+    const bare = (path: string) => path.replace(/\.tsx?$/, '');
+    const named = (from: string, spec: string) =>
+      bare(spec.startsWith('@renderer/') ? resolve('src/renderer/src', spec.slice(10)) : resolve(dirname(from), spec));
     const graph = new Map<string, string[]>();
     for (const file of files) {
-      const source = readFileSync(resolve(DIR, file), 'utf8');
-      const targets = [...source.matchAll(/(?:from|import)\s*'(\.[^']*)'/g)].map((m) => m[1]);
-      // `../Canvas` or `../Canvas.tsx` would be the canvas itself, imported for its exports or for its effects.
-      expect(
-        targets.filter((t) => /^\.\.\/Canvas(\.tsx)?$/.test(t)),
-        file
-      ).toEqual([]);
+      const path = resolve(DIR, file);
+      const specs = [...readFileSync(path, 'utf8').matchAll(/(?:\bfrom|\bimport)\s*\(?\s*['"]((?:\.|@renderer\/)[^'"]*)['"]/g)].map(
+        (m) => m[1]
+      );
+      const targets = specs.map((spec) => named(path, spec));
+      expect(targets, file).not.toContain(resolve(DIR, '../Canvas'));
       graph.set(
-        file.replace(/\.tsx?$/, ''),
-        targets.filter((t) => t.startsWith('./')).map((t) => t.slice(2))
+        bare(path),
+        targets.filter((t) => dirname(t) === DIR)
       );
     }
     const state = new Map<string, 'open' | 'done'>();
