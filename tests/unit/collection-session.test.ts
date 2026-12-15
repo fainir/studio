@@ -545,6 +545,82 @@ describe('collections on disk', () => {
     expect(Object.values(s.state.pages).some((p) => p.route === '/blog/launch/')).toBe(false);
   });
 
+  // An entry copied in once the journal of a change that removes its collection is on disk, before any file goes: the
+  // change stops before the settings, and finishing it keeps them with the entry, so the project opens and backs up.
+  it.each([
+    [
+      'a collection removal',
+      async (s: ProjectSession) => {
+        await ok(s.apply({ operations: blog }, { label: 'Start the blog' }));
+        return s.apply({ operations: [{ type: 'collection.remove', collectionId: 'posts' }] }, { label: 'Delete Posts' });
+      }
+    ],
+    [
+      'an Undo of the step that created the collection',
+      async (s: ProjectSession) => {
+        await ok(s.apply({ operations: blog }, { label: 'Start the blog' }));
+        return s.undo();
+      }
+    ],
+    [
+      'a restore of a version from before the collection',
+      async (s: ProjectSession) => {
+        const saved = await s.saveVersion('Before the blog');
+        expect(saved.ok).toBe(true);
+        await ok(s.apply({ operations: blog }, { label: 'Start the blog' }));
+        const { review } = (await s.reviewVersion(saved.id!)) as { review: { revision: number } };
+        const r = (await s.restoreVersion(saved.id!, review.revision)) as { ok: boolean; message?: string };
+        // Told as an edit's result is, which a restore's message stands in for.
+        return { ok: r.ok, error: r.message === undefined ? undefined : { code: 'CONFLICT', message: r.message } };
+      }
+    ]
+  ])('keeps a collection whose entry arrived while %s removed it (#6486)', async (_, change) => {
+    const { dir, s } = await make();
+    const island = {
+      schemaVersion: SCHEMA_VERSION,
+      id: 'en_island',
+      slug: 'island',
+      title: 'Island',
+      publishedAt: '2026-01-01',
+      draft: true,
+      terms: {},
+      values: {},
+      body: []
+    };
+    const session = s as unknown as { placeJournal: (j: { deletes: Array<{ path: string }> }, ...rest: unknown[]) => Promise<void> };
+    const placeJournal = session.placeJournal.bind(s);
+    session.placeJournal = async (j, ...rest) => {
+      await placeJournal(j, ...rest);
+      if (!j.deletes.some((d) => d.path === `${POSTS}/collection.json`)) return;
+      session.placeJournal = placeJournal;
+      writeFileSync(join(dir, `${POSTS}/entries/en_island.json`), JSON.stringify(island, null, 2) + '\n');
+    };
+    const r = await change(s);
+    expect(session.placeJournal).toBe(placeJournal);
+    // Never told it saved: the change stopped part way, with its journal left to finish, and the author is told why.
+    expect(r).toMatchObject({
+      ok: false,
+      error: {
+        code: 'CONFLICT',
+        message: expect.stringMatching(/^An entry was added outside .* the collection is kept with that entry\.$/)
+      }
+    });
+    expect(s.saveFailure?.kind).toBe('unfinished');
+    expect(existsSync(join(dir, '.siteorigin', 'journal.json'))).toBe(true);
+    // The entries it removed are gone; the one that arrived keeps its collection.
+    expect(readdirSync(join(dir, POSTS, 'entries'))).toEqual(['en_island.json']);
+    expect(read(dir, `${POSTS}/collection.json`).id).toBe('posts');
+    // Finishing the save keeps both, as reopening does.
+    expect(await s.retrySave()).toMatchObject({ ok: true, finished: true });
+    expect(s.saveFailure).toBeNull();
+    expect(existsSync(join(dir, '.siteorigin', 'journal.json'))).toBe(false);
+    expect(Object.keys(s.state.collections.posts.entries)).toEqual(['en_island']);
+    await s.close();
+    const again = await ProjectSession.open(dir, 'again');
+    open.push(again);
+    expect(Object.keys(again.state.collections.posts.entries)).toEqual(['en_island']);
+  });
+
   it('waits for a source attached to the collection outside the app before editing one of its entries (#673)', async () => {
     const { dir, s } = await make();
     await ok(s.apply({ operations: blog }, { label: 'Start' }));

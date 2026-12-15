@@ -78,6 +78,7 @@ import {
   converterPathOf,
   CUSTOM_SOURCE_RE,
   DOC_DIR,
+  entryOnDisk,
   stateToAuthoredSources,
   stateToDocs
 } from './documents';
@@ -101,6 +102,7 @@ import type {
 } from './session-types';
 import {
   DiskConflictError,
+  EntryArrivedError,
   GuardRefusal,
   historyText,
   LOCAL_DIR,
@@ -704,6 +706,12 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
         for (const path of opts.absent ?? []) if (Object.hasOwn(changed, path)) await unchangedOnDisk(path);
         for (const d of deletes) {
           await unchangedOnDisk(d.path);
+          // A collection's settings go only once none of its entries is left: one added outside the app since this change
+          // read the project (while its journal took its place, say) would be left without its collection, which stops
+          // the project opening (#6486). The save stops before them, its journal kept: finishing it keeps them.
+          const settingsOf = collectionPathOf(d.path);
+          const arrived = settingsOf && settingsOf.entryId === undefined ? await entryOnDisk(session.dir, settingsOf.collectionId) : null;
+          if (arrived) throw new EntryArrivedError(arrived);
           await session.removeCanonical(d.path);
           session.landing?.add(d.path);
           installed++;
