@@ -3063,7 +3063,7 @@ export function ExportModal() {
             <ContentModeSetting
               disabled={!!busy || sideBusy}
               label="Lock design"
-              hint="Locks this project’s design now, not only the export. People can still change words, pictures, SEO and posts, but not the layout or styles."
+              hint="Locks this project’s design now, not only the export: only words, pictures, SEO and posts can change."
             />
           </div>
         </div>
