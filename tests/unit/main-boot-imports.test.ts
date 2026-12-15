@@ -61,6 +61,9 @@ describe('what the main process evaluates before its window', () => {
     expect(files).not.toContain('src/main/starter-page.ts');
     expect(files).not.toContain('src/agent/orchestrator.ts');
     expect(files).not.toContain('src/agent/tools.ts');
+    // Nor the modules behind it: every tool's arguments and the sets a run is offered.
+    expect(files).not.toContain('src/agent/tool-args.ts');
+    expect(files).not.toContain('src/agent/run-tools.ts');
     expect(files).not.toContain('src/agent/theme-update.ts');
     expect(files).not.toContain('src/agent/context.ts');
     expect(files).not.toContain('src/agent/component-inspection.ts');
