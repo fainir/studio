@@ -19,6 +19,8 @@ const { validateOperation } = await import('@shared/ops');
 const { WORDPRESS_MIGRATION_FILE, wordpressMigrationDocProblem } = await import('@shared/wordpress-migration');
 const { createStarterState } = await import('@catalogue/starters');
 const { applyOperations } = await import('@pipeline/apply');
+const { migrationParity } = await import('@generator/migration-parity');
+const { migrationRedirects } = await import('@engine/migration-redirects');
 const { contentModeRefusal } = await import('@pipeline/content-mode');
 const { startFreshSite } = await import('@engine/fresh-site');
 const { publicationState } = await import('@engine/publication-state');
@@ -235,6 +237,30 @@ describe('the migration record in a project session', () => {
     expect((await again.undo()).ok).toBe(true);
     expect(onDisk(dir)).toEqual(kept);
     await again.close();
+  });
+
+  it('adds the scorecard’s redirects as one History step, which one Undo takes back whole (#5795)', async () => {
+    const dir = temp('redirects');
+    const s0 = apply(fresh(), [
+      { type: 'page.create', pageId: 'pg_pricing01', title: 'Pricing', route: '/pricing/' },
+      { type: 'redirect.add', from: '/kept/', pageId: 'pg_pricing01' }
+    ]);
+    const target = { kind: 'page' as const, pageId: 'pg_pricing01' };
+    const urls = ['/a/', '/b/', '/c/'].map((from) => ({ kind: 'page' as const, from, status: 'unmapped' as const, target }));
+    const s = await ProjectSession.create(dir, apply(s0, [record(batch(s0, 'wm_aaaa1111', { urls }))]));
+    const counts = () => migrationParity(s.state)!.counts;
+    const was = structuredClone(s.state.site);
+    const ops = [...migrationRedirects(s.state, migrationParity(s.state)!).ops.values()];
+    expect(ops).toHaveLength(3);
+    expect((await s.apply({ operations: ops }, { label: 'Add redirects for WordPress URLs' })).ok).toBe(true);
+    expect(counts()).toEqual({ matched: 0, redirected: 3, unmapped: 0 });
+    const added = structuredClone(s.state.site);
+    expect((await s.undo()).ok).toBe(true);
+    expect(s.state.site).toEqual(was);
+    expect(counts()).toEqual({ matched: 0, redirected: 0, unmapped: 3 });
+    expect((await s.redo()).ok).toBe(true);
+    expect(s.state.site).toEqual(added);
+    await s.close();
   });
 
   it('is never changed by an AI run', async () => {

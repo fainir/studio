@@ -166,6 +166,21 @@ describe('the batch a WordPress import records (#5770)', () => {
     expect(b.urls.filter((u) => u.kind === 'tag').map((u) => u.from)).toEqual(['/tag/cafe/', '/tag/Cafe/']);
   });
 
+  it('marks an address two items had, whose second leaves no row of its own (#5795)', () => {
+    const two = (entryId: string) =>
+      batchOf(
+        plan([
+          post({ oldPath: '/shared/', redirectFrom: '/shared/' }),
+          post({ key: 'wp:11', entryId, route: '/blog/two/', oldPath: '/shared/', lostAddress: '/shared/', lostReason: 'another had it' })
+        ])
+      )!.urls;
+    expect(two('e_two')).toHaveLength(1);
+    expect(two('e_two')[0]).toMatchObject({ from: '/shared/', target: { entryId: 'e_one' }, contested: true });
+    expect(WORDPRESS_MIGRATION_BATCH.shape.urls.safeParse(two('e_two')).success).toBe(true);
+    // The same item twice is one claim.
+    expect(two('e_one')[0].contested).toBeUndefined();
+  });
+
   it('says a matched archive waits for a published post', () => {
     const b = batchOf(
       plan([post({})], [], {

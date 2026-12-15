@@ -337,6 +337,82 @@ describe.skipIf(!browserInstalled)('The WordPress migration scorecard (#5783)', 
       .toContain('It was imported for Inscriptions, a page that is no longer in the project.');
   });
 
+  describe('redirects for what is unmapped (#5795)', () => {
+    const toPricing = (from: string, extra: object = {}) => ({
+      kind: 'page',
+      from,
+      status: 'unmapped',
+      target: { kind: 'page', pageId: 'pg_pricing01' },
+      ...extra
+    });
+    const unmapped = (...urls: object[]) =>
+      run(plain, {
+        type: 'wordpressMigration.record',
+        batch: { id: 'wm_test0004', importedAt: '2026-12-01T10:00:00.000Z', items: [], urls }
+      } as EditOperation);
+    const rowAt = (from: string) => card().locator(`.health-row[data-item="migration-url:${from}"]`);
+    const add = (from: string): EditOperation => ({ type: 'redirect.add', from, pageId: 'pg_pricing01' });
+    const project = unmapped(toPricing('/one/'), toPricing('/two/'), toPricing('/shared/', { contested: true }), toPricing('/three/'));
+
+    it('adds one, or all that are known, each in one change with its Undo', async () => {
+      await open(project);
+      await link().click();
+      expect(await rowAt('/one/').textContent()).toContain('It was imported for Pricing, now at /pricing/.');
+      expect(await rowAt('/shared/').getByRole('button').allTextContents()).toEqual(['Resolve in Redirects']);
+      if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/scorecard-add.png` });
+      await rowAt('/one/').getByRole('button', { name: 'Add 301 redirect' }).click();
+      await expect
+        .poll(() => page.evaluate('window.__applied[0]'))
+        .toEqual([{ operations: [add('/one/')], expectedRevision: 1 }, 'Add redirect']);
+      const one = run(project, add('/one/'));
+      await page.evaluate(`window.__edit(${json(one)}, 2)`);
+      expect(await choices()).toEqual(['Unmapped 3', 'Redirected 1', 'Matched 1:1 0']);
+      // Focus goes on from the row that took its place.
+      await expect.poll(() => rowAt('/two/').locator('button:focus').count()).toBe(1);
+
+      await card().getByRole('button', { name: 'Add 2 redirects' }).click();
+      await expect
+        .poll(() => page.evaluate('window.__applied[1]'))
+        .toEqual([{ operations: [add('/two/'), add('/three/')], expectedRevision: 2 }, 'Add redirects for WordPress URLs']);
+      await page.evaluate(`window.__edit(${json(run(one, add('/two/'), add('/three/')))}, 3)`);
+      expect(await choices()).toEqual(['Unmapped 1', 'Redirected 3', 'Matched 1:1 0']);
+      await expect.poll(() => page.locator('.health-receipt').textContent()).toContain('Added 2 permanent redirects.');
+      await page.locator('.health-receipt').getByRole('button', { name: 'Undo' }).click();
+      await expect.poll(() => page.evaluate('window.__undone')).toEqual([['e2', 'w1']]);
+    });
+
+    it('takes any other to Redirects, at a new one from it or the one kept, keeping what was being typed there', async () => {
+      const kept = run(project, { type: 'redirect.add', from: '/three/', to: '/nowhere/' });
+      await open(kept);
+      const form = page.locator('.site-settings-view .so-redirect-form');
+      const health = () => page.evaluate('window.__health()');
+      await health();
+      await rowAt('/shared/').getByRole('button', { name: 'Resolve in Redirects' }).click();
+      await expect.poll(() => form.locator('input:focus').first().inputValue()).toBe('/shared/');
+      expect(await card().count()).toBe(0);
+      expect(await form.locator('select').inputValue()).toBe('');
+      // Typed over and asked for again from elsewhere: the author's own is kept, to resume.
+      await form.locator('input').first().fill('/mine/');
+      await health();
+      await rowAt('/shared/').getByRole('button', { name: 'Resolve in Redirects' }).click();
+      await expect.poll(() => form.locator('input').first().inputValue()).toBe('/shared/');
+      await form.getByRole('button', { name: 'Cancel' }).click();
+      await page.locator('.site-settings-view').getByRole('button', { name: 'Resume new redirect' }).click();
+      expect(await form.locator('input').first().inputValue()).toBe('/mine/');
+      await health();
+      await rowAt('/three/').getByRole('button', { name: 'Resolve in Redirects' }).click();
+      await expect.poll(() => page.locator('.site-settings-view [data-from="/three/"] .so-redirect-edit:focus').count()).toBe(1);
+      expect(await page.evaluate('window.__applied')).toEqual([]);
+    });
+
+    it('offers neither in a read-only project', async () => {
+      await open(project, { readOnly: { reason: 'Open elsewhere.' } });
+      await link().click();
+      expect(await card().locator('.health-row').getByRole('button').count()).toBe(0);
+      expect(await card().getByRole('button', { name: /^Add/ }).count()).toBe(0);
+    });
+  });
+
   it('is dismissed in one change, with its Undo in the footer, and its link in Redirects goes with it', async () => {
     await open();
     await link().click();
