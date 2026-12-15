@@ -7,6 +7,7 @@ import { chainFrom, commandHeld, eventTarget, pinChain, pointedAt, sameDesc, sen
 import { scheduleRects } from './rects.js';
 import { toggleOverlayShown } from './overlays.js';
 import { declineHidden } from './hidden-reveal.js';
+import { toggleDisclosure } from './disclosures.js';
 import { occurrence, revealOpened } from './reveal.js';
 import { answersOf } from './forms.js';
 import { commitEdit, textAt } from './inline-text.js';
@@ -175,6 +176,10 @@ export function installEditMode() {
           bridge.revealDeclined.add(occurrence(details));
           revealOpened.delete(details);
         }
+        scheduleRects();
+      } else if (e.target.closest && toggleDisclosure(e.target)) {
+        // A menu's arrow beside a link with others under it shows and hides them too (#6457), without the site's own
+        // handler hearing the press.
         scheduleRects();
       }
       // `pointer`: a press of the mouse, a pen or a finger, which hands the keyboard back to the editor. Not Enter or Space

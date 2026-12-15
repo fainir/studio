@@ -51,6 +51,7 @@ import {
 import { applyOverlaysShown } from './overlays.js';
 import { reconcileReveal, setReveal, setTyped } from './reveal.js';
 import { askHidden, hiddenWatched, reconcileHidden, selectionChanged } from './hidden-reveal.js';
+import { restoreDisclosures } from './disclosures.js';
 import { liveTestForm } from './forms.js';
 import { pastePlain } from './paste.js';
 import { beginTextEdit, commitEdit, committed, editedForm, noteChanged, PLACE_TEXT_MAX, textAt, textNodeNth } from './inline-text.js';
@@ -156,6 +157,7 @@ export function installCommands() {
             // the page hides it.
             reconcileReveal();
             reconcileHidden();
+            restoreDisclosures();
             applyOverlaysShown();
             scheduleRects();
             break;
