@@ -1045,10 +1045,11 @@ export const INTERACTIONS: Interaction[] = [
       'item:Toolbar:Add page…',
       'dialog:Add page › Add to header menu',
       'dialog:Add page › Add to footer links',
+      'dialog:Add page › Footer group',
       'dialog:Add page › Starter'
     ],
     outcome:
-      'The page is in Pages and the project with its link in the header menu; Blank makes a page with no sections; each starter brings its page, sections and header link in one step that one Undo takes away; a title over the limit is kept whole in the form with the reason; the header menu and footer links are chosen apart, and a locked menu is not offered, with the reason',
+      'The page is in Pages and the project with its link in the header menu; Blank makes a page with no sections; each starter brings its page, sections and header link in one step that one Undo takes away; a title over the limit is kept whole in the form with the reason; the header menu and footer links are chosen apart, a footer with several named groups asks which one takes the link, and a locked menu is not offered, with the reason',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/page-navigation.mjs', kind: 'e2e', step: 'add Lookbook from Pages with Add to header menu checked' },
