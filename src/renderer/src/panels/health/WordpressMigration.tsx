@@ -149,6 +149,7 @@ export function WordpressMigration({
   const mount = state ? siteMount(state.site) : '';
   const add = async (ops: EditOperation[], at: number, done: string) => {
     if (busy || !ops.length) return;
+    const pressed = document.activeElement;
     setBusy(true);
     settling(at);
     const many = ops.length > 1;
@@ -162,7 +163,9 @@ export function WordpressMigration({
         many ? 'Those redirects are gone, so their URLs are unmapped again.' : 'That redirect is gone, so its URL is unmapped again.',
         snapshot?.revision
       );
-      if (!ok) settling(null);
+      // Refused, or the author has moved on while it saved: focus stays where it is.
+      const now = document.activeElement;
+      if (!ok || (now && now !== pressed && now !== document.body && !now.closest('.health-summary, .health-row'))) settling(null);
     } finally {
       setBusy(false);
     }
@@ -386,7 +389,9 @@ function UrlRow({
       <span className="health-hint">{detail(r)}</span>
       {r.expected && <span className="health-hint">{expectedHint(r.expected)}</span>}
       {held === 'contested' ? (
-        <span className="health-hint">More than one imported item had this URL. Choose where it goes in Redirects.</span>
+        <span className="health-hint">
+          More than one imported item had this URL, or one that differs only after a “?”. Choose where it goes in Redirects.
+        </span>
       ) : (
         imported && <span className="health-hint">{expectedHint(imported)}</span>
       )}

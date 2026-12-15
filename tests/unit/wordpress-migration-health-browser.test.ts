@@ -396,6 +396,11 @@ describe.skipIf(!browserInstalled)('The WordPress migration scorecard (#5783)', 
       await health();
       await rowAt('/shared/').getByRole('button', { name: 'Resolve in Redirects' }).click();
       await expect.poll(() => form.locator('input').first().inputValue()).toBe('/shared/');
+      // Again, with nothing typed in that one: the author's own is still there.
+      await health();
+      await rowAt('/shared/').getByRole('button', { name: 'Resolve in Redirects' }).click();
+      await expect.poll(() => card().count()).toBe(0);
+      await expect.poll(() => form.locator('input:focus').first().inputValue()).toBe('/shared/');
       await form.getByRole('button', { name: 'Cancel' }).click();
       await page.locator('.site-settings-view').getByRole('button', { name: 'Resume new redirect' }).click();
       expect(await form.locator('input').first().inputValue()).toBe('/mine/');

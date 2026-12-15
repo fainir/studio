@@ -115,6 +115,12 @@ describe('migrationRedirects', () => {
     expect(offered(across)).toEqual([]);
     // What an earlier import brought and the project no longer has gives way to what a later one did.
     expect(offered(run(across, { type: 'page.remove', pageId: 'pg_pricing01' }))).toEqual(['/shared/']);
+    // But not one that stood for a second item too, which has no row of its own.
+    const both = imported(imported(site(), page('/shared/', 'pg_pricing01', { contested: true })), page('/shared/', 'pg_places001'));
+    expect(offered(run(both, { type: 'page.remove', pageId: 'pg_pricing01' }))).toEqual([]);
+    // A redirect at a path sends on its queries too: never another item's.
+    expect(offered(imported(site(), page('/news/'), post('/news/?p=42')))).toEqual([]);
+    expect(offered(imported(site(), page('/news/'), page('/news/?p=42')))).toEqual(['/news/']);
     // The same item found twice is one claim.
     expect(offered(imported(imported(site(), page('/shared/')), page('/shared/')))).toEqual(['/shared/']);
   });
@@ -144,6 +150,10 @@ describe('migrationRedirects', () => {
       page('/studio/old/'),
       page('/elsewhere/')
     );
+    // One set aside, outside that folder, sends no one to the address.
+    const aside = { type: 'redirect.add', from: 'https://old.example/older/', oldUrl: 'https://old.example/older/', to: '/old/' };
+    expect(offered(run(s, aside as EditOperation))).toEqual(['/studio/old/']);
+    expect(migrationRedirectWay(s, '/studio/old/')).toEqual({ add: '/old/' });
     expect([...plan(s).ops.values()]).toEqual([{ type: 'redirect.add', from: '/old/', pageId: 'pg_pricing01' }]);
     expect(rowOf(run(s, ...plan(s).ops.values()), '/studio/old/')).toMatchObject({ outcome: 'redirected', to: '/studio/pricing/' });
     expect(migrationRedirectWay(s, '/elsewhere/')).toEqual({});

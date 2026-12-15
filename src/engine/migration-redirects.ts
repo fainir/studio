@@ -14,6 +14,7 @@ import type { WordpressMigrationUrl } from '@shared/wordpress-migration';
 import { archiveRouteOwner, collectionRoutes, isDraftEntry, siteEntries } from '@shared/collections';
 import {
   isExternalRedirect,
+  isParkedRedirect,
   libraryFileAt,
   oldUrlPath,
   redirectRecords,
@@ -38,9 +39,9 @@ export interface MigrationRedirects {
 }
 
 /** An old address as the website would keep a redirect for it, or null where it can't have one: outside its folder, or told apart by a query. */
-function keptAs(mount: string, from: string): { at: string; key: string } | null {
+function keptAs(mount: string, from: string, queried = false): { at: string; key: string } | null {
   const asks = oldSiteAddress(mount, from);
-  return asks && !asks.query ? { at: asks.at, key: addressKey(normalizeOldAddress(asks.at)) } : null;
+  return asks && (queried || !asks.query) ? { at: asks.at, key: addressKey(normalizeOldAddress(asks.at)) } : null;
 }
 
 /** Whether the site could keep a redirect at an old address, whatever it has there now. */
@@ -57,7 +58,7 @@ function takenAddresses(state: ProjectState): Set<string> {
 
 /**
  * The addresses more than one thing had on the old site, by key: every spelling the website can't tell apart is one
- * address. An item an earlier import brought that the project no longer has gives way to what a later one brought.
+ * address, and so is one with a query, which a redirect at its path sends on too. An item an earlier import brought that the project no longer has gives way to what a later one brought.
  */
 function contestedAddresses(state: ProjectState, mount: string): Set<string> {
   const batches = state.wordpressMigration?.batches ?? [];
@@ -66,7 +67,7 @@ function contestedAddresses(state: ProjectState, mount: string): Set<string> {
     (target?.kind === 'page' && !Object.hasOwn(state.pages, target.pageId)) || (target?.kind === 'entry' && !entries.has(target.entryId));
   const named = batches.map((b) =>
     b.urls.flatMap((url) => {
-      const kept = keptAs(mount, url.from);
+      const kept = keptAs(mount, url.from, true);
       return kept ? [{ url, key: kept.key }] : [];
     })
   );
@@ -76,7 +77,7 @@ function contestedAddresses(state: ProjectState, mount: string): Set<string> {
   const contested = new Set<string>();
   named.forEach((urls, i) => {
     for (const { url, key } of urls) {
-      if (i < latest.get(key)! && gone(url)) continue;
+      if (!url.contested && i < latest.get(key)! && gone(url)) continue;
       const { target } = url;
       // An entry is the same one whichever collection it was in then.
       const claim = target?.kind === 'entry' ? `entry ${target.entryId}` : JSON.stringify(target ?? null);
@@ -99,7 +100,9 @@ export function migrationRedirects(state: ProjectState, parity: MigrationParity)
   const taken = takenAddresses(state);
   const contested = contestedAddresses(state, mount);
   const ledTo = new Set(
-    redirectRecords(state).flatMap((r) => (r.to !== undefined && !isExternalRedirect(r.to) ? [redirectTargetKey(r.to)] : []))
+    redirectRecords(state).flatMap((r) =>
+      r.to !== undefined && !isExternalRedirect(r.to) && !isParkedRedirect(r) ? [redirectTargetKey(r.to)] : []
+    )
   );
   const tried: Array<{ row: ParityRow; op: Op<'redirect.add'> }> = [];
   for (const row of lost) {

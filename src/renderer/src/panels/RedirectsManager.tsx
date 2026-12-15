@@ -55,6 +55,8 @@ interface Draft {
   was?: string;
   /** Which opening of the form this is: a save that ends after another form opened leaves that one alone. */
   opened: number;
+  /** The old address a new one was started from elsewhere (startFrom): nothing of the author's until they change it. */
+  given?: string;
 }
 type Finding = { site?: string; message: string; severity: string; code?: string };
 
@@ -274,10 +276,9 @@ export function RedirectsFields({
     kindsRef.current?.querySelector<HTMLElement>('[tabindex="0"]')?.focus({ preventScroll: true });
   }, [editing]);
   // A new redirect asked for from an old address (the WordPress migration scorecard, #5795): which request was the last
-  // started, how one starts, and the address its form was given.
+  // started, and how one starts.
   const addRequest = useRef(0);
   const startFrom = useRef<(typed: string) => void>(() => {});
-  const given = useRef<string | null>(null);
   // Project health, Chat and the command menu open this section at a row (lib/site-settings.ts): the whole list shows
   // first, so a row the find box or the filter hides can be reached.
   useEffect(() => {
@@ -515,18 +516,15 @@ export function RedirectsFields({
   startFrom.current = (typed) => {
     if (locked) return;
     // A new redirect the author was in the middle of is kept, for Resume new redirect, but not one only given its address.
-    const mine = draft?.from === null ? draft : kept.current.get(NEW);
-    const untouched =
-      !!mine && mine.typed === given.current && mine.kind === 'page' && !mine.pageId && !mine.entryId && !mine.to && !mine.temporary;
-    const worth = !!mine && !untouched && !!(mine.typed.trim() || mine.pageId || mine.entryId || mine.to.trim() || mine.temporary);
+    const own = (d: Draft | null | undefined) =>
+      d?.from === null && (d.typed.trim() !== (d.given ?? '') || d.pageId || d.entryId || d.to.trim() || d.temporary) ? d : undefined;
+    const mine = own(draft) ?? own(kept.current.get(NEW));
     // Asked for the one it already is: it is picked up where it was.
-    if (mine && worth && normalizeOldAddress(mine.typed) === normalizeOldAddress(typed)) {
-      if (draft !== mine) open(null);
-      return;
-    }
-    given.current = typed;
+    const same = !!mine && normalizeOldAddress(mine.typed) === normalizeOldAddress(typed);
+    if (same && mine === draft) return;
     open(null, typed);
-    if (mine && worth) kept.current.set(NEW, mine);
+    setDraft((d) => d && { ...d, ...(same ? mine : { given: typed }), opened: d.opened });
+    if (mine && !same) kept.current.set(NEW, mine);
   };
   /** Refuse the form, each field with what is wrong at it, and take the author to the first. */
   const refuse = (found: Errors, kind: Kind) => {
