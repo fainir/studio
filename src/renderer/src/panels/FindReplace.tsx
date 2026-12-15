@@ -25,7 +25,7 @@ import {
 import { Facts, Modal, openSection } from '../components/ui';
 import { BlockedNote, BlockedStatus, projectBlock, type Blocked } from '../components/BlockedNote';
 import { api, commitOps, getState, setState, toast, trackHistory, undoAction, undoAvailable, useStore, type PostTextAt } from '../store';
-import { pageOutOfSight, selectPage } from '../lib/actions';
+import { editIndexPage, openLayout, pageOutOfSight, selectPage, showArchiveLayout } from '../lib/actions';
 import { openEditorDestination, openEntryField } from '../lib/open-destination';
 import { copyEditableTablesOf, copyEditing, copyGrant } from '../lib/copy-only';
 import { guestReaches, guestReachesOwner, remoteLeftTabs, viewRole } from '../lib/remote-session';
@@ -43,7 +43,7 @@ import {
   type ContentMatch
 } from '@shared/find-content';
 import type { SampleContactKind } from '@shared/sample-contact';
-import { pagesShowing } from '@shared/page-shell';
+import { pageShowing, pagesShowing, shellCollections, shellReachWords } from '@shared/page-shell';
 import { refKey, type ElementRef } from '@shared/types';
 import { Tooltip } from '../components/Tooltip';
 import { findSiteContent, type SiteFind } from '../lib/project-worker/queries/find-content';
@@ -109,8 +109,18 @@ export function openContentMatch(field: ContentField, text?: PostTextAt): Promis
   if (field.destination) return openEditorDestination(field.destination);
   const target = contentTarget(state, field, s.pageId);
   if (!target) return toast('That content is no longer on the site.', 'error');
-  if (s.modal) setState({ modal: null });
-  if (pageOutOfSight(s, target.pageId)) selectPage(target.pageId);
+  if (target.layout) {
+    // A shared part only a collection's pages show opens on that collection's layout (#6351), brought in front of
+    // whatever covers the canvas. Content mode holds layouts back and says so: Find then stays open on its results.
+    const { collectionId, archive } = target.layout;
+    const entryId = (s.templateMode?.collectionId === collectionId && s.templateMode.entryId) || undefined;
+    if (archive ? !showArchiveLayout(collectionId) && !editIndexPage(collectionId) : !openLayout(collectionId, entryId))
+      return s.snapshot?.readOnly ? toast('Only a collection’s index shows this, and it can’t be opened here.', 'info') : undefined;
+    if (getState().modal) setState({ modal: null });
+  } else {
+    if (s.modal) setState({ modal: null });
+    if (target.pageId && pageOutOfSight(s, target.pageId)) selectPage(target.pageId);
+  }
   setState({ mode: 'edit', selection: target.selection, rightTab: 'inspect', dockOpen: true });
   // Content may have been closed: open it once the new selection's inspector is there (and again, in case it was late).
   // A copy editor's Inspector is its own, with one Content section for whatever it selects.
@@ -182,6 +192,8 @@ function guestOpens(state: ProjectState, field: ContentField, role: GuestRole): 
   if (field.entry) return remoteLeftTabs(role).has('posts') && !field.entry.synced;
   // The site's details show in Site styles, but saving them there is the host's: Open would lead to fields that fail.
   if (field.setting?.kind === 'site' || field.setting?.kind === 'identity') return false;
+  // A version of a shared part only a collection's pages show is in a layout, which is the host's (#6351).
+  if (field.owner.kind === 'shell' && !pageShowing(state, field.owner.id, undefined, field.nodeId)) return false;
   if (field.destination) return guestReaches(field.destination, role, state);
   return field.owner.kind !== 'site' && field.owner.kind !== 'entry' && guestReachesOwner(state, field.owner);
 }
@@ -230,7 +242,7 @@ function reach(f: ContentField): string {
   if (f.owner.kind === 'template') return 'Every entry’s page';
   if (f.owner.kind === 'archive') return 'Index and category pages';
   if (f.sharedPages === undefined) return 'This page only';
-  return `Shared ${f.owner.id} on ${f.sharedPages} page${f.sharedPages === 1 ? '' : 's'}`;
+  return `Shared ${f.owner.id} on ${shellReachWords(f.sharedPages, f.sharedCollections)}`;
 }
 
 interface MatchGroup {
@@ -249,6 +261,8 @@ interface MatchGroup {
   shell?: string;
   /** For a shared part: how many pages show it. */
   pages?: number;
+  /** For a shared part: the collections whose pages show it too. */
+  collections?: string[];
   matches: ContentMatch[];
 }
 
@@ -267,14 +281,20 @@ function groupsOf(matches: ContentMatch[]): MatchGroup[] {
       author: m.field.setting?.kind === 'author',
       site: m.field.owner.kind === 'site' && m.field.setting?.kind !== 'author',
       layout: m.field.owner.kind === 'template' || m.field.owner.kind === 'archive',
-      ...(shared ? { shell: m.field.owner.id, pages: m.field.sharedPages } : {}),
+      ...(shared ? { shell: m.field.owner.id, pages: m.field.sharedPages, collections: m.field.sharedCollections ?? [] } : {}),
       matches: []
     };
+    // Each language's own version of a shared part reaches its own collections: the group reaches them all.
+    for (const c of m.field.sharedCollections ?? []) if (g.collections && !g.collections.includes(c)) g.collections = [...g.collections, c];
+    if (g.shared) g.reach = reach({ ...m.field, sharedCollections: g.collections });
     g.matches.push(m);
     out.set(key, g);
   }
   return [...out.values()];
 }
+
+/** Whether the header's and the footer's matches reach the same collections. */
+const sameCollections = ([a, b]: MatchGroup[]) => a.collections?.join('\n') === b.collections?.join('\n');
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const clip = (t: string, max = 90) => (t.length > max ? `${t.slice(0, max).replace(/\s+\S*$/, '')}…` : t);
@@ -297,10 +317,10 @@ function placesText(groups: MatchGroup[], withReach = false, samePages = false, 
   const authors = groups.filter((g) => g.author).length;
   const site = groups.some((g) => g.site);
   const shared = groups.filter((g) => g.shared);
-  const reachOf = (g: MatchGroup) => (withReach ? ` (shown on ${plural(g.pages ?? 0, 'page')})` : '');
+  const reachOf = (g: MatchGroup) => (withReach ? ` (shown on ${shellReachWords(g.pages ?? 0, g.collections)})` : '');
   // The header and footer read as one place only when they show on the same pages.
   const sharedPlaces =
-    shared.length === 2 && samePages
+    shared.length === 2 && samePages && sameCollections(shared)
       ? [`the shared header and footer${reachOf(shared[0])}`]
       : shared.map((g) => `the shared ${g.shell}${reachOf(g)}`);
   const pagePlace =
@@ -619,12 +639,9 @@ export function FindReplaceModal({
     () =>
       state
         ? {
-            header: pagesShowing(state, 'header')
-              .map((p) => p.id)
-              .join(),
-            footer: pagesShowing(state, 'footer')
-              .map((p) => p.id)
-              .join()
+            // A collection's pages show both parts (#6351): a choice made for them holds only while they still do.
+            header: [...pagesShowing(state, 'header').map((p) => p.id), ...shellCollections(state, 'header').map((c) => c.id)].join(),
+            footer: [...pagesShowing(state, 'footer').map((p) => p.id), ...shellCollections(state, 'footer').map((c) => c.id)].join()
           }
         : { header: '', footer: '' },
     [state]
@@ -1181,9 +1198,9 @@ export function FindReplaceModal({
   ) : sharedChosen.length ? (
     <span className="find-foot-note find-foot-shared">
       {sharedChosen.length === 1 && sharedChosen[0].shell === 'footer' ? <PanelBottom aria-hidden /> : <PanelTop aria-hidden />}
-      {sharedChosen.length === 2 && samePages
-        ? `Changes the shared header and footer on ${plural(sharedChosen[0].pages ?? 0, 'page')}.`
-        : `Changes ${sharedChosen.map((g) => `the shared ${g.shell} on ${plural(g.pages ?? 0, 'page')}`).join(' and ')}.`}
+      {sharedChosen.length === 2 && samePages && sameCollections(sharedChosen)
+        ? `Changes the shared header and footer on ${shellReachWords(sharedChosen[0].pages ?? 0, sharedChosen[0].collections)}.`
+        : `Changes ${sharedChosen.map((g) => `the shared ${g.shell} on ${shellReachWords(g.pages ?? 0, g.collections)}`).join(' and ')}.`}
     </span>
   ) : null;
   const footId = `${summaryId}-foot`;

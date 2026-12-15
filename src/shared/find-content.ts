@@ -41,7 +41,8 @@ import { childLists, displayName, itemLinkPairs } from '@engine/tree';
 import { partIdFor } from '@shared/model';
 import { fold, foldedRanges } from '@shared/fold';
 import { columnTitle, readTable, rowTitle } from '@shared/table-editor';
-import { pageShowing, pagesShowing } from '@shared/page-shell';
+import { isShellPart, pageShowing, pagesShowing, shellCollections } from '@shared/page-shell';
+import { shellLanguages } from '@shared/shell-languages';
 import { SAMPLE_CONTACT, SAMPLE_CONTACT_VALUES, SAMPLE_PATTERNS, type SampleContactKind } from '@shared/sample-contact';
 import { dialString } from '@shared/contact-links';
 import { publishedState } from '@engine/published-state';
@@ -160,8 +161,10 @@ export interface ContentField {
   direct: boolean;
   /** The page's title, or Header / Footer. */
   where: string;
-  /** For the shared header and footer: how many pages show it. */
+  /** For the shared header and footer: how many pages show it (0 when only collection pages do). */
   sharedPages?: number;
+  /** For the shared header and footer: the names of the collections whose pages show it too. */
+  sharedCollections?: string[];
   /** The section on the page (or the header or footer itself) it belongs to. */
   section: string;
   /** The field, as the inspector names it: "Heading", "Contact links › Email › Destination". */
@@ -621,6 +624,8 @@ interface FieldTree {
   where: string;
   /** For the shared header and footer, how many pages show it. */
   shared?: number;
+  /** For the shared header and footer, the collections whose pages show it (every collection page shows both). */
+  collections?: string[];
 }
 
 /** The fields the pages and the shared header and footer show, in reading order; `seo` adds each page's search settings. */
@@ -629,12 +634,26 @@ function fieldTrees(state: ProjectState, layouts: boolean): FieldTree[] {
   const pages = state.site.pageOrder.filter((id) => own(state.pages, id));
   const headerPages = pagesShowing(state, 'header').length;
   const footerPages = pagesShowing(state, 'footer').length;
+  // A collection's entry, index and archive pages show both shared parts, whichever pages hide them (#6351).
+  const collections = shellCollections(state, 'footer').map((c) => c.name);
   const trees: FieldTree[] = [];
-  if (headerPages)
-    trees.push({ owner: { kind: 'shell', id: 'header' }, tree: state.site.shell.header, where: 'Header', shared: headerPages });
+  if (headerPages || collections.length)
+    trees.push({
+      owner: { kind: 'shell', id: 'header' },
+      tree: state.site.shell.header,
+      where: 'Header',
+      shared: headerPages,
+      collections
+    });
   for (const id of pages) trees.push({ owner: { kind: 'page', id }, tree: state.pages[id], where: state.pages[id].title });
-  if (footerPages)
-    trees.push({ owner: { kind: 'shell', id: 'footer' }, tree: state.site.shell.footer, where: 'Footer', shared: footerPages });
+  if (footerPages || collections.length)
+    trees.push({
+      owner: { kind: 'shell', id: 'footer' },
+      tree: state.site.shell.footer,
+      where: 'Footer',
+      shared: footerPages,
+      collections
+    });
   // Each collection's shared layouts: every entry's page, and the index and category archives the website has for it.
   // The sample-contact audit leaves them out: it reads what published pages show, and these show only with published entries.
   for (const id of layouts ? Object.keys(state.collections ?? {}).sort() : []) {
@@ -659,13 +678,20 @@ function fieldTrees(state: ProjectState, layouts: boolean): FieldTree[] {
  */
 function treeFields(
   state: ProjectState,
-  { owner, tree, where, shared }: FieldTree,
+  { owner, tree, where, shared, collections }: FieldTree,
   seo: boolean,
   alts: boolean | 'all' = true
 ): ContentField[] {
   const out: ContentField[] = [];
   const sectionOf = sectionsOf(tree);
+  // A language's own version of a shared part shows on that language's collection pages alone (shared/shell-languages.ts).
+  const byLanguage = collections?.length && isShellPart(owner.id) && shellLanguages(tree).length > 0 ? owner.id : null;
+  const collectionsOf = (nodeId: string) =>
+    byLanguage ? shellCollections(state, byLanguage, sectionOf(nodeId)).map((c) => c.name) : collections;
   for (const c of renderedContent(state, tree, { alts })) {
+    const shownBy = shared !== undefined ? collectionsOf(c.nodeId) : undefined;
+    // A version of its own that no page shows and no collection's pages pick is on no page of the website.
+    if (shared === 0 && shownBy && !shownBy.length) continue;
     const root = own(tree.nodes, sectionOf(c.nodeId));
     const { label, plainAs } = fieldLabel(state, tree, c);
     const s = c.source;
@@ -698,7 +724,8 @@ function treeFields(
       ...(c.itemPath ? { itemPath: c.itemPath } : {}),
       direct: !!c.direct,
       where,
-      ...(shared ? { sharedPages: shared } : {}),
+      ...(shared !== undefined ? { sharedPages: shared } : {}),
+      ...(shownBy?.length ? { sharedCollections: shownBy } : {}),
       section: root ? displayName(state, root) : where,
       label: c.alt ? `${label} › Alt text` : label,
       ...(c.alt ? { alt: { image: c.alt, ...(c.decorative ? { decorative: true as const } : {}) } } : {}),
@@ -2494,8 +2521,13 @@ function renameNotice(state: ProjectState, after: ProjectState): string | undefi
 // ---------------------------------------------------------------------------
 
 export interface ContentTarget {
-  /** The page to show: the field's own, or for the header and footer one that shows them. */
-  pageId: string;
+  /**
+   * The page to show: the field's own, or for the header and footer one that shows them. Null for a shared part only
+   * a collection's pages show (#6351): it opens in that collection's layout, `layout`, instead.
+   */
+  pageId: string | null;
+  /** The collection whose layout shows a shared part no page shows, to open it on: its index's, for one with no entries. */
+  layout?: { collectionId: string; archive?: true };
   selection: ElementRef;
   /** The inspector's Content section for that selection, opened so the field is there to focus. */
   section: 'prim-content' | 'part-content' | 'content';
@@ -2520,13 +2552,19 @@ export function contentTarget(state: ProjectState, field: ContentField, currentP
         ? field.owner.id
         : undefined
       : pageShowing(state, field.owner.id, currentPageId, field.nodeId);
+  // A shared part only a collection's pages show opens on its layout: one with entries first, as the layout shows one.
+  const collections = pageId || field.owner.kind !== 'shell' ? [] : shellCollections(state, field.owner.id, field.nodeId);
+  const onLayout = collections.find((c) => c.entries > 0) ?? collections[0];
   const tree = treeOf(state, field.owner);
   const node: GraphNode | undefined = tree && own(tree.nodes, field.nodeId);
-  if (!pageId || !node) return null;
+  if ((!pageId && !onLayout) || !node) return null;
+  const at = pageId
+    ? { pageId }
+    : { pageId: null, layout: { collectionId: onLayout!.id, ...(onLayout!.entries ? {} : { archive: true as const }) } };
   const s = field.source;
   const selection: ElementRef = { owner: field.owner, instancePath: [], nodeId: field.nodeId };
   if (s?.kind === 'node' || node.kind !== 'instance')
-    return { pageId, selection, section: 'prim-content', ...(s?.kind === 'node' ? { focus: s.field } : {}) };
+    return { ...at, selection, section: 'prim-content', ...(s?.kind === 'node' ? { focus: s.field } : {}) };
   // A part of a section placed here shows its own content in the inspector (for the one list item it was found in).
   const def = own(state.components, node.definitionId);
   if (field.direct && field.defNodeId && def?.tree && own(def.tree.nodes, field.defNodeId)) {
@@ -2536,20 +2574,20 @@ export function contentTarget(state: ProjectState, field: ContentField, currentP
     if (field.itemPath?.length) part.itemPath = field.itemPath;
     // The part shows a list item's field by the field's name, a property by its own.
     const focus = s?.kind === 'prop' ? (s.itemId ? s.field : s.prop) : undefined;
-    return { pageId, selection: part, section: 'part-content', ...(focus ? { focus } : {}) };
+    return { ...at, selection: part, section: 'part-content', ...(focus ? { focus } : {}) };
   }
-  if (!s) return { pageId, selection, section: 'content' };
+  if (!s) return { ...at, selection, section: 'content' };
   // A table's cells and column names are in its table field: the cell's row opens at the cell, a column's name is focused.
   if (s.kind === 'tableColumn' || s.kind === 'tableCell')
     return {
-      pageId,
+      ...at,
       selection,
       section: 'content',
       focus: s.prop,
       table: { prop: s.prop, columnId: s.columnId, ...(s.kind === 'tableCell' ? { rowId: s.rowId } : {}) }
     };
-  if (!s.itemId) return { pageId, selection, section: 'content', focus: s.prop };
-  return { pageId, selection, section: 'content', reveal: { prop: s.prop, itemId: s.itemId, ...(s.field ? { field: s.field } : {}) } };
+  if (!s.itemId) return { ...at, selection, section: 'content', focus: s.prop };
+  return { ...at, selection, section: 'content', reveal: { prop: s.prop, itemId: s.itemId, ...(s.field ? { field: s.field } : {}) } };
 }
 
 /** Where a match in an entry's text opens in the writer: its words, selected (see writerAt). None for any other match. */
