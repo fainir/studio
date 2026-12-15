@@ -34,6 +34,7 @@ import { unlinkedAt, unlinkedField, hideAt, unlinkedNote, hideButtonOp } from '.
 import { EntrySourceNote } from '../CollectionListControls';
 import { entryAt } from '../../lib/entry-source';
 import { detailNote, rowDetailPlace } from './detail-note';
+import { picturePlaces } from '../../lib/picture-places';
 import { CodeImportantNote, codeDefault, Header, LEVEL, Section, type Tokens } from './chrome';
 import { SelectionActions, useDeletePartItems } from './selection-actions';
 import {
@@ -55,7 +56,7 @@ import {
 } from './styling';
 import { focusName, openList, selectAndFocus } from './reveal';
 import { SectionLayoutNote } from './layout-note';
-import { PicturePlaces, picturePlaces } from './picture-sources';
+import { PicturePlaces } from './picture-sources';
 import { OwnerScope, PartsButton } from './scopes';
 import { nodeAlive, propAlive, readProp, rowAlive } from './edits';
 

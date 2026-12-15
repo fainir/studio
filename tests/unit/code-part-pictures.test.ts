@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, InstanceNode } from '@shared/types';
 import { codePartPictureSources } from '@generator/code-part-pictures';
 import { createStarterState } from '@catalogue/starters';
-import { picturePlaces } from '../../src/renderer/src/panels/inspector/picture-sources';
+import { picturePlaces } from '../../src/renderer/src/lib/picture-places';
 
 const image = (label = 'Image') => ({ type: 'image', label, default: { assetId: null, alt: '' } });
 const list = (label: string, itemLabel: string, fields: Record<string, unknown>, more = {}) => ({
