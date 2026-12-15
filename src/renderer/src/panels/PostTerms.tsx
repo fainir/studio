@@ -877,8 +877,18 @@ function TermList({
   const [unnamed, setUnnamed] = useState(false);
   /** Another term already called what the rename says (a change of case to its own name is fine). */
   const clash = editing ? terms.find((t) => t.id !== editing.termId && termNameKey(t.label) === termNameKey(editing.text)) : undefined;
+  /** The rename's save on its way, so Done or a tab clicked meanwhile waits for it rather than being turned away (#6426). */
+  const saving = useRef<Promise<boolean> | null>(null);
   /** Save the rename; true when it is saved or there was nothing to save. */
-  const rename = async (): Promise<boolean> => {
+  const rename = (): Promise<boolean> => {
+    if (saving.current) return saving.current;
+    const run = saveRename().finally(() => {
+      if (saving.current === run) saving.current = null;
+    });
+    saving.current = run;
+    return run;
+  };
+  const saveRename = async (): Promise<boolean> => {
     if (!editing) return true;
     if (busy) return false;
     const label = editing.text.trim();
