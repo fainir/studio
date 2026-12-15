@@ -1689,6 +1689,7 @@ export function StyleControls({
               previewed={
                 (scope === preview || !!range || (scope === 'base' && !exceptions.includes(preview))) && !lines.some((l) => l.previewed)
               }
+              revealKey={JSON.stringify(styles)}
               onSet={(v, rev) => onSet(p.id, v, rev, state ?? undefined)}
               onPreview={onPreview && !state ? (v) => onPreview(p.id, v as StyleValue | null) : undefined}
             />
@@ -1993,10 +1994,16 @@ export function StyleControls({
       (current !== undefined && validFocus(current) ? current : undefined) ??
       rangeUnderFocus ??
       cascadedStyle([[scope === 'base' ? undefined : ownUnder(own, scope)], ...below], size, p.id, validFocus);
+    // What only the author changes about the crop: this element's own styles (a height that gives its box a new shape,
+    // from here or a handle on the canvas, or an undo) and the ratio and fit that reach each size. The picture's size
+    // and the box the canvas measures are left out, since both arrive after the picture is selected (#6468), and so is
+    // which size the crop is shown at, which the picture's size can choose.
+    const revealKey = JSON.stringify([own, TRAY_SIZES.map((z) => [declaredAt(z), fitCrops(fitAt(z))])]);
     return (
       <FocusEditor
         label={label}
         value={value}
+        revealKey={revealKey}
         under={under}
         scope={scope}
         size={size}
