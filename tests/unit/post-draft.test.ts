@@ -613,7 +613,8 @@ describe('the post draft', () => {
       h.saves[1].answer({ kind: 'changed' });
       // The answer is in and the save has stopped on it, but has not let go yet: the recovery comes in that moment, and
       // the writer's own flush joins the save that has stopped.
-      while (h.draft.problem?.kind !== 'changed') await Promise.resolve();
+      for (let i = 0; i < 50 && h.draft.problem?.kind !== 'changed'; i++) await Promise.resolve();
+      expect(h.draft.problem).toEqual({ kind: 'changed' });
       expect(h.draft.recovered(holds('Mine'))).toBe(true);
       const joined = h.draft.flush();
       expect(joined).toBe(saving);

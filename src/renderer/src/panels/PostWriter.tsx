@@ -995,6 +995,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const snap = useStore((s) => s.snapshot)!;
   const runtime = useStore((s) => s.runtime);
   const aiBusy = useStore((s) => !!s.snapshot?.aiBusy);
+  /** A save did not finish, so the project saves nothing more until Project health (or reopening) finishes it. */
+  const unfinished = useStore((s) => s.snapshot?.saveFailure?.kind === 'unfinished');
   const reveal = useStore((s) => s.postReveal);
   /** The reveal last shown in Write (each asked for anew is a new one, whatever its `seq`). */
   const revealShown = useRef<typeof reveal>(null);
@@ -1495,6 +1497,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   useEffect(() => {
     if (!aiBusy && draft.problem?.kind === 'busy') void draft.retry();
   }, [aiBusy]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Text refused while an earlier save was unfinished is saved once Project health finishes it (#6352): the Retry its
+  // note sent the author to has gone by then.
+  useEffect(() => {
+    if (!unfinished && draft.problem?.kind === 'failed') void draft.retry();
+  }, [unfinished]); // eslint-disable-line react-hooks/exhaustive-deps
   // Show in Assets: the picture asked for, in view. A Find and Replace match: its words, selected and in view.
   useEffect(() => {
     if (!reveal || reveal.entryId !== post.entryId || hidden) return;

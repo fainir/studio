@@ -63,11 +63,15 @@ const ENTRY = [
   '  if (window.held) await new Promise((r) => (window.releaseEdit = r));',
   '  else await new Promise((r) => setTimeout(r, 30));',
   '  const s = useStore.getState().snapshot;',
-  // As main answers (save-error.ts, session-writes.ts): the first left unfinished, the rest refused behind it.
+  // As main answers (save-error.ts, session-writes.ts): the first left unfinished, the rest refused behind it until
+  // `finish`. A fault of 'landed' puts the first in the project at once, its History not yet written.
   "  if (window.fault && window.journal) return { ok: false, revision: s.revision, error: { code: 'CONFLICT', message: 'An earlier save did not finish.', recoverable: false, details: { save: 'blocked' } } };",
   '  if (window.fault) {',
   '    window.journal = batch.operations;',
-  "    return { ok: false, revision: s.revision, error: { code: 'SAVE_FAILED', message: 'There is no room left on the disk.', recoverable: false, details: { save: 'unfinished' } } };",
+  "    const save = window.fault === 'landed' ? 'landed' : 'unfinished';",
+  "    if (save === 'landed') { land(batch.operations); window.journal = []; }",
+  "    useStore.setState({ snapshot: { ...useStore.getState().snapshot, saveFailure: { kind: 'unfinished', label: 'Edit post text' } } });",
+  "    return { ok: false, revision: useStore.getState().snapshot.revision, error: { code: 'SAVE_FAILED', message: 'There is no room left on the disk.', recoverable: false, details: { save } } };",
   '  }',
   "  if (batch.expectedRevision !== undefined && batch.expectedRevision !== s.revision) return { ok: false, revision: s.revision, error: { code: 'STALE_REVISION', message: 'Stale' } };",
   // An edit that changes nothing is no step of History, as main has it.
@@ -96,7 +100,7 @@ const ENTRY = [
   '  release: () => window.releaseEdit(),',
   '  fault: (on) => (window.fault = on),',
   // Room on the disk again, and the save left unfinished finished from its journal.
-  '  finish: () => { window.fault = false; const ops = window.journal; window.journal = null; land(ops); },',
+  '  finish: () => { window.fault = false; const ops = window.journal; window.journal = null; if (ops.length) land(ops); useStore.setState({ snapshot: { ...useStore.getState().snapshot, saveFailure: null } }); },',
   // A control changed somewhere else in the editor (the editor's input listener).
   '  changeElsewhere: () => noteInput(),',
   // The post's text saved somewhere else (a guest, the AI) while the writer holds typing of its own.
@@ -387,6 +391,26 @@ describe.skipIf(!browserInstalled)('Undo pressed while the post writer saves (#4
     // The caret stays where the author left it.
     await page.keyboard.type(' Three.');
     await expect.poll(() => so('body')).toBe('The first post. One. Two. Three.');
+  });
+
+  it('saves what was typed after a save that reached the project before it failed, once Project health finishes it (#6352)', async () => {
+    await so('fault', 'landed');
+    await typed(' One.');
+    // In the project already: taken as saved as soon as its failure is heard, with nothing to try again.
+    await expect.poll(() => so<number>('edits')).toBe(1);
+    await expect.poll(() => so<boolean>('drafted')).toBe(false);
+    expect(await so('body')).toBe('The first post. One.');
+    expect(await page.locator('#writer .post-problem').count()).toBe(0);
+    await page.keyboard.type(' Two.');
+    const edits = await so<number>('edits');
+    // Refused while the first save is unfinished.
+    await expect.poll(() => so<number>('edits')).toBe(edits + 1);
+    await page.getByRole('button', { name: 'Try again' }).waitFor();
+    await so('finish');
+    await expect.poll(() => so('body')).toBe('The first post. One. Two.');
+    await expect.poll(() => so<boolean>('drafted')).toBe(false);
+    expect(await page.getByRole('button', { name: 'Replace saved text' }).count()).toBe(0);
+    expect(await page.locator('#writer .post-problem').count()).toBe(0);
   });
 
   it('drops the Undo waiting its turn once Replace saved text starts the author’s save', async () => {
