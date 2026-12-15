@@ -746,7 +746,15 @@ async function claimLanded(dir: string, token: string): Promise<boolean | null> 
   if (local === undefined) return null;
   if (!local?.isDirectory()) return false;
   const mark = await at(join(dir, LOCAL_DIR, claimMark(token)));
-  return mark === undefined ? null : !!mark?.isFile();
+  if (mark === undefined) return null;
+  // Its move on disk, as landed makes sure, before anything is dropped for it.
+  return (
+    !!mark?.isFile() &&
+    (await syncDir(dirname(dir)).then(
+      () => true,
+      () => null
+    ))
+  );
 }
 
 /**
@@ -878,21 +886,21 @@ export class BackupStore {
   /**
    * Settle the claims on the folder `dir` that no copy being unpacked now holds (#6533), as the folder `found` (`dir`
    * itself, or where the project once there was found since: move) says: dropped when its copy is there, its mark then
-   * removed (and every other claim on a folder found holding a copy, which never takes theirs); put back when something
-   * else is, the newest first; kept while nothing is there or that can't be told. Taken whether or not it can be written:
-   * the folder says the same next time. Whether any is kept.
+   * removed (and every other claim on `dir` when that is where the copy is); put back when something other than a copy
+   * is, the newest first, and never for a copy; kept while nothing is there or that can't be told. Taken whether or not
+   * it can be written: the folder says the same next time. Whether any is kept.
    */
   private async settle(read: Records, dir: string, found = dir): Promise<boolean> {
     const claims = this.unsettled(read, dir).reverse();
     const there: Array<boolean | null> = [];
     for (const [token] of claims) there.push(await claimLanded(found, token));
-    const copy = found === dir && there.includes(true);
+    const copy = there.includes(true);
     const taken: string[] = [];
     claims.forEach(([token, claim], i) => {
-      if (copy || there[i]) {
+      if (there[i] || (copy && found === dir)) {
         delete read.claims[token];
         taken.push(token);
-      } else if (there[i] === false) taken.push(...this.reinstate(read, token, claim));
+      } else if (there[i] === false && !copy) taken.push(...this.reinstate(read, token, claim));
     });
     const kept = !copy && there.includes(null);
     if (!taken.length) return kept;
@@ -959,15 +967,15 @@ export class BackupStore {
    * Give the record kept as `from` to `to` (a project whose folder moved, #6364), and write the records. Nothing changes
    * when there is none as `from`, or `to` has one of its own already (one that can't be used is replaced): whether it was moved.
    * What a ZIP file unpacked into `from` set aside is settled first, as the project found in `to` says: throws, nothing
-   * moved, when that can't be told now, so the folder can be found again.
+   * moved, when there is no record to move and that can't be told now, so the folder can be found again.
    */
   async move(from: string, to: string): Promise<boolean> {
     return this.queue(async () => {
       const read = await this.load();
-      if (await this.settle(read, backupKeyFolder(from), backupKeyFolder(to)))
-        throw new Error(`Whether the project in ${backupKeyFolder(to)} was unpacked from a ZIP file can’t be told now.`);
+      const kept = await this.settle(read, backupKeyFolder(from), backupKeyFolder(to));
       const all = read.records;
       const record = all[from];
+      if (!record && kept) throw new Error(`Whether the project in ${backupKeyFolder(to)} was unpacked from a ZIP file can’t be told now.`);
       if (from === to || !record || all[to]) return false;
       const after = { ...all, [to]: record };
       delete after[from];

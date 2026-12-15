@@ -1470,6 +1470,28 @@ describe('the records of every project’s backups', () => {
     expect(written()).toEqual({ projects: {}, claims: { '../../outside': foreign } });
     rmSync(dir, { recursive: true });
 
+    // A copy that landed on a retry, the first try's claim left too: found elsewhere, it takes neither one's records.
+    writeFileSync(file, JSON.stringify({ projects: { [key]: record } }));
+    const first = await stopped(false);
+    const retry = await stopped(true);
+    expect(Object.keys(written().claims!)).toEqual([first, retry]);
+    renameSync(dir, elsewhere);
+    expect(await new BackupStore(() => file).move(key, backupKey('p123', elsewhere))).toBe(false);
+    expect(written()).toEqual({ projects: {}, claims: { [first]: { dir, projects: { [key]: record } } } });
+    rmSync(elsewhere, { recursive: true });
+    // In its own folder, every claim on it goes.
+    await stopped(true);
+    expect(await new BackupStore(() => file).get(key)).toBeNull();
+    expect(written()).toEqual({ projects: {} });
+    rmSync(dir, { recursive: true });
+
+    // Moved back as a switch is called off: a claim on the folder it leaves that can't be told never keeps its record.
+    const back = join(sites, 'storefront-back');
+    const claim = { dir: back, projects: {} };
+    writeFileSync(file, JSON.stringify({ projects: { [backupKey('p123', back)]: record }, claims: { ['c'.repeat(32)]: claim } }));
+    expect(await new BackupStore(() => file).move(backupKey('p123', back), key)).toBe(true);
+    expect(written()).toEqual({ projects: { [key]: record }, claims: { ['c'.repeat(32)]: claim } });
+
     // Landed, but the disk refuses to drop the claim: the mark stays, so the next app run drops it.
     if (process.platform !== 'win32') {
       writeFileSync(file, JSON.stringify({ projects: { [key]: record } }));
