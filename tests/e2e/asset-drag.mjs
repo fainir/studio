@@ -348,10 +348,19 @@ await apply(
   ],
   'Add a story'
 );
-const [{ nodeId: feed }] = await apply([{ type: 'node.insert', owner, parentId: null, componentId: 'blog.posts' }], 'Add the feed');
+const [{ nodeId: feed }] = await apply(
+  [{ type: 'node.insert', owner, parentId: null, index: 0, componentId: 'blog.posts' }],
+  'Add the feed'
+);
 await apply([{ type: 'instance.setProp', owner, nodeId: feed, prop: 'collection', value: 'journal' }], 'Show the journal');
 const story = frame.locator(`[data-so-ctx="page:${home}"][data-so-node="${feed}"] img`).first();
 await story.waitFor();
+await story.evaluate((img) => img.decode());
+// The page follows the change first (it scrolls to what was last selected); the card is brought into view after.
+await win.keyboard.press('Escape');
+await win.waitForTimeout(1500);
+await story.evaluate((img) => img.scrollIntoView({ block: 'center', behavior: 'instant' }));
+await win.waitForTimeout(1000);
 const pageBefore = (await snapshot()).pages[home];
 const appliedBefore = await applied();
 await dragTo(tile, story);

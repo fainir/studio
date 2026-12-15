@@ -4674,7 +4674,14 @@ export function Canvas() {
               : boxOf(hit.target)
             : null;
         aim = assetAim(hit, outline, !!measured && !!lists, () => (lists ? dest.aim(lists, page.x, page.y, page.z) : null));
-        if (hit && 'blocked' in hit) aim = { kind: 'none', why: blockedWhy(st, { chain: pointed.chain, picture }) };
+        // A project changed since the drag began may show a picture this drag knows nothing of: it says that instead.
+        if (hit && 'blocked' in hit) {
+          const stale = getState().snapshot?.revision !== revision;
+          aim = {
+            kind: 'none',
+            why: stale ? 'The project changed while you were choosing' : blockedWhy(st, { chain: pointed.chain, picture })
+          };
+        }
       }
       // Off the page nothing is shown to go anywhere.
       if (!over) seen = { kind: 'pending' };
