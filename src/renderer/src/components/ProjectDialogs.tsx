@@ -871,7 +871,7 @@ export function UnpackingModal() {
   const cancel = () => {
     keepFocusInDialog(document.activeElement);
     setCancelling('asking');
-    // An answer that comes once another unpacking has taken the dialog is not that one's.
+    // An answer that comes once another unpacking has taken the dialog is left out of it.
     const asked = current.current;
     const answered = (next: typeof cancelling) => current.current === asked && setCancelling(next);
     // Null: the unpacking has just ended, and the dialog with it; nothing more is said.
