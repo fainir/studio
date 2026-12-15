@@ -11,7 +11,7 @@ import { findEntry } from './collections';
 import { codeTitles } from './code-titles';
 import { placementValue } from './prop-rules';
 import { richTextToPlain, type RichText } from './richtext';
-import { effectiveProps, renderedTag, rendersIn, type Scope } from '@generator/checks';
+import { designTag, shownProps } from './section-heading';
 
 export interface PageTitle {
   /** The node on the page: the heading itself, or the section showing it. */
@@ -74,16 +74,16 @@ export function* pageTitles(state: ProjectState, page: PageDoc): Generator<PageT
   /** A managed design's H1s whose words are one of its properties, and what the placement puts in its slots. */
   function* designed(n: InstanceNode, def: ComponentDefinition, tree: NonNullable<ComponentDefinition['tree']>): Generator<PageTitle> {
     const props = Object.fromEntries(Object.keys(def.properties).map((name) => [name, placementValue(def, n, name)]));
-    const scope: Scope = { props, everyState: true };
     const inner = new Set<string>();
     function* within(ids: readonly string[]): Generator<PageTitle> {
       for (const id of ids) {
         const d: GraphNode | undefined = own(tree.nodes, id);
-        if (!d || inner.has(id) || !rendersIn(state, tree, scope, d)) continue;
+        const tag = d && !inner.has(id) ? designTag(state, def, tree, props, d) : undefined;
+        if (!d || !tag) continue;
         inner.add(id);
         if (d.kind === 'element') yield* within(d.children);
         else if (d.kind === 'slot') yield* walk(slotChildren(n, d.slot));
-        else if (d.kind === 'text' && renderedTag(d, scope, def).tag === 'h1') {
+        else if (d.kind === 'text' && tag === 'h1') {
           const prop = isBinding(d.text) && '$prop' in d.text && Object.keys(d.text).length === 1 ? d.text.$prop : undefined;
           if (prop) yield { nodeId: n.id, prop, value: headingText(props[prop]) };
         }
@@ -115,7 +115,7 @@ export function* pageTitles(state: ProjectState, page: PageDoc): Generator<PageT
    */
   function listed(n: InstanceNode, def: ComponentDefinition): PageTitle | undefined {
     const lists = Object.keys(def.properties).filter((name) => def.properties[name].type === 'list');
-    const props = lists.length ? effectiveProps(state, def, n, { props: {} }, undefined, undefined, undefined, page) : {};
+    const props = lists.length ? shownProps(state, def, n, page) : {};
     const rows = lists.flatMap((name) => (props[name] as Array<Record<string, unknown>>)?.find?.((row) => headingText(row?.title)) ?? []);
     if (!rows.length) return undefined;
     const value = headingText(rows[0].title);
