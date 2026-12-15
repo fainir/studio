@@ -47,7 +47,13 @@ import {
   FOCUSED_GROUP_TOOLS,
   SOURCE_TOOLS
 } from './tool-names';
-import { COMPONENT_BUILD_OPERATIONS, FOCUSED_GROUP_OPERATIONS, FOCUSED_PAGE_OPERATIONS, PAGE_OPERATIONS } from './tool-operations';
+import {
+  COMPONENT_BUILD_OPERATIONS,
+  FOCUSED_GROUP_OPERATIONS,
+  FOCUSED_PAGE_OPERATIONS,
+  LAYOUT_CONTROL_OPERATIONS,
+  PAGE_OPERATIONS
+} from './tool-operations';
 import { plainTool, toolDefinitions } from './tool-definitions';
 import {
   definitionInspection,
