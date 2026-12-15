@@ -270,6 +270,47 @@ describe('the Redirection rules of a WordPress database (#6157)', () => {
     expect((await sourceOf(again)).redirections).toEqual(site.redirections);
   });
 
+  it('follows a long chain past many patterns without asking each again', () => {
+    const rows = Array.from({ length: MAX_REDIRECTIONS }, (_, i) => ({
+      id: String(i + 1),
+      url: i % 2 ? `/r${i}/` : `^/p${i}/`,
+      regex: !(i % 2),
+      position: i,
+      actionType: 'url',
+      actionCode: '301',
+      actionData: i + 2 < MAX_REDIRECTIONS ? `/r${i + 2}/` : '/book/',
+      matchType: 'url'
+    }));
+    expect(sourceRedirections(rows, ['https://quay.example'])[1].end).toBe('/book/');
+  }, 30_000);
+
+  it('never takes another collection’s archive for what the old site had, and says which sample page is in the way', async () => {
+    const state = starter();
+    const site = await siteOf([
+      { url: '/old-index/', to: '/works/' },
+      { url: '/sample/', to: '/book/' }
+    ]);
+    const home = state.pages[state.site.homePageId];
+    state.pages.pg_sample = { ...home, id: 'pg_sample', title: 'Sample', route: '/sample/' };
+    const [posts] = Object.values((await imported(site)).after.collections);
+    state.collections.works = { ...posts, settings: { ...posts.settings, id: 'works', name: 'Works', route: '/works/' }, entries: {} };
+    const plan = planPostImport(state, await sourceOf(site), '2026-12-14');
+    const said = (leaving?: string[]) => {
+      let offers: RedirectionOffer[] = [];
+      checkPlan(state, selectPlan(plan, 'skip'), {
+        after: (after) => {
+          offers = redirectionOffers(state, after, plan, oldAddressesOf(plan), leaving);
+        }
+      });
+      return reasons(offers);
+    };
+    expect(said()).toEqual({
+      '/old-index/': 'It leads to /works/, which is not a page or post of this import.',
+      '/sample/': 'The page “Sample” has this address.'
+    });
+    expect(said(['pg_sample'])['/sample/']).toBe('The sample page “Sample” has this address until it is removed.');
+  });
+
   it('takes no rule of a plugin turned off, or a table read in part, and says so', async () => {
     const off = await siteOf(ISSUE, { options: [['active_plugins', 'a:1:{i:0;s:19:"akismet/akismet.php";}']] });
     expect(off).toMatchObject({ redirectionsUnread: 'off' });
@@ -277,6 +318,15 @@ describe('the Redirection rules of a WordPress database (#6157)', () => {
     expect((await sourceOf(off)).skipped.join(' ')).toContain('turned off on the old site');
     const on = await siteOf(ISSUE, { options: [['active_plugins', 'a:1:{i:0;s:27:"redirection/redirection.php";}']] });
     expect(on.redirections).toHaveLength(3);
+    const whole = dumpOfSite(readWxr(exportOf(...ITEMS), 'export.xml'), { redirections: ISSUE });
+    // Its last row cut short: the rule missed could be the one that answers first.
+    const cut = whole.replace(/(INSERT INTO `?wp_redirection_items`?[^;]*),\s*\([^;]*;/, "$1, (9, '/cut/');");
+    expect(cut).not.toBe(whole);
+    const damaged = await readDumpSite(async function* () {
+      yield Buffer.from(cut);
+    });
+    expect(damaged).toMatchObject({ redirectionsUnread: 'damaged' });
+    expect(damaged.redirections).toBeUndefined();
     const many = await siteOf(Array.from({ length: MAX_REDIRECTIONS + 1 }, (_, i) => ({ url: `/r${i}/`, to: '/book/' })));
     expect(many).toMatchObject({ redirectionsUnread: 'many' });
     expect(many.redirections).toBeUndefined();
@@ -314,8 +364,9 @@ describe('the order the plugin asks its rules in', () => {
     expect(read(pattern, row(2, { url: '/new/' }))[2]).toBe('/book/');
     // One further down answers only what no rule did.
     expect(read({ ...pattern, position: 9 }, row(2, { url: '/old/menu/' }))[2]).toBe('/book/');
-    // Groups number their rules apart, so a pattern as high as the rule may be before it.
-    expect(read({ ...pattern, id: '7', position: 2 }, row(2, { url: '/old/menu/' }))[2]).toContain('may answer this address');
+    // Groups number their rules apart: of two in one place, the one made first answers.
+    expect(read({ ...pattern, id: '7', position: 3 }, row(3, { url: '/old/menu/' }))[3]).toBe('/book/');
+    expect(read({ ...pattern, id: '1', position: 3 }, row(3, { url: '/old/menu/' }))[3]).toContain('may answer this address');
   });
 
   it.each([
@@ -327,7 +378,12 @@ describe('the order the plugin asks its rules in', () => {
     ['^/a|b', '/zzz/', true],
     ['^\\/shop\\/', '/shop/x/', true],
     ['^/(en|fr)/', '/de/', true],
-    ['^/caf%C3%A9/', '/café/', true]
+    ['^/caf%C3%A9/', '/café/', true],
+    ['^/caf%C3%A9/', '/cafe/', false],
+    ['^/cafe.*', '/cafe\u0301/', true],
+    ['^/old%3F/', '/ol/', true],
+    ['^/%E9/', '/zzz/', true],
+    [`^/${'a'.repeat(2000)}`, '/zzz/', true]
   ])('whether %s may match %s', (pattern, path, may) => {
     expect(mayMatch(pattern, path)).toBe(may);
   });

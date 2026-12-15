@@ -88,14 +88,20 @@ function addressOf(text: string, own: ReadonlySet<string>): Address {
  * Whether regular expression `pattern` may match `path`: told by the letters it starts with alone, and taken to match
  * whenever those can't say, so a rule is never thought free of a pattern that could answer before it.
  */
-export function mayMatch(pattern: string, path: string): boolean {
-  // With alternatives, the start of one says nothing of the others.
-  if (pattern.includes('|')) return true;
+export function mayMatch(source: string, path: string): boolean {
+  // Read in escapes or not, as the plugin does.
+  let pattern: string;
+  try {
+    pattern = decodeURIComponent(source);
+  } catch {
+    return true;
+  }
+  // With alternatives, the start of one says nothing of the others; nor does one cut short say what it left out.
+  if (pattern.includes('|') || source.length > MAX_REDIRECTION_TEXT) return true;
   const anchored = pattern.startsWith('^');
   let literal = '';
   for (let i = anchored ? 1 : 0; i < pattern.length; i++) {
     let c = pattern[i];
-    // An address can be spelled in escapes or not, so a pattern's own say nothing past here.
     if ('.[](){}+$^%'.includes(c)) break;
     if ('?*'.includes(c)) {
       literal = literal.slice(0, -1);
@@ -109,8 +115,9 @@ export function mayMatch(pattern: string, path: string): boolean {
     if (pattern[i + 1] === '{') break;
     literal += c;
   }
-  const key = addressKey(path);
-  const start = addressKey(literal);
+  // Accents apart, as either may be typed so.
+  const key = addressKey(path).normalize('NFD');
+  const start = addressKey(literal).normalize('NFD');
   // Asked for with its final slash or without.
   return [key, key.replace(/\/$/, '')].some((k) => (anchored ? k.startsWith(start) : k.includes(start)));
 }
@@ -144,13 +151,13 @@ function destinationOf(data: string, own: ReadonlySet<string>): { path: string }
 
 /**
  * The old site's enabled rules, in the order the plugin asks them: the first that answers an address is the only one
- * that does. `hosts` are the site's own addresses (`home`, `siteurl`). Rules are ordered within their group alone, so a
- * pattern as high as a rule of another group is taken to come before it.
+ * that does. `hosts` are the site's own addresses (`home`, `siteurl`). Rules are ordered within their group alone, so
+ * those of two groups may share a place: the one made first then comes first.
  */
 export function sourceRedirections(rows: readonly RedirectionRow[], hosts: readonly string[]): SourceRedirection[] {
   const own = new Set(hosts.flatMap((h) => hostOf(h) ?? []));
   const number = (id: string) => Number(id) || 0;
-  const ordered = [...rows].sort((a, b) => a.position - b.position || Number(b.regex) - Number(a.regex) || number(a.id) - number(b.id));
+  const ordered = [...rows].sort((a, b) => a.position - b.position || number(a.id) - number(b.id));
   const clip = (text: string) => (text.length > MAX_REDIRECTION_TEXT ? `${text.slice(0, MAX_REDIRECTION_TEXT - 1)}…` : text);
   type Rule = SourceRedirection & { at: number; next?: string };
   const patterns: Array<{ at: number; pattern: string }> = [];
@@ -167,7 +174,7 @@ export function sourceRedirections(rows: readonly RedirectionRow[], hosts: reado
     const rule: Rule = { id, from: clip(url) || '/', at, ...(target ? { target } : {}) };
     if (TEMPORARY.has(row.actionCode)) rule.temporary = true;
     if (row.regex) {
-      patterns.push({ at, pattern: url.slice(0, MAX_REDIRECTION_TEXT) });
+      patterns.push({ at, pattern: url });
       return { ...rule, reason: reason! };
     }
     const asked = addressOf(url, own);
@@ -185,8 +192,17 @@ export function sourceRedirections(rows: readonly RedirectionRow[], hosts: reado
     else first.set(key, rule);
     return rule;
   });
+  const firstPattern = new Map<string, (typeof patterns)[number] | undefined>();
   /** The pattern that may answer `path` before `before`, the place of the rule that does otherwise. */
-  const intercepted = (path: string, before: number) => patterns.find((p) => p.at < before && mayMatch(p.pattern, path));
+  const intercepted = (path: string, before: number) => {
+    if (!firstPattern.has(path))
+      firstPattern.set(
+        path,
+        patterns.find((p) => mayMatch(p.pattern, path))
+      );
+    const p = firstPattern.get(path);
+    return p && p.at < before ? p : undefined;
+  };
   const said = (p: { pattern: string }) => `“${p.pattern.length > 80 ? `${p.pattern.slice(0, 79)}…` : p.pattern}”`;
   return rules.map(({ at, next, ...rule }): SourceRedirection => {
     if (rule.reason || next === undefined || rule.path === undefined) return rule;

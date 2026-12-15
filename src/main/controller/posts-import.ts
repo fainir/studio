@@ -1530,7 +1530,7 @@ export class PostsImport {
         const clean = cleans(p, way);
         return (after: ProjectState) => {
           clean?.(after);
-          redirections[way] = redirectionOffers(s.state, after, rules, old);
+          redirections[way] = redirectionOffers(s.state, after, rules, old, cleanup[way]?.offer.pageIds);
         };
       };
       const cleans = (p: PostImportPlan, way: PostImportExisting) => {

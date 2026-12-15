@@ -261,9 +261,9 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
       expect(await fold.locator('summary').textContent()).toBe('8 redirects to check by hand');
       expect(await fold.getAttribute('open')).toBeNull();
       await section().getByTestId('post-import-redirections-all').click();
-      expect(await boxes().evaluateAll((all) => all.filter((b) => (b as HTMLInputElement).checked).length)).toBe(0);
+      expect(await section().locator('input:checked').count()).toBe(0);
       await section().getByTestId('post-import-redirections-all').click();
-      expect(await boxes().evaluateAll((all) => all.filter((b) => (b as HTMLInputElement).checked).length)).toBe(6);
+      expect(await section().locator('input:checked').count()).toBe(6);
       await shot('6157-long');
     });
   });

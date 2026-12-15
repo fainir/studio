@@ -446,7 +446,7 @@ class Kept {
       }
       case 'redirection_items': {
         // A rule turned off answers nothing on the old site. Turning its group off turns each of its rules off.
-        if (trimmed(values, 'status') === 'disabled' || this.redirectionsMany) return;
+        if (trimmed(values, 'status') !== 'enabled' || this.redirectionsMany) return;
         if (this.redirections.length >= MAX_REDIRECTIONS) {
           this.redirectionsMany = true;
           this.redirections = [];

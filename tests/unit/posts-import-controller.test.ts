@@ -1238,7 +1238,11 @@ describe('importing a WordPress database dump (#3701)', { timeout: 60_000 }, () 
     // One the review never offered stops the import, with nothing changed.
     const last = await reviewed(c, file);
     const revision = c.snapshot()!.revision;
-    expect(await c.commitPostImport(last.id, key(), false, 'skip', { redirections: ['4'] })).toMatchObject({ ok: false });
+    for (const id of ['4', '99'])
+      expect(await c.commitPostImport(last.id, key(), false, 'skip', { redirections: [id] })).toMatchObject({
+        ok: false,
+        message: 'Those redirects can’t all be kept, so nothing was imported. Choose Import… again.'
+      });
     expect(c.snapshot()!.revision).toBe(revision);
   });
 

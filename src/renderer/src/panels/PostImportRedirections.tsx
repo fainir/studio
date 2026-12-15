@@ -83,7 +83,11 @@ export function PostImportRedirections({
               type="button"
               className="btn btn-sm"
               disabled={disabled}
-              onClick={() => setLeft(new Set(ticked ? offered.map((r) => r.id) : []))}
+              onClick={() => {
+                // Those another way of importing offers stay as they were left.
+                const others = [...left].filter((id) => !offered.some((r) => r.id === id));
+                setLeft(new Set([...others, ...(ticked ? offered.map((r) => r.id) : [])]));
+              }}
               data-testid="post-import-redirections-all"
             >
               {ticked ? 'Untick all' : 'Tick all'}

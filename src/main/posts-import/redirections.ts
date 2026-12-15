@@ -46,13 +46,14 @@ const same = (a: Destination, b: Destination) => JSON.stringify(a) === JSON.stri
 
 /**
  * The rules of `plan`, as reviewed, for the project `after` the import leaves from `before`. `old` are the addresses
- * its posts and pages had (oldAddressesOf).
+ * its posts and pages had (oldAddressesOf), and `leaving` the starter's sample pages the import offers to take away (#6130).
  */
 export function redirectionOffers(
   before: ProjectState,
   after: ProjectState,
   plan: Pick<PostImportPlan, 'source' | 'mount' | 'redirections'>,
-  old: OldAddresses
+  old: OldAddresses,
+  leaving: readonly string[] = []
 ): RedirectionOffer[] {
   const rules = plan.redirections ?? [];
   if (!rules.length) return [];
@@ -61,6 +62,10 @@ export function redirectionOffers(
   const home = (plan.source.siteKey && homeOf(plan.source.siteKey)) || '';
   const trace = createTracer(after);
   const brought = new Set([...old.values()].flatMap((x) => (!x ? [] : 'pageId' in x ? [x.pageId] : [x.entryId])));
+  /** Where the collections it brought posts to are: no other's archives stand for the old site's. */
+  const blogs = Object.values(after.collections)
+    .filter((c) => Object.keys(c.entries).some((id) => brought.has(id)))
+    .map((c) => addressKey(c.settings.route));
   const count = (s: ProjectState) => s.site.redirects?.length ?? 0;
   let room = MAX_IMPORT_REDIRECTS - Math.max(0, count(after) - count(before));
   // Each rule sees those before it added, and nothing else of the project is ever changed.
@@ -95,7 +100,8 @@ export function redirectionOffers(
     const at = keptAddress(mount, path);
     const t = at === null ? null : trace(at);
     const end = t && endOf(t);
-    if (end && ('to' in end || brought.has('pageId' in end ? end.pageId : end.entryId))) return end;
+    const ours = (to: string) => blogs.some((route) => addressKey(to).startsWith(route));
+    if (end && ('to' in end ? ours(end.to) : brought.has('pageId' in end ? end.pageId : end.entryId))) return end;
     return { reason: `It leads to ${shownAddress(path)}, which is not a page or post of this import.` };
   };
 
@@ -115,6 +121,8 @@ export function redirectionOffers(
     const there = now && endOf(now);
     if (there && same(there, target)) return { preview: { ...preview, kept: true }, target, kept: true };
     if (now?.hops.length) return cannot(`${now.hops[0].from} already sends visitors to ${now.hops[0].to}.`, target);
+    if (now?.end.kind === 'page' && leaving.includes(now.end.page.id))
+      return cannot(`The sample page “${now.end.title}” has this address until it is removed.`, target);
     if (now && (now.end.kind === 'page' || now.end.kind === 'entry'))
       return cannot(`The ${now.end.kind === 'page' ? 'page' : 'post'} “${now.end.title}” has this address.`, target);
     if (room <= 0) return cannot(`An import keeps at most ${MAX_IMPORT_REDIRECTS.toLocaleString()} old addresses working.`, target);
