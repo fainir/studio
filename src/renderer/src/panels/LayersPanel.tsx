@@ -3007,7 +3007,8 @@ function LayerRowBody({
     if (!where || !to) return (clearInsert(), null);
     const at: InsertAt = { owner, parentId: to.parentId, ...(to.slot !== undefined ? { slot: to.slot } : {}), index: placeIndex(tree, to) };
     // A section goes into an empty slot only on the slot's own row (#6417), never by this one's.
-    const check: PlaceCheck = drag.role === 'section' && to.parentId === id ? { refused: SECTION_TOP } : drag.place(at);
+    const check: PlaceCheck =
+      drag.role === 'section' && to.parentId === id && sameOwner(owner, drag.owner) ? { refused: SECTION_TOP } : drag.place(at);
     // A section under the last row of an open last section: its only gap there is the page's end, after that section.
     if (end && rel >= 0.5 && check.refused === SECTION_TOP) {
       const last: InsertAt = { owner, parentId: null, index: tree.rootIds.length };

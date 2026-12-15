@@ -842,11 +842,33 @@ describe('a section dropped on an empty slot (#6417)', () => {
     expect(full.place({ ...inLayers, index: 1 })).toEqual({ refused: SECTION_TOP });
   });
 
-  it('leaves a section already on the page to move among the sections', () => {
+  it('reaches each empty slot of a component nested in a section, only as far as that section shows it', () => {
+    const p = withSplit();
+    const d = insertDestination(p.state, p.owner, 'section', 0, (at) => insertOps(at, { componentId: 'layout.section' }, 'section'));
+    // The second slot takes text only: aimed at by name, and refused. The first takes the section.
+    expect(d.aim(d.lists(p.measured), 300, 486, 1)).toMatchObject({ at: { parentId: p.split, slot: 'main', index: 0 } });
+    expect(d.aim(d.lists(p.measured), 700, 486, 1)).toMatchObject({ at: null, refused: expect.stringMatching(/Sidebar/) });
+    // The section ends at 440, cutting off the Split inside it: what it hides is no place to drop.
+    const cut = d.lists(new Map(p.measured).set(p.second, box(0, 400, 1000, 40)));
+    expect(d.surfaces(cut)).toEqual([]);
+    expect(d.aim(cut, 300, 486, 1)).toMatchObject({ at: { parentId: null } });
+  });
+
+  it('refuses the slot of a locked placement, and draws no place there', () => {
     const p = shop();
-    const d = moveDestination(p.state(), p.owner, p.next)!;
-    expect(d.aim(d.lists(p.measured), 500, 340, 1)?.op?.parentId ?? null).toBeNull();
-    expect(d.surfaces(d.lists(p.measured))).toEqual([]);
+    p.step([{ type: 'node.setLocked', owner: p.owner, nodeId: p.front, locked: true }]);
+    const d = p.dest(GRID);
+    expect(d.aim(d.lists(p.measured), 500, 340, 1)).toMatchObject({ at: null, refused: expect.stringMatching(/.+/) });
+    expect(d.surfaces(d.lists(p.measured)).map((s) => s.key)).not.toContain(p.key);
+  });
+
+  it('leaves a section already on the page to move among the sections, even one the slot takes', () => {
+    const p = shop();
+    const grid = p.step([{ type: 'node.insert', owner: p.owner, parentId: null, ...GRID }])[0].nodeId as string;
+    const d = moveDestination(p.state(), p.owner, grid)!;
+    const lists = d.lists(new Map(p.measured).set(grid, box(0, 740, 1000, 200)));
+    expect(d.aim(lists, 500, 340, 1)).toMatchObject({ op: { nodeId: grid, parentId: null, index: 1 }, refused: null });
+    expect(d.surfaces(lists)).toEqual([]);
   });
 });
 

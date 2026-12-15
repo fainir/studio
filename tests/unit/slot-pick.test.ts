@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ElementRef, OwnerRef, ProjectState } from '@shared/types';
+import type { ElementNode, ElementRef, OwnerRef, ProjectState } from '@shared/types';
 import { refKey, sameRef } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
@@ -160,6 +160,12 @@ describe('a slot picked by its empty box (#652)', () => {
     expect(
       insertAt(st, p.owner, 'section', { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: p.id, slot: 'sidebar' })
     ).toBeNull();
+    // Still declared, but no longer in the design, so nothing put in it would show.
+    const hidden = structuredClone(st);
+    const nodes = hidden.components[p.definitionId].tree!.nodes;
+    (nodes.sideCol as ElementNode).children = [];
+    delete nodes.side;
+    expect(insertAt(hidden, p.owner, 'section', p.slot('sidebar'))).toBeNull();
     p.step([{ type: 'component.removeSlot', definitionId: p.definitionId, slot: 'sidebar' }]);
     expect(insertAt(p.state(), p.owner, 'section', p.slot('sidebar'))).toBeNull();
   });

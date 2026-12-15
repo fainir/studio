@@ -295,12 +295,15 @@ const sectionSpecs = (specs: ListSpec[]): ListSpec[] =>
     l.parentId === null ? [l] : l.slot !== undefined && !l.childIds.length && !l.refused ? [{ ...l, byPlaceholder: true }] : []
   );
 
-/** Those lists with their measures. A slot's box is only what the page shows of its placeholder: made bigger, as for an
- *  element (see measuredLists), it would reach over the gap below, where a section goes between sections. */
-const sectionLists = (specs: ListSpec[], measured: Map<string, Measured | null>, how: string): DropList[] =>
-  measuredBoxes(specs, measured, how).flatMap((l) =>
-    l.parentId === null ? [l] : l.core && l.core.width > 0 && l.core.height > 0 ? [{ ...l, box: l.core }] : []
-  );
+/** Those lists with their measures. A slot's box is only what the page shows of its placeholder, inside the top-level
+ *  section holding it (`roots`): made bigger, as for an element (see measuredLists), or cut off by that section, it
+ *  would reach over the gap below, where a section goes between sections. */
+const sectionLists = (specs: ListSpec[], measured: Map<string, Measured | null>, how: string, roots: Map<string, string>): DropList[] =>
+  measuredBoxes(specs, measured, how).flatMap((l) => {
+    if (l.parentId === null) return [l];
+    const box = l.core && clip(l.core, measured.get(roots.get(l.parentId) ?? '') ?? null);
+    return box && box.width > 0 && box.height > 0 ? [{ ...l, core: box, box }] : [];
+  });
 
 /**
  * Where a drop at (x, y) goes. A section goes in the page's top level, or into an empty slot where the pointer is on its
@@ -470,7 +473,10 @@ export function insertDestination(
 ) {
   const all = dropListSpecs(state, owner, how);
   const specs = role === 'element' ? all : sectionSpecs(all);
-  const lists = (measured: Map<string, Measured | null>) => (role === 'element' ? measuredLists : sectionLists)(specs, measured, how);
+  const tree = treeFor(state, owner);
+  const roots = new Map(tree?.rootIds.flatMap((r) => subtreeIds(tree, r).map((id) => [id, r] as const)));
+  const lists = (measured: Map<string, Measured | null>) =>
+    role === 'element' ? measuredLists(specs, measured, how) : sectionLists(specs, measured, how, roots);
   const checked = new Map<string, string | null>();
   let problems: Diagnostic[] | null = null;
   const refusal = (at: InsertAt) => {
