@@ -343,9 +343,17 @@ describe('the browse index', () => {
       'field.listed': '2026-03-02'
     });
     expect(rows.find((r) => r.id === 'en_harbour')!.values).toMatchObject({ 'field.garden': false });
-    // No price reads as the field's default, zero, which is a price.
-    expect(rows.find((r) => r.id === 'en_orchard')!.values['field.price']).toBe(0);
+    // A price never filled in is unknown to the controls, as its card shows none (#6412); a zero the entry gives is a price.
+    expect(rows.find((r) => r.id === 'en_orchard')!.values['field.price']).toBeNull();
     expect(rows.find((r) => r.id === 'en_quay')!.values['field.price']).toBe(0);
+  });
+
+  it('reads a blank number as none under a sort alone, and as the default when that is not zero (#6412)', () => {
+    const s = homes({ sort: ['field.price'] });
+    const orchard = (state: ProjectState) => buildBrowseIndex(state, 'homes').find((r) => r.id === 'en_orchard')!.values['field.price'];
+    expect(orchard(s)).toBeNull();
+    (s.collections.homes.settings.fields.price as { default: unknown }).default = 5;
+    expect(orchard(s)).toBe(5);
   });
 
   it('gives a record no author, and keeps an article\u2019s date and author with no facts, in the index and its results (#1857)', () => {
@@ -534,7 +542,8 @@ describe('the matching code', () => {
     expect(ids(h, { yesno: { 'field.garden': 'no' } })).toEqual(['en_cafe', 'en_quay', 'en_orchard', 'en_harbour']);
     // A range is inclusive, open at either end, and an entry without the number is outside every range.
     expect(ids(h, { min: { 'field.price': '450000' } })).toEqual(['en_cafe', 'en_dune', 'en_cliff']);
-    expect(ids(h, { max: { 'field.price': '0' } })).toEqual(['en_quay', 'en_orchard']);
+    expect(ids(h, { max: { 'field.price': '0' } })).toEqual(['en_quay']);
+    expect(ids(h, { min: { 'field.price': '0' } })).toEqual(['en_cafe', 'en_quay', 'en_dune', 'en_harbour', 'en_cliff']);
     expect(ids(h, { min: { 'field.bedrooms': '3' }, max: { 'field.bedrooms': '4.5' } })).toEqual(['en_cafe', 'en_dune']);
     expect(ids(h, { min: { 'field.price': 'x' } })).toEqual(entries.map((e) => e.id));
     expect(h.isActive({ ...none, min: { 'field.price': ' ' } })).toBe(false);
@@ -542,9 +551,20 @@ describe('the matching code', () => {
     expect(h.isActive({ ...none, query: '   ' })).toBe(false);
   });
 
+  it('keeps a saved range view matching nothing once no entry has the number (#6412)', async () => {
+    const h = await helper();
+    const s = homes({ filters: ['field.price'] });
+    for (const e of Object.values(s.collections.homes.entries)) delete e.values.price;
+    const controls = browseControls(s, 'homes');
+    expect(controls.filters.map((f) => f.key)).toEqual(['field.price']);
+    const view = h.sharedCriteria(controls, '?browse.field.price.max=0');
+    expect(h.browse(buildBrowseIndex(s, 'homes'), controls, view, 'en')).toEqual([]);
+    expect(h.sharedUnavailable(controls, '?browse.field.price.max=0')).toBe(false);
+  });
+
   it('sorts both ways, entries without a value last either way, ties in the index order', async () => {
     const h = await helper();
-    expect(ids(h, { sort: 'field.price:asc' })).toEqual(['en_quay', 'en_orchard', 'en_harbour', 'en_cliff', 'en_cafe', 'en_dune']);
+    expect(ids(h, { sort: 'field.price:asc' })).toEqual(['en_quay', 'en_harbour', 'en_cliff', 'en_cafe', 'en_dune', 'en_orchard']);
     expect(ids(h, { sort: 'field.price:desc' })).toEqual(['en_dune', 'en_cafe', 'en_cliff', 'en_harbour', 'en_quay', 'en_orchard']);
     expect(ids(h, { sort: 'title:asc' })).toEqual(['en_cafe', 'en_cliff', 'en_dune', 'en_harbour', 'en_orchard', 'en_quay']);
     expect(ids(h, { sort: 'publishedAt:asc' })).toEqual(['en_cliff', 'en_harbour', 'en_dune', 'en_orchard', 'en_quay', 'en_cafe']);
