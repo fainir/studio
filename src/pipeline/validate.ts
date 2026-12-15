@@ -1986,8 +1986,15 @@ function sectionLinkPlace(state: ProjectState, i: Pick<SectionLinkIssue, 'owner'
  * goes: a link in text by its text, since another link added before it renumbers it. The pages missing (or hiding) the
  * section are left out, so fixing one of them never makes the link look newly broken.
  */
-const sectionLinkSite = (i: Pick<SectionLinkIssue, 'nodeId' | 'inText' | 'key' | 'label' | 'pageId' | 'fragment'>): string =>
-  JSON.stringify([i.nodeId ?? null, ...(i.inText ? [i.key.replace(/:\d+$/, ''), i.label] : [i.key]), i.pageId ?? null, i.fragment]);
+const sectionLinkSite = (
+  i: Pick<SectionLinkIssue, 'nodeId' | 'inText' | 'key' | 'label' | 'pageId' | 'fragment'> & { entryId?: string }
+): string =>
+  JSON.stringify([
+    i.nodeId ?? null,
+    ...(i.inText ? [i.key.replace(/:\d+$/, ''), i.label] : [i.key]),
+    i.pageId ?? i.entryId ?? null,
+    i.fragment
+  ]);
 
 /** The pages, entries and archive pages a link shows on, in words: several entries are counted, as a blog can have hundreds. */
 function placesNamed(state: ProjectState, at: Pick<SectionLinkIssue, 'pages' | 'entries' | 'archives'>): string[] {
@@ -2023,9 +2030,10 @@ function designSectionLinkFix(state: ProjectState, i: SectionLinkIssue, placed: 
     return `The link is the “${name}” component’s own default for that field, so this placement has no setting for it.${give ? ` ${give}.` : ''}`;
   const shared = placed > 1 ? `, the same in all ${placed} of its placements` : '';
   const set = `The link is set in the “${name}” component’s design${shared}, so this placement has no setting for it.`;
-  const change = i.pageId
-    ? 'use Edit everywhere to change where the link goes in the design'
-    : 'use Edit everywhere to change the link in the design to a page and one of its sections';
+  const change =
+    i.pageId || i.entryId
+      ? 'use Edit everywhere to change where the link goes in the design'
+      : 'use Edit everywhere to change the link in the design to a page and one of its sections';
   return give ? `${set} ${give}, or ${change}.` : `${set} ${change.charAt(0).toUpperCase()}${change.slice(1)}.`;
 }
 
@@ -2076,9 +2084,13 @@ export function missingSectionLinkDiagnostics(state: ProjectState, missing: read
     const { where, what } = sectionLinkPlace(state, i);
     const fix = i.design
       ? designSectionLinkFix(state, i, placedTimes(i.design))
-      : i.inText
-        ? 'Change the link in the text to a section the page has.'
-        : 'Choose one of the page’s sections in the link’s Section list.';
+      : i.entryId
+        ? i.inText
+          ? 'Change the link in the text to a heading the entry has, or to the entry alone.'
+          : 'Choose a place the entry has, or the top of its page, in the link’s Section list.'
+        : i.inText
+          ? 'Change the link in the text to a section the page has.'
+          : 'Choose one of the page’s sections in the link’s Section list.';
     // Collection entries are named by how many there are: a blog can have hundreds. Their pages have no sections, so
     // the link has to name the page that has the section.
     const entries = i.entries ?? [];
@@ -2089,9 +2101,11 @@ export function missingSectionLinkDiagnostics(state: ProjectState, missing: read
       entries.length || archives.length
         ? ` ${entries.length ? 'Entries' : 'Collection index pages'} have none of a page’s sections: point the link at the page that has the section.`
         : '';
-    const message = i.pageId
-      ? `${where}: ${what} goes to #${i.fragment} on ${state.pages[i.pageId].title}, but that page has no section with that ID. ${fix}`
-      : `${where}: ${what} goes to #${i.fragment}, but ${listed(lacking)} ${lacking.length > 1 || entries.length > 1 || archives.length > 1 ? 'have' : 'has'} no section with that ID. ${fix}${onEntries}`;
+    const message = i.entryId
+      ? `${where}: ${what} goes to #${i.fragment} in “${findEntry(state, i.entryId)?.entry.title ?? i.entryId}”, but that entry’s page has nothing with that ID. ${fix}`
+      : i.pageId
+        ? `${where}: ${what} goes to #${i.fragment} on ${state.pages[i.pageId].title}, but that page has no section with that ID. ${fix}`
+        : `${where}: ${what} goes to #${i.fragment}, but ${listed(lacking)} ${lacking.length > 1 || entries.length > 1 || archives.length > 1 ? 'have' : 'has'} no section with that ID. ${fix}${onEntries}`;
     links.push({
       severity: 'error',
       code: 'LINK_SECTION_MISSING',
@@ -2099,7 +2113,7 @@ export function missingSectionLinkDiagnostics(state: ProjectState, missing: read
       owner: i.owner,
       nodeId: i.nodeId || undefined,
       site: sectionLinkSite(i),
-      ...(i.design && !i.pageId && !i.inText
+      ...(i.design && !i.pageId && !i.entryId && !i.inText
         ? {
             designLink: {
               definitionId: i.design,
@@ -2133,6 +2147,7 @@ export function buildStoppingSectionDiagnostics(state: ProjectState): Diagnostic
   };
   const surely = (i: SectionLinkIssue) => {
     if (i.pageId) return !unsure(i.pageId);
+    if (i.entryId) return true;
     if (i.entries?.length || i.archives?.length) return true;
     const pages = i.pages ?? [];
     return !pages.length || pages.some((id) => !unsure(id));

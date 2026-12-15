@@ -48,6 +48,7 @@ import {
   richTextToPlain,
   sameRichText,
   spanRuns,
+  textPlaces,
   toRichText,
   blockId,
   type RichBlock,
@@ -62,7 +63,7 @@ import { displayWinner, rangeDisplay } from '@shared/styles';
 import { partHiddenAt, renderedVisibility } from '@shared/layers';
 import { keepWeakerHides } from '@engine/design-styles';
 import { checkSiteUrl, publicUrl } from '@shared/public-url';
-import { entryRoute, findEntry, hasArchivePages, hasDetailPages, type SiteEntry } from '@shared/collections';
+import { entryRoute, findEntry, hasArchivePages, hasDetailPages, isEntryPath, type SiteEntry } from '@shared/collections';
 import { resolveArchivePreset } from '@shared/archive-presets';
 import { listCellLabel, listCellText, listFieldRows } from '@shared/list-field';
 import { archivePages, hasArchiveLayout } from '@shared/archives';
@@ -5289,6 +5290,8 @@ export interface SectionLinkIssue {
   fragment: string;
   /** The page it goes to, for a link to a section of another page. */
   pageId?: string;
+  /** The entry it goes to, for a link to a place on an entry's page (#6187). */
+  entryId?: string;
   /**
    * For a link a component's design sets, the same in every placement (#6046): that component, the one placed at
    * `nodeId` or one inside its design. The placement has no field for it, so it is changed in the design or met by
@@ -5464,11 +5467,31 @@ export function sectionLinkIssues(
       articleIds.set(key, treeIds(state, [a.article()], new Set(entryIdsOf(hidden, a.collection.settings.id)), !!hidden));
     return articleIds.get(key)!;
   };
+  // An entry's own text, on the pages that show it: its headings' IDs and its places' within a line (#6187).
+  const showsTextOf = parts ? parts.shared('entryShowsText', () => new Map<string, boolean>()) : new Map<string, boolean>();
+  const showsText = (a: (typeof articles)[number]) => {
+    const key = JSON.stringify([a.collection.settings.id, a.entry.id]);
+    if (!showsTextOf.has(key)) showsTextOf.set(key, indexShowsText(a.collection.settings) || showsBody(a.collection, a.article()));
+    return showsTextOf.get(key)!;
+  };
+  const textIds = parts ? parts.shared('entryTextIds', () => new Map<string, Set<string>>()) : new Map<string, Set<string>>();
+  const inTextOf = (a: (typeof articles)[number], fragment: string) => {
+    if (!textIds.has(a.entry.id)) textIds.set(a.entry.id, new Set(textPlaces(a.entry.body).map((p) => p.id)));
+    return textIds.get(a.entry.id)!.has(fragment) && showsBody(a.collection, a.article());
+  };
   // The site's own sections and the header's and footer's are on every entry's page; one only the layout has is on
   // the pages of the entries that show it.
   const lacks = (a: (typeof articles)[number], fragment: string, hidden?: boolean) =>
-    !storedIdsOf(a.collection.settings.id, hidden).has(fragment) ||
-    (!entryIdsOf(hidden, a.collection.settings.id).has(fragment) && !idsOnEntry(a, hidden).has(fragment));
+    !inTextOf(a, fragment) &&
+    (!storedIdsOf(a.collection.settings.id, hidden).has(fragment) ||
+      (!entryIdsOf(hidden, a.collection.settings.id).has(fragment) && !idsOnEntry(a, hidden).has(fragment)));
+  /** Whether a link goes to a place its entry's page lacks: one to an entry with no page shows its words alone, or is a draft's to say. */
+  let byEntry: Map<string, (typeof articles)[number]> | undefined;
+  const lackedThere = (link: LinkValue, hidden?: boolean): boolean => {
+    if (link.type !== 'entry' || !link.anchor) return false;
+    const to = (byEntry ??= new Map(articles.map((a) => [a.entry.id, a]))).get(link.target);
+    return !!to && isEntryPath(to.collection, to.entry) && lacks(to, link.anchor, hidden);
+  };
   /** The published entries whose page lacks a section with this ID. */
   const lackingIn = (fragment: string, hidden: boolean | undefined, shown: (collectionId: string) => boolean) =>
     articles.filter((a) => shown(a.collection.settings.id) && lacks(a, fragment, hidden)).map((a) => a.entry.id);
@@ -5486,7 +5509,7 @@ export function sectionLinkIssues(
           showsLinkingField(state, collectionId) ||
           (!!template?.nodes &&
             renderedLinks(state, template, false, true).some(
-              ({ link }) => (link.type === 'page' && !!link.anchor) || link.type === 'anchor'
+              ({ link }) => ((link.type === 'page' || link.type === 'entry') && !!link.anchor) || link.type === 'anchor'
             ))
       );
     }
@@ -5674,6 +5697,8 @@ export function sectionLinkIssues(
       if (link.type === 'page' && link.anchor && Object.hasOwn(state.pages, link.target)) {
         if (!idsOf(link.target, hidden).has(link.anchor))
           issue = { owner: src.owner, nodeId: reportId, key, label, inText, fragment: link.anchor, pageId: link.target, ...design };
+      } else if (lackedThere(link, hidden)) {
+        issue = { owner: src.owner, nodeId: reportId, key, label, inText, fragment: link.anchor!, entryId: link.target, ...design };
       } else if (link.type === 'anchor' && link.target) {
         const fragment = link.target.replace(/^#/, '');
         const missing = src.on.filter((p) => !idsOf(p.id, hidden).has(fragment)).map((p) => p.id);
@@ -5715,13 +5740,7 @@ export function sectionLinkIssues(
       out.push(issue);
     }
   for (const [issue, ids] of lackingOf) issue.entries = [...ids];
-  // An entry's text: its page has the layout's and the header and footer's sections, and none of a page's.
-  const showsTextOf = parts ? parts.shared('entryShowsText', () => new Map<string, boolean>()) : new Map<string, boolean>();
-  const showsText = (a: (typeof articles)[number]) => {
-    const key = JSON.stringify([a.collection.settings.id, a.entry.id]);
-    if (!showsTextOf.has(key)) showsTextOf.set(key, indexShowsText(a.collection.settings) || showsBody(a.collection, a.article()));
-    return showsTextOf.get(key)!;
-  };
+  // An entry's text: its page has its own places, the layout's and the header and footer's sections, and none of a page's.
   // The sizes a collection's layout hides its entries' text at, or may; every size where no element of it shows the text.
   const textHides = new Map<string, ReadonlySet<Size>>();
   const textHiddenAt = (collectionId: string) => {
@@ -5758,6 +5777,8 @@ export function sectionLinkIssues(
       if (link.type === 'page' && link.anchor && Object.hasOwn(state.pages, link.target)) {
         if (!idsOf(link.target).has(link.anchor))
           out.push({ owner, nodeId: '', key, label, inText: true, fragment: link.anchor, pageId: link.target });
+      } else if (lackedThere(link)) {
+        out.push({ owner, nodeId: '', key, label, inText: true, fragment: link.anchor!, entryId: link.target });
       } else if (link.type === 'anchor' && link.target) {
         const fragment = link.target.replace(/^#/, '');
         if (lacks(a, fragment)) out.push({ owner, nodeId: '', key, label, inText: true, fragment, entries: [entry.id] });
