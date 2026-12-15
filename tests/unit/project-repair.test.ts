@@ -362,7 +362,8 @@ describe('a repair tried again after one that stopped part way (#6383)', () => {
   it('is told of at the next opening when the author keeps the project open now instead', async () => {
     const { dir, one, c } = await refused();
     expect(await c.repairDamaged(dir, one)).toMatchObject({ ok: true });
-    const stays = vi.spyOn(c.lifecycle as unknown as { makeWay: () => Promise<{ ok: boolean }> }, 'makeWay');
+    const { lifecycle } = c as unknown as { lifecycle: { makeWay: () => Promise<{ ok: boolean }> } };
+    const stays = vi.spyOn(lifecycle, 'makeWay');
     stays.mockResolvedValueOnce({ ok: false });
     expect((await c.trustAndOpen(dir)).ok).toBe(false);
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
