@@ -9,6 +9,7 @@ import type { CloudCopy } from '@shared/api';
 import type { AssetRecord, AssetsDoc, AuthorsDoc, ProjectHandoverDoc, ProjectState, SiteDoc } from '@shared/types';
 import { assetUsages } from '@pipeline/apply';
 import { keepAuthorArchiveAddresses } from '@engine/collections';
+import { sameFontFamily } from '@shared/fonts';
 import { sameValue } from '@shared/same';
 import { CONTENT_MODE_UNLOCK, contentModeOn } from '@shared/content-mode';
 import { AUTHORS_FILE } from '@shared/authors';
@@ -16,7 +17,7 @@ import { HANDOVER_FILE, handoverPublication } from '@shared/handover-note';
 import { canonicalJson } from '@shared/starter-parts';
 import { findMissingAssetFiles } from './asset-files';
 import { ASSETS_DOC, copiedDocument, DOC_DIR, isCanonicalPath, MANIFEST_FILE } from './documents';
-import { ensureDir, safeJoin, sha, toJson } from './fsutil';
+import { ensureDir, readIfExists, safeJoin, sha, toJson } from './fsutil';
 
 /** Where the copies settled in Project health go, inside the project. */
 export const CLOUD_COPIES_DIR = '.siteorigin/recovery/cloud-copies';
@@ -131,13 +132,20 @@ export async function keptDocument(
     const site = doc as SiteDoc;
     if (site.themeId !== state.site.themeId)
       return { problem: 'It was made with another theme. Switch the project to that theme first, or keep the original.' };
-    // The pages are files of their own, which the drive syncs. One the copy lists may not be here yet, and left out of the
-    // order it would stop the project reading when it came.
-    if (!site.pageOrder.every((id) => Object.hasOwn(state.pages, id)))
-      return { problem: 'It lists a page that is not in the project folder. Wait for the drive to sync that page, or keep the original.' };
+    // The pages are files of their own, which the drive syncs. One the copy lists that came since is held out of the
+    // project while the original does not list it, so it comes in with the copy; one not here yet is waited for.
+    const docs = new Map<string, string>();
+    for (const page of site.pageOrder.filter((id) => !own(state.pages, id)).map((id) => `${DOC_DIR}/pages/${id}.json`)) {
+      const held = isCanonicalPath(page) ? await readIfExists(safeJoin(dir, page)) : null;
+      if (held === null)
+        return {
+          problem: 'It lists a page that is not in the project folder. Wait for the drive to sync that page, or keep the original.'
+        };
+      docs.set(page, held);
+    }
     // Those the copy did not know of keep their place after its own.
     const pageOrder = [...new Set([...site.pageOrder, ...state.site.pageOrder])];
-    const docs = new Map([[original, toJson({ ...site, pageOrder })]]);
+    docs.set(original, toJson({ ...site, pageOrder }));
     // The project's own file names it as the site is called (#2755).
     if (site.name !== state.manifest.name) docs.set(MANIFEST_FILE, toJson({ ...state.manifest, name: site.name }));
     return { docs };
@@ -149,7 +157,9 @@ export async function keptDocument(
     const named = (ids: string[], from: Record<string, AssetRecord>) =>
       `“${own(from, ids[0])!.name}”${ids.length > 1 ? ` and ${ids.length - 1} more` : ''}`;
     // A font is used by its family's name, which another record of it may not have.
-    const gone = used.filter((id) => own(now, id) && (!own(assets, id) || own(assets, id)!.font?.family !== own(now, id)!.font?.family));
+    const gone = used.filter(
+      (id) => own(now, id) && (!own(assets, id) || (own(now, id)!.font && !sameFontFamily(own(now, id)!, own(assets, id)!)))
+    );
     if (gone.length) return { problem: `It does not have ${named(gone, now)}, which the site uses.` };
     // A record the site uses that names another file than now needs that file here: the drive may not have brought it yet.
     const moved = Object.fromEntries(
@@ -174,6 +184,9 @@ export async function keptDocument(
     const next = { ...state, authors: doc as AuthorsDoc, site: structuredClone(state.site) };
     for (const [id, a] of Object.entries(next.authors.authors)) {
       const was = own(state.authors?.authors, id);
+      // Moved one by one, the addresses kept for one author would follow the other.
+      if (was && Object.values(state.authors!.authors).some((o) => o.id !== id && o.slug.toLowerCase() === a.slug.toLowerCase()))
+        return { problem: `${a.name} has another author’s slug in it. Change the slugs in the project first, or keep the original.` };
       if (was) keepAuthorArchiveAddresses(next, id, was.slug, a.slug);
     }
     if (!sameValue(next.site, state.site)) docs.set(`${DOC_DIR}/site.json`, toJson(next.site));

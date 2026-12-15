@@ -381,7 +381,7 @@ const BRIEF_COPY_RE =
 export function isProjectBrief(root: string, p: string): boolean {
   const rel = relative(root, p).split(sep).join('/');
   // A cloud drive's conflict copy named for a computer (`brief-MOUNTAIN-PC.json`, #6446) is one too, told by a capital.
-  return BRIEF_COPY_RE.test(rel) || /[A-Z]/.test(/^siteorigin\/brief-([a-z0-9-]+)\.json$/i.exec(rel)?.[1] ?? '');
+  return BRIEF_COPY_RE.test(rel) || /[A-Z]/.test(/^siteorigin\/brief-([a-z0-9][a-z0-9-]*)\.json$/i.exec(rel)?.[1] ?? '');
 }
 
 /**

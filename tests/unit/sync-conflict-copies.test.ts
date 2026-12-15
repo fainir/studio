@@ -666,6 +666,20 @@ describe('a conflict copy of the site settings or the project’s notes', () => 
     expect(s.state.manifest.name).toBe('Cafe');
   });
 
+  it('brings in the page a site settings copy lists once its file is here, though the original kept it out', async () => {
+    const dir = await full();
+    const s = await open(dir);
+    const home = s.state.pages[s.state.site.homePageId];
+    const menu = { ...home, id: 'pg_menu', title: 'Menu', route: '/menu/' };
+    write(dir, 'siteorigin/pages/pg_menu.json', JSON.stringify(menu, null, 2) + '\n');
+    const copy = leave(dir, 'site', ' (1)', (d) => ({ ...d, pageOrder: ['pg_menu', ...d.pageOrder] }));
+    expect((await s.reloadChanged(['siteorigin/pages/pg_menu.json', copy])).ok).toBe(false);
+    const r = await keep(s, copy);
+    expect(r, r.message).toMatchObject({ ok: true });
+    expect(s.state.site.pageOrder).toEqual(['pg_menu', home.id]);
+    expect(s.state.pages.pg_menu.title).toBe('Menu');
+  });
+
   it('keeps the welcome note’s words alone: where the site is published stays as the project records it', async () => {
     const dir = await full();
     const published = { provider: 'netlify', kind: 'site', siteName: 'harbour' };
