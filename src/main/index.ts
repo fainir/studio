@@ -2782,6 +2782,10 @@ function registerIpc() {
     if (typeof download === 'number') controller.cancelDownload(download);
     return null;
   });
+  // What unpackings stopped part way left (#6451), on Welcome.
+  handle('projects:interruptedUnpacks', () => controller.interruptedUnpacks());
+  handle('projects:clearUnpack', (id: string) => controller.clearUnpack(id));
+  handle('projects:dismissUnpack', (id: string) => controller.dismissUnpack(id));
   // A recent project's card pointed at or focused on Welcome, or none any more (#1767): a folder path, or null.
   handle('projects:warm', (dir?: unknown) => controller.warm(typeof dir === 'string' && dir ? dir : null));
   handle('projects:trustAndOpen', (dir: string, opts?: unknown) =>

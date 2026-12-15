@@ -1638,6 +1638,23 @@ export type Unpacking = { name: string; dir: string; folder: string; done: numbe
 export type UnpackCancel = 'cancelled' | 'late' | null;
 
 /**
+ * What unpacking the project ZIP file `zip` left when the app was stopped before it was done (#6451), `name` being the
+ * project's and `at` when it began (ISO time): `files`, the hidden folder of what was unpacked; `empty`, the empty folder
+ * made for the copy; or `finished`, the whole copy, already in its folder but never opened. `copy` is the folder of a
+ * working copy of it unpacked there since.
+ */
+export interface InterruptedUnpack {
+  id: string;
+  name: string;
+  zip: string;
+  at: string;
+  files?: string;
+  empty?: string;
+  finished?: string;
+  copy?: string;
+}
+
+/**
  * The files of the project in `dir` (its folder named `name`) that a cloud drive left in the cloud only, being
  * downloaded before it opens (#3413): `done` of `total` so far, by the download's `id` (what its Cancel names).
  */
@@ -5399,6 +5416,15 @@ export interface BuilderApi {
      * downloaded stays on this computer; the call itself then answers null.
      */
     cancelOpen(download?: number): Promise<UnpackCancel>;
+    /** What unpackings of project ZIP files left when the app was stopped before they were done (#6451), newest first. */
+    interruptedUnpacks(): Promise<InterruptedUnpack[]>;
+    /**
+     * Clear what one of them left: the hidden folder goes to the Trash and the empty one is removed. When files there
+     * were added or changed since, or a folder can't go, nothing more is done and `message` says why.
+     */
+    clearUnpack(id: string): Promise<{ ok: true } | { ok: false; message: string }>;
+    /** Leave what one of them left where it is, and list it no more. */
+    dismissUnpack(id: string): Promise<void>;
     /**
      * The recent project whose card the pointer or keyboard focus has come to rest on, or null once none is (#1767): its
      * preview starts, for an open of it to take over. Only one is ever started, and only when its open would start it.

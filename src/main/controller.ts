@@ -1097,6 +1097,18 @@ export class Controller {
     return this.lifecycle.cancelOpen();
   }
 
+  interruptedUnpacks() {
+    return this.lifecycle.interruptedUnpacks();
+  }
+
+  clearUnpack(id: string) {
+    return this.lifecycle.clearUnpack(id);
+  }
+
+  dismissUnpack(id: string) {
+    return this.lifecycle.dismissUnpack(id);
+  }
+
   repairDamaged(dir: unknown, version: unknown): Promise<RepairProjectResult> {
     return this.lifecycle.repairDamaged(dir, version);
   }

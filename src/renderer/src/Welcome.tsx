@@ -58,6 +58,7 @@ import { dialogFocusClaimed, Disclosure, Modal, openDialogs, openRecentDir, Spin
 import { ImportRoutes, type RouteHere } from './components/ImportRoutes';
 import type { ImportPlatform, ImportPlatformId, ImportRoute } from '@shared/import-routes';
 import { DifferentProjectModal, NewProjectModal, SitePickerModal, TrustProjectModal } from './components/ProjectDialogs';
+import { InterruptedUnpacksModal, InterruptedUnpacksNotice, useInterruptedUnpacks } from './components/InterruptedUnpacks';
 import { compactPath, recentGroups, whereLabels } from './lib/recent-places';
 import { SettingsModal } from './components/AppSettings';
 import { HelpReader } from './components/StudioHelp';
@@ -461,6 +462,10 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   useEffect(() => {
     if (recents !== null) perfMarkOnce('launch.recentsShown', { count: recents.length });
   }, [recents]);
+  // What unpacking a ZIP file left when the app was stopped part way (#6451), and whether the dialog on it is open.
+  const [interrupted, loadInterrupted] = useInterruptedUnpacks();
+  const [interruptedOpen, setInterruptedOpen] = useState(false);
+  const closeInterrupted = useCallback(() => setInterruptedOpen(false), []);
   const refusedPacks = useStore((st) => st.packs.refused);
   const devThemeDirs = useStore((st) => st.packs.devDirs);
   // New project, open; `wordpress`: started from a WordPress site (#3698), whose import review the project opens on;
@@ -592,6 +597,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
         : '';
   const refresh = (early: EarlyRecents | null = null) => {
     const read = ++reads.current;
+    void loadInterrupted();
     // Returned, so a change can say which reading shows it. The first, at launch, was asked for before Welcome mounted:
     // if that failed, the list is read again now, as it was before there was one.
     void (early ? early.list.catch(() => api.projects.recents()) : api.projects.recents()).then((list) => {
@@ -1437,6 +1443,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
               </button>
             </Tooltip>
           </section>
+          <InterruptedUnpacksNotice left={interrupted} disabled={!!opening} onOpen={() => setInterruptedOpen(true)} />
           {devThemeDirs.length > 0 && (
             // Development theme folders named at launch (#3781): plainly said, so no project is taken for one on the installed themes.
             <button
@@ -1952,6 +1959,17 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       )}
       {picking && !covered && (
         <SitePickerModal sites={picking} onClose={() => setPicking(null)} onChoose={(dir) => void open(dir, { dropped: true })} />
+      )}
+      {interruptedOpen && !covered && (
+        <InterruptedUnpacksModal
+          left={interrupted}
+          reload={loadInterrupted}
+          onClose={closeInterrupted}
+          onOpenProject={(dir) => {
+            closeInterrupted();
+            void open(dir);
+          }}
+        />
       )}
       {different && !covered && (
         <DifferentProjectModal
