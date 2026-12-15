@@ -2360,10 +2360,12 @@ export const INTEGRATIONS: readonly Integration[] = [
     // Through the queue until it is counting.
     event: () => '(name, url) => window.soSwetrix?.track({ ev: name, meta: { url } })',
     consent: () => ({ denied: 'window.soSwetrix?.stop();' })
+  },
+  {
     id: 'vemetric',
     name: 'Vemetric',
     category: 'cookieless',
-    rank: 14,
+    rank: 15,
     terms: ['analytics', 'stats', 'tracking', 'events', 'cookieless', 'privacy', 'EU', 'GDPR', 'open source'],
     summary: 'Open-source, EU-hosted visit counts and events.',
     links: { service: 'https://app.vemetric.com/', setting: 'https://vemetric.com/docs/sdks/html-script' },
