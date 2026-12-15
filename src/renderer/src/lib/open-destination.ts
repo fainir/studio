@@ -349,12 +349,15 @@ export async function openEntryField(
   text?: PostTextAt,
   valueName?: string,
   /** An image's alt text (#4140): a picture field's description, or picture `picture` of the text opened at its own. */
-  alt?: boolean
+  alt?: boolean,
+  /** In a list field (#6407): the row to open, by its ID, and the cell to focus in it. */
+  row?: { id: string; cell: string }
 ): Promise<boolean> {
+  const typed = ':is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), textarea, [contenteditable="true"])';
   // A custom field is found by its own marker (see EntryValueFields).
   const writer = valueName
     ? // A decorative picture's words are hidden: its Decorative switch, after them, is where it is described again.
-      `[data-entry-value="${CSS.escape(valueName)}"] ${alt ? ':is(textarea.insp-alt, [role="switch"])' : ':is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), textarea, [contenteditable="true"])'}`
+      `[data-entry-value="${CSS.escape(valueName)}"] ${alt ? ':is(textarea.insp-alt, [role="switch"])' : typed}`
     : field !== 'body' && Object.hasOwn(POST_FIELDS, field)
       ? POST_FIELDS[field]
       : undefined;
@@ -370,13 +373,15 @@ export async function openEntryField(
   // in the Inspector (#5309), which is shown for them.
   const collection = getState().snapshot?.state.collections[collectionId];
   const inInspector = valueName ? !!collection && collectionKind(collection.settings) !== 'structured' : field !== 'title';
-  if (ok && writer && getState().post?.entryId === entryId)
-    revealInWriter(
-      writer,
-      valueName ? `[data-entry-value="${CSS.escape(valueName)}"]` : undefined,
-      () => getState().post?.entryId === entryId,
-      inInspector
-    );
+  const still = () => getState().post?.entryId === entryId;
+  const held = valueName ? `[data-entry-value="${CSS.escape(valueName)}"]` : undefined;
+  if (ok && held && row && still()) {
+    // A row's cells show only while it is open: its list opens it (read-only too, where its head can't be pressed).
+    setState({ openRow: { seq: Date.now(), entryId, field: valueName!, itemId: row.id } });
+    const cell = `${held} #list-item-${CSS.escape(row.id)} [data-field="${CSS.escape(row.cell)}"]`;
+    // One with no text to type in (a link to the site's feed, say) takes focus at its first control.
+    revealInWriter(`${cell} ${typed}`, `${cell} :is(select, button)`, still, inInspector);
+  } else if (ok && writer && still()) revealInWriter(writer, held, still, inInspector);
   return ok;
 }
 

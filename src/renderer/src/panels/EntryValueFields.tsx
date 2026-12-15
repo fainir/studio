@@ -33,7 +33,7 @@ import { galleryListProp, galleryRows } from '@shared/gallery-field';
 import { listFieldProp, listFieldRows } from '@shared/list-field';
 import { editGallery, nextBase, type GalleryEdit, type GallerySending } from '../lib/gallery-value';
 import { changeList, type ListEdit } from '../lib/list-value';
-import { getState, type PendingEdit } from '../store';
+import { getState, setState, useStore, type PendingEdit } from '../store';
 import { inSentence } from '@shared/content';
 
 /** The value an entry shows for a field: its own, else the field's default. */
@@ -179,6 +179,7 @@ function EntryValueField({
     return (
       <ListValue
         key={self}
+        self={self}
         state={state}
         name={name}
         schema={schema}
@@ -305,6 +306,7 @@ function GalleryValue({
  * of those is the list's whole new value, one undo step named for what was done. Rows are found by their own IDs.
  */
 function ListValue({
+  self,
   state,
   name,
   schema,
@@ -313,6 +315,7 @@ function ListValue({
   read,
   set
 }: {
+  self: string;
   state: ProjectState;
   name: string;
   schema: ListFieldSchema;
@@ -321,6 +324,11 @@ function ListValue({
   /** The list as the project holds it now; undefined once the entry is gone. */ read: () => unknown;
   set: (name: string, value: unknown, label: string, edit?: PendingEdit) => unknown;
 }) {
+  // A row asked for from elsewhere (Find's Open): the editor opens it as it hears of it, once.
+  const asked = useStore((s) => (s.openRow?.entryId === self && s.openRow.field === name ? s.openRow : undefined));
+  useEffect(() => {
+    if (asked) setState({ openRow: null });
+  }, [asked]);
   // The most it holds: the list's own, never past what a field can hold (so Add is not offered at the hard cap).
   const list = { ...listFieldProp(schema), max: Math.min(schema.max ?? MAX_LIST_FIELD_ROWS, MAX_LIST_FIELD_ROWS) };
   const saved = listFieldRows(schema, value);
@@ -407,6 +415,7 @@ function ListValue({
           onList={onList}
           onTable={() => Promise.resolve(false)}
           state={state}
+          openItem={asked}
           order={locked ? { control: null, locked: 'This list is not yours to change.' } : undefined}
         />
       </AutosaveFields>

@@ -105,7 +105,7 @@ export function openContentMatch(field: ContentField, text?: PostTextAt): Promis
   if (field.entry) {
     const at = entryTarget(state, field);
     if (!at) return toast('That entry is no longer on the site.', 'error');
-    return openEntryField(at.collectionId, at.entryId, at.field, at.picture, text, at.valueName, !!field.alt);
+    return openEntryField(at.collectionId, at.entryId, at.field, at.picture, text, at.valueName, !!field.alt, at.row);
   }
   // The site's details open in Site settings, a page's search settings in its Search & sharing, each at the field.
   if (field.destination) return openEditorDestination(field.destination);

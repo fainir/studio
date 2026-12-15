@@ -81,7 +81,8 @@ function located(f: ContentField): Located {
         collectionId: f.entry.collectionId,
         entryId: f.entry.entryId,
         field: f.entry.field,
-        ...(f.entry.valueName ? { valueName: f.entry.valueName } : {})
+        ...(f.entry.valueName ? { valueName: f.entry.valueName } : {}),
+        ...(f.entry.row ? { row: f.entry.row } : {})
       }
     };
   out.owner = f.owner;
