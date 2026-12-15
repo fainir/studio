@@ -1,7 +1,7 @@
 /**
  * What one publish to the live site, or of a preview, holds as it goes (#5720): what it was asked for, the run that
- * calls it off, and what it found of its target before anything was built. hosting.ts makes it, and the steps that
- * build and send the website (hosting-publish-preview.ts, hosting-publish-live.ts) are handed it.
+ * calls it off, and what it found of its target before anything was built. hosting.ts makes it, and hands it to the
+ * steps that send the website (hosting-publish-send.ts).
  */
 import type { ExportBrowserCheck, ExportNote } from '@shared/api';
 import { DEPLOY_BINDING_ID_RE, type DeployOwner } from '../hosting/binding';
