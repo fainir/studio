@@ -246,8 +246,7 @@ export async function claimLock(
       // Each claim before it: gone is let go of by its maker; one that cannot be read is not known to be dead.
       let moved = false;
       for (const f of names ?? []) {
-        const n = Number(f.slice(prefix.length));
-        if (moved || !f.startsWith(prefix) || !Number.isInteger(n) || n >= next) continue;
+        if (moved || !f.startsWith(prefix) || !(Number(f.slice(prefix.length)) < next)) continue;
         const seen = await readLock(join(dir, f)).catch(() => undefined);
         moved = seen === undefined || (seen !== null && !dead(join(dir, f), seen));
       }
