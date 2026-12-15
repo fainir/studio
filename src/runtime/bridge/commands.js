@@ -653,17 +653,17 @@ export function installCommands() {
           // What the browser computes for some CSS properties of an element, for the Style provenance popover (#4605): from
           // this page only, so one asked of a page this frame has since left is answered as unmeasured.
           case 'measureComputed': {
-            let values = null;
+            let read = null;
             if (!leftBehind(m)) {
               try {
-                values = computedOf(m.payload.desc, m.payload.names);
+                read = computedOf(m.payload.desc, m.payload.names);
               } catch {
-                values = null;
+                read = null;
               }
             }
             send(
               'computedMeasured',
-              values ? { requestId: m.payload.requestId, values } : { requestId: m.payload.requestId, unmeasured: true }
+              read ? { requestId: m.payload.requestId, ...read } : { requestId: m.payload.requestId, unmeasured: true }
             );
             break;
           }

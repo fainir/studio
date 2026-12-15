@@ -1636,7 +1636,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           const w = measureWaiters.current.get(String(p.requestId));
           if (w) {
             measureWaiters.current.delete(String(p.requestId));
-            w(unmeasured ? null : p.values);
+            w(unmeasured ? null : p);
           }
           break;
         }

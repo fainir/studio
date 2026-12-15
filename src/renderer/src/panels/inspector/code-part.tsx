@@ -519,6 +519,8 @@ export function CodePartInspector({
                 // with nothing set is measured on the page instead. The page measures the item picked, so one with type
                 // or a colour of its own says nothing of what they all share: its rows keep their plain default.
                 measureDefaults={!setsMeasured(ownItemStyles)}
+                // A fill of its own silences only the Background row.
+                over={ownItemStyles}
                 // The sides a spacing row sets are marked on the part, which the page measures where it declares them (#4900).
                 spacingHints
                 variables={variables}
