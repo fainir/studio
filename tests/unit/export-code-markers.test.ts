@@ -323,23 +323,29 @@ describe('a section made unique, in an exported project opened again', () => {
 
   it('are handed on by an export of a copy whose file could not be written when it was opened', async () => {
     const { out, id, file, source, exported } = await handedOver();
+    const crlf = (text: string) => text.replace(/\n/g, '\r\n');
+    writeFileSync(join(out, file), crlf(exported));
     // A file with more than one name is never replaced (atomicWrite).
     linkSync(join(out, file), join(temp('other'), 'same.svelte'));
     const copy = await open(out);
-    expect(copy.snapshot()!.state.components[id].source).toBe(exported);
+    expect(copy.snapshot()!.state.components[id].source).toBe(crlf(exported));
     expect(existsSync(join(out, HELD))).toBe(true);
     const again = join(temp('out'), 'again');
     expect((await copy.exportSourceTo(again)).ok).toBe(true);
-    expect((await open(again)).snapshot()!.state.components[id].source).toBe(source);
+    expect((await open(again)).snapshot()!.state.components[id].source).toBe(crlf(source));
   });
 
   it('leaves a copy of the held file out of a published-only export', async () => {
     const { c, dir, source, file } = await handedOver();
     const stray = 'siteorigin/code-markers (1).json';
     writeFileSync(join(dir, stray), JSON.stringify({ schemaVersion: 1, sources: { [file]: source } }));
+    // Data of the author's own that only shares a word with it stays.
+    const own = 'siteorigin/map-markers.json';
+    writeFileSync(join(dir, own), JSON.stringify({ schemaVersion: 1, places: [] }));
     const again = join(temp('out'), 'again');
     expect((await c.exportSourceTo(again, 'folder', undefined, { publishedOnly: true })).ok).toBe(true);
     expect(existsSync(join(again, stray))).toBe(false);
+    expect(existsSync(join(again, own))).toBe(true);
   });
 
   it('opens whatever the held file says, and puts back only the exported code with its markers', async () => {

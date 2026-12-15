@@ -44,7 +44,7 @@ export async function holdCodeMarkers(dir: string, state: ProjectState, handed: 
     if (own === undefined) continue;
     const clean = await withoutCodeMarkers(own);
     const kept = own === clean && Object.hasOwn(waiting, sourcePath) ? waiting[sourcePath] : undefined;
-    const marked = typeof kept === 'string' && (await withoutCodeMarkers(kept)) === clean ? kept : own;
+    const marked = typeof kept === 'string' && sameCode(await withoutCodeMarkers(kept), clean) ? kept : own;
     if (clean === marked || (await readIfExists(safeJoin(dir, sourcePath))) !== clean) continue;
     sources.push([sourcePath, marked]);
   }

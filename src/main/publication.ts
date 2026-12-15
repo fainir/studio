@@ -353,7 +353,7 @@ async function leaveOutSyncScript(dir: string): Promise<void> {
 }
 
 /** The words a top-level canonical document's name is made of (siteorigin/site.json, theme-lock.json, ...). */
-const DOCUMENT_WORDS = new Set(['site', 'tokens', 'assets', 'theme', 'lock', 'brief', 'tasks', 'published', 'authors', 'markers']);
+const DOCUMENT_WORDS = new Set(['site', 'tokens', 'assets', 'theme', 'lock', 'brief', 'tasks', 'published', 'authors']);
 
 /**
  * Whether `rel` in the staged copy `dir` is a copy of a canonical document that is no document itself, which may still
@@ -365,7 +365,9 @@ async function strayDocumentCopy(dir: string, rel: string): Promise<boolean> {
   const parts = rel.split('/');
   if (parts[0] !== 'siteorigin' || snapshotPlace(rel).kind === 'tree') return false;
   if (parts.length > 2) return ['pages', 'components', 'collections', 'sources'].includes(parts[1].toLowerCase());
+  // Or after the marked code an export holds (CODE_MARKERS_FILE), which may be a removed component's.
   if (
+    !/code[^a-z0-9]+markers/i.test(parts[1]) &&
     !parts[1]
       .toLowerCase()
       .split(/[^a-z0-9]+/)
