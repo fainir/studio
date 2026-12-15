@@ -695,7 +695,9 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
       expect(seen.badge).toBeGreaterThanOrEqual(seen.labelEnd);
       expect(seen.badgeEnd).toBeCloseTo(seen.row, 0);
       // A name too long for the row is the part cut short: it ends in its ellipsis, and the badge stays whole after it.
-      await browse.locator('.label').evaluate((el) => (el.textContent = 'Browse every theme design in the catalogue'));
+      await page.evaluate(
+        `document.querySelector('.welcome-side .welcome-new').parentElement.querySelector('.label').textContent = 'Browse every theme design in the catalogue'`
+      );
       const long = await edges();
       expect(long.cut).toBeGreaterThan(0);
       expect(long.ellipsis).toBe('ellipsis');
@@ -719,12 +721,12 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
       const browse = rail.getByRole('button', { name: 'Browse themes', exact: true });
       await browse.waitFor();
       expect(await browse.locator('.welcome-new').count()).toBe(0);
-      const left = (name: string) =>
-        rail
-          .getByRole('button', { name, exact: true })
-          .locator('.label')
-          .evaluate((el) => el.getBoundingClientRect().left);
-      expect(await left('Browse themes')).toBe(await left('Home'));
+      // The two places' names, in the rail's order: Home, then Browse themes.
+      const lefts = await page.evaluate<number[]>(
+        `[...document.querySelectorAll('.welcome-side .welcome-place .label')].map((el) => el.getBoundingClientRect().left)`
+      );
+      expect(lefts).toHaveLength(2);
+      expect(lefts[1]).toBe(lefts[0]);
     } finally {
       await close();
     }
