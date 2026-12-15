@@ -1334,6 +1334,53 @@ export async function sameAsVersion(session: ConflictsHost, path: string, disk: 
 }
 
 /**
+ * What becomes of the save that stopped with the journal of `revision` on disk if the author leaves without it (#6489;
+ * UnfinishedSaveFate), and with `discard`, its journal let go of when nothing of it reached the files. Only a journal
+ * every file of which still holds the version it replaced, and that finishes no AI request, is let go of: one that
+ * changed any file already is the only way back to a whole project, and reopening finishes it. Called under the lock.
+ */
+export async function unfinishedSaveFate(
+  session: ConflictsHost,
+  revision: number,
+  discard: boolean
+): Promise<'none' | 'kept' | 'discardable' | 'discarded'> {
+  // Read strictly: one that cannot be read just now is never taken for none, which reopening could still finish.
+  const text = await readPresent(session.local('journal.json'));
+  if (text === null) return 'none';
+  let journal: Partial<Journal> | null;
+  try {
+    journal = JSON.parse(text);
+  } catch {
+    // One that cannot be read is set aside by reopening, never finished: nothing of this save comes back with it.
+    return 'none';
+  }
+  if (!journal || typeof journal !== 'object' || journal.revision !== revision) return 'none';
+  if (
+    journal.schemaVersion !== SCHEMA_VERSION ||
+    !Array.isArray(journal.writes) ||
+    !Array.isArray(journal.deletes) ||
+    journal.finishRun !== undefined ||
+    journal.runMarker !== undefined ||
+    (Array.isArray(journal.runFiles) && journal.runFiles.length > 0)
+  )
+    return 'kept';
+  // Each file as the save found it: read strictly, so one that cannot be read just now is never taken for untouched.
+  // A file held for the author to choose (a Retry found it changed) keeps a version of this save's: never let go of here.
+  // Every hold is in `pending` while it stands, one read from the conflict list included; one resolved since is not.
+  const untouched = async (path: unknown, before: unknown) => {
+    if (typeof path !== 'string' || !isCanonicalPath(path) || session.pending.has(path)) return false;
+    const disk = await session.diskPresent(path);
+    return (disk === null ? null : sha(disk)) === before;
+  };
+  for (const w of journal.writes) if (!(await untouched(w?.path, w?.before))) return 'kept';
+  for (const d of journal.deletes) if (!(await untouched(d?.path, d?.before))) return 'kept';
+  if (!discard) return 'discardable';
+  // The versions it had not stored yet go with it: nothing else names them.
+  await removeDurable(session.local('journal.json'));
+  return 'discarded';
+}
+
+/**
  * Roll forward an interrupted publication: every intended write is stored as a blob before any file is replaced. Says
  * whether there was a journal to finish (`none`), one that could not be finished and was set aside (`set-aside`), or
  * one finished (`finished`).

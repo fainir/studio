@@ -115,6 +115,7 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
       'cancelOpen',
       'repairDamaged',
       'trustAndOpen',
+      'unfinishedSave',
       'unlock',
       'reopenWithTheme',
       'setEditingMode',

@@ -54,6 +54,7 @@ import type {
   RestoreReviewed,
   RestoreVersionResult,
   RetrySaveResult,
+  UnfinishedSaveFate,
   StorageInfo,
   VersionDiff,
   VersionItemTarget,
@@ -1165,6 +1166,10 @@ export class Controller {
 
   retrySave(opening: unknown): Promise<RetrySaveResult> {
     return this.lifecycle.retrySave(opening);
+  }
+
+  unfinishedSave(opening: unknown, revision: unknown, discard: unknown): Promise<UnfinishedSaveFate> {
+    return this.lifecycle.unfinishedSave(opening, revision, discard);
   }
 
   settlePartialSave(opening: unknown): Promise<{ ok: boolean; message?: string }> {

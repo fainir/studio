@@ -37,6 +37,7 @@ import type {
   FileText,
   LocalWorkspaceState,
   RetrySaveResult,
+  UnfinishedSaveFate,
   SavedAltReview,
   ProgressEvent,
   RuntimeState,
@@ -3024,6 +3025,18 @@ export class ProjectLifecycle {
     if (this.context.aiBusy())
       return { ok: false, message: 'The AI is still working. Wait for it to finish, or stop it, then choose Retry.' };
     return s.retrySave();
+  }
+
+  /**
+   * What becomes of a save that stopped with its journal on disk if the author leaves the project `opening` names without
+   * it, and with `discard`, let go of it when nothing of it reached the files (#6489; ProjectSession.unfinishedSave).
+   */
+  async unfinishedSave(opening: unknown, revision: unknown, discard: unknown): Promise<UnfinishedSaveFate> {
+    const s = this.context.session;
+    if (!s || this.closing || typeof opening !== 'string' || opening !== this.workspaceKey)
+      return { ok: false, message: 'The project was closed, so nothing was changed.' };
+    if (typeof revision !== 'number' || !Number.isSafeInteger(revision)) return { ok: true, fate: 'none' };
+    return s.unfinishedSave(revision, discard === true);
   }
 
   /**

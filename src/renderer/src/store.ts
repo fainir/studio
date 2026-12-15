@@ -5253,8 +5253,9 @@ export type CheckedOutcome =
   /**
    * Not saved. `refused`: the project turned the change itself down (it is not valid), before saving any of it.
    * `finishable`: its save did not finish, and finishing it (Project health's Retry, reopening) puts it in the project.
+   * `journal`: its save stopped with this journal on disk, which reopening the project finishes (#6489).
    */
-  | { kind: 'failed'; message: string; refused?: true; finishable?: true };
+  | { kind: 'failed'; message: string; refused?: true; finishable?: true; journal?: number };
 
 interface CheckedCommit {
   base: ProjectSnapshot;
@@ -5389,11 +5390,18 @@ async function checkAndApply(
         // What became of a save that failed, as the project says (save-error.ts): left for Project health to finish, or
         // already in the project as its own copy has it.
         const save = r.error && 'details' in r.error ? (r.error.details as { save?: unknown } | undefined)?.save : undefined;
+        // A save that stopped with its journal on disk, which reopening finishes (#6489): named for leaving to say so.
+        const kind = saveKind(r.error);
+        const journal =
+          kind === 'unfinished' || kind === 'landed'
+            ? (r.error as { details?: { journal?: unknown } } | undefined)?.details?.journal
+            : undefined;
         return {
           kind: 'failed',
           message: refusalNote(r.error, 'That change could not be applied.'),
           ...(r.error?.code === 'VALIDATION_FAILED' || r.error?.code === 'INVALID_ARGUMENT' ? { refused: true as const } : {}),
-          ...(save === 'unfinished' || save === 'landed' ? { finishable: true as const } : {})
+          ...(save === 'unfinished' || save === 'landed' ? { finishable: true as const } : {}),
+          ...(typeof journal === 'number' ? { journal } : {})
         };
       }
     }

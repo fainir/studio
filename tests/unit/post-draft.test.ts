@@ -202,6 +202,28 @@ describe('the post draft', () => {
     expect(h.draft.dirty).toBe(false);
   });
 
+  it('remembers a save that stopped with its journal on disk, through later refusals, until a save lands (#6489)', async () => {
+    const h = harness();
+    h.type('Kept. Drop171.');
+    const first = h.draft.flush();
+    h.saves[0].answer({ kind: 'failed', message: 'not saved yet.', journal: 7 });
+    expect(await first).toBe(false);
+    expect(h.draft.journaled).toEqual({ revision: 7, later: false });
+    // Sent again as leaving starts, and refused until that save is finished: still the text that journal holds.
+    const again = h.draft.flush();
+    h.saves[1].answer({ kind: 'failed', message: 'an earlier save did not finish.' });
+    expect(await again).toBe(false);
+    expect(h.draft.journaled).toEqual({ revision: 7, later: false });
+    // Typed after it: that text is not in the journal.
+    h.type('Kept. Drop171. More.');
+    expect(h.draft.journaled).toEqual({ revision: 7, later: true });
+    h.tick();
+    h.saves[2].answer({ kind: 'applied' });
+    await h.settled();
+    expect(h.draft.dirty).toBe(false);
+    expect(h.draft.journaled).toBeNull();
+  });
+
   it('shows the saved text again without saving anything (reset), and stops for good once closed', async () => {
     const h = harness();
     h.type('Unwanted');

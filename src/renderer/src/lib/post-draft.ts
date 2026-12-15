@@ -23,9 +23,10 @@ export type DraftSaveOutcome =
   /**
    * `refused`: the text itself was turned down (not valid), before any of it was saved. `sent`: given for a save left for
    * Project health to finish, the text as it was sent to the project (its last step), which the project holds once that
-   * save is finished (see recovered).
+   * save is finished (see recovered). `journal`: the save stopped with the journal of that revision on disk, which
+   * reopening the project finishes (#6489).
    */
-  | { kind: 'failed'; message?: string; refused?: boolean; sent?: RichText };
+  | { kind: 'failed'; message?: string; refused?: boolean; sent?: RichText; journal?: number };
 
 /** What stops the text from being saved, until it is dealt with. */
 export type DraftProblem =
@@ -94,6 +95,8 @@ export class PostDraft {
   private recoveries = 0;
   /** Recovered while a save was on its way, which may already have stopped on the problem recovered clears: save again. */
   private rerun = false;
+  /** A save of this text that stopped with its journal on disk (#6489): that journal's revision, and the text it held. */
+  private journaledNow: { revision: number; gen: number } | null = null;
 
   constructor(private readonly deps: PostDraftDeps) {}
 
@@ -106,6 +109,14 @@ export class PostDraft {
   }
   get problem(): DraftProblem | null {
     return this.problemNow;
+  }
+  /**
+   * The save of this text that stopped with its journal on disk, which reopening the project finishes (#6489), until a
+   * later save lands: that journal's revision, and whether anything was typed after the text it holds.
+   */
+  get journaled(): { revision: number; later: boolean } | null {
+    const j = this.journaledNow;
+    return j ? { revision: j.revision, later: this.gen !== j.gen } : null;
   }
   get isComposing(): boolean {
     return this.composing;
@@ -295,6 +306,8 @@ export class PostDraft {
         // Only what was read is saved: text typed while it was on its way goes in the next turn of the loop. A step ended
         // while this was on its way, with nothing typed since it was read, is what was saved.
         this.saved = Math.max(this.saved, gen);
+        // A save that lands comes after the one that stopped was finished (Retry): it holds nothing reopening finishes.
+        this.journaledNow = null;
         this.queued = this.queued.filter((q) => !items.includes(q) && q.gen > this.saved);
         // One at a time until the steps refused together are through.
         if (!this.queued.length) this.single = false;
@@ -312,6 +325,8 @@ export class PostDraft {
       // Left for Project health to finish: recovered says when it has.
       if (outcome.kind === 'failed' && outcome.sent && !outcome.refused)
         this.unsure = [...this.unsure, { body: outcome.sent, gen }].slice(-UNSURE_KEPT);
+      // Stopped with its journal on disk: reopening the project finishes it with the text it held (#6489).
+      if (outcome.kind === 'failed' && outcome.journal !== undefined) this.journaledNow = { revision: outcome.journal, gen };
       // Several steps refused together, none of them saved: each goes alone, so the ones before the refused one are saved
       // as they were. A save that failed otherwise may have landed after all, and is never sent again in pieces.
       if (outcome.kind === 'failed' && outcome.refused && steps.length > 1) {

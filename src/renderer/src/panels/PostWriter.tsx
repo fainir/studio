@@ -191,6 +191,7 @@ import { libraryAlt } from '@shared/asset-alt';
 import { isImeComposing } from '../lib/ime';
 import { assetArrived, reviewImport } from '../lib/import-review';
 import { appliesLanded, registerFlush, registerUnsent, trackApply, type ApplyOutcome } from '../lib/pending';
+import { provideJournaledDraft } from '../lib/leave';
 import {
   PostDraft,
   setOpenWriter,
@@ -416,7 +417,8 @@ function draftOutcome(o: CheckedOutcome): DraftSaveOutcome {
       return {
         kind: 'failed',
         message: 'message' in o ? o.message : undefined,
-        ...(o.kind === 'failed' && o.refused ? { refused: true } : {})
+        ...(o.kind === 'failed' && o.refused ? { refused: true } : {}),
+        ...(o.kind === 'failed' && o.journal !== undefined ? { journal: o.journal } : {})
       };
   }
 }
@@ -1472,11 +1474,14 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       (action, repeat) => void history(action, repeat),
       () => draft.dirty || !!liveRef.current?.editing()
     );
+    // Unsaved text a save that stopped with its journal on disk holds: leaving says what becomes of it (#6489).
+    const offJournaled = provideJournaledDraft(() => (draft.dirty ? draft.journaled : null));
     return () => {
       offFlush();
       offUnsent();
       offOpen();
       offHistory();
+      offJournaled();
       // Gone without being saved first (the project closed): what it held is read now, from the element kept for it.
       if (draft.dirty) void draft.flush().finally(() => draft.close());
       else draft.close();
