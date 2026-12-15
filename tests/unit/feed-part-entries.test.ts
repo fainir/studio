@@ -171,12 +171,18 @@ describe('the ways to them', () => {
     expect(inspector('heading')).not.toContain('computed-row');
   });
 
-  it('name one entry alone by its title', () => {
+  it('name one entry alone by its title, and open it', async () => {
     const { s, part } = placed('blog.featured');
     const html = render(createElement(codePart.CodePartInspector as never, { state: s, selection: part('cardTitle'), tokens: [] }), s);
     expect(html).toContain('Edit Reed roof');
     const items = menu.feedEntryItems(s, part('cardTitle'), feedAt(s, part('cardTitle')), () => undefined);
     expect(items.map((i) => i.label)).toEqual(['Edit Reed roof']);
+    vi.stubGlobal('document', { querySelector: () => null, getElementById: () => null });
+    store.setState({ pageId: s.site.homePageId, leftTab: 'layers', mode: 'edit', post: null });
+    items[0].onSelect!();
+    await vi.waitFor(() => expect(store.getState().post).toMatchObject({ entryId: 'en_reed' }));
+    expect(store.getState().contentReturn).toMatchObject({ section: part('cardTitle'), item: { entryId: 'en_reed' } });
+    vi.stubGlobal('document', undefined);
   });
 
   it('list the entries from the canvas menu', async () => {
@@ -245,6 +251,14 @@ describe('reading which parts of a code component show a list', () => {
 <div class={so_o?.posts}>{#each items as post (post.id)}{@render card(post)}{/each}</div>
 <div class={so_o?.team}>{#each people as person (person.id)}{@render card(person)}{/each}</div>`;
     expect([shows(shared, 'posts'), shows(shared, 'team')]).toEqual([true, false]);
+    // So does one that loops over the list it is handed; one that takes the first post itself shows it wherever it is drawn.
+    const lists = `<script>let { items = [], people = [], so_o } = $props();</script>
+{#snippet cards(rows)}{#each rows as row (row.id)}<h3>{row.title}</h3>{/each}{/snippet}
+{#snippet lead()}{@const first = items[0]}<h3>{first.title}</h3>{/snippet}
+<div class={so_o?.posts}>{@render cards(items)}</div><div class={so_o?.team}>{@render cards(people)}</div>
+<div class={so_o?.lead}>{@render lead()}</div>
+<div class={so_o?.staff}>{#each people as person (person.id)}{@const { title } = person}{title}{/each}</div>`;
+    expect(['posts', 'team', 'lead', 'staff'].map((part) => shows(lists, part))).toEqual([true, false, true, false]);
   });
 
   it('reads no item in plain text, nor in labels made from the items', () => {
@@ -258,6 +272,10 @@ const groups = $derived([...new Set(items.map((i) => i.category))].map((title) =
   it('reads an item by a quoted field, taken apart, and through a typed value', () => {
     const list = (body: string) =>
       `<script lang="ts">let { items = [], so_o } = $props();\nconst posts: Array<Row> = $derived(items);</script>{#each posts as post (post.id)}<p class={so_o?.title}>${body}</p>{/each}`;
+    const script = (made: string) =>
+      `<script>let { items = [], so_o } = $props();\nlet banner: Row | undefined\n${made}</script><h2 class={so_o?.banner}>{banner?.title}</h2>{#each cards as card (card.id)}<p class={so_o?.title}>{card.title}</p>{/each}`;
+    const picked = script('const cards = $derived(items.map(({ id, title }) => ({ id, title })))');
+    expect([shows(picked, 'title'), shows(picked, 'banner')]).toEqual([true, false]);
     for (const body of ["{post['title']}", '{@const { title } = post}{title}', '{post.title}'])
       expect(shows(list(body), 'title'), body).toBe(true);
   });
