@@ -5297,7 +5297,7 @@ async function checkAndApply(
       if (r.error?.code !== 'STALE_REVISION' || ++tries > 2) {
         // What became of a save that failed, as the project says (save-error.ts): left for Project health to finish, or
         // already in the project as its own copy has it.
-        const save = (r.error?.details as { save?: unknown } | undefined)?.save;
+        const save = r.error && 'details' in r.error ? (r.error.details as { save?: unknown } | undefined)?.save : undefined;
         return {
           kind: 'failed',
           message: refusalNote(r.error, 'That change could not be applied.'),
