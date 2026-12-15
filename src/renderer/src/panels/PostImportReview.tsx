@@ -27,13 +27,13 @@ import { api, getState, openPage, setState, toast, undoAction, useStore } from '
 import { openSiteSettings } from '../lib/site-settings';
 import { contentMode } from '../lib/content-mode';
 import { Facts, Modal, Spinner } from '../components/ui';
-import { Tooltip } from '../components/Tooltip';
 import { Disclosure } from '../components/Disclosure';
 import { flushOpenPost, saveOpenPost } from '../lib/post-draft';
 import { postReadProgressText } from '../lib/post-read';
 import { detailsSwitchLabel, heldDraftsSentence, namesTerms } from '../lib/post-import-summary';
 import { enterToggles, ReviewDisclosure, ReviewHeading, ReviewJump, ReviewSummary, summaryGroups } from './ImportReview';
 import { openImport } from './ImportDialog';
+import { CustomFieldList, CustomFieldSampleTable } from './PostImportFields';
 import './ImportReview.css';
 import { absentTypes, absentTypesAdvice, absentTypesSaid, isFeaturedLeftNote, isPicturesNotFoundNote } from '@shared/post-import-notes';
 import { lostFiles, lostFilesAdvice } from '@shared/post-import-files';
@@ -88,24 +88,6 @@ const confirmedBases = (bases: TypeBaseChoices) =>
   Object.fromEntries(Object.entries(bases).flatMap(([type, b]) => (b.on && oldTypeBase(b.value) ? [[type, oldTypeBase(b.value)!]] : [])));
 /** `keys` in the order the review lists its custom fields. */
 const orderedFields = (p: PostImportPreview, keys: string[]) => (p.customFields ?? []).map((f) => f.key).filter((k) => keys.includes(k));
-/** What each kind of custom field holds, as the review names it. */
-const FIELD_KINDS: Record<NonNullable<PostImportPreview['customFields']>[number]['type'], string> = {
-  string: 'Text',
-  number: 'Number',
-  boolean: 'Yes or no',
-  date: 'Date',
-  link: 'Link',
-  enum: 'Choice'
-};
-/** What a list of each kind of custom field holds (#6204), as the review names it. */
-const LIST_KINDS: Record<NonNullable<PostImportPreview['customFields']>[number]['type'], string> = {
-  string: 'List of text',
-  number: 'List of numbers',
-  boolean: 'List of yes or no',
-  date: 'List of dates',
-  link: 'List of links',
-  enum: 'List of choices'
-};
 /** What a value of each kind of custom field is, as the review says a field is one (#6144). */
 const FIELD_VALUES: Record<NonNullable<PostImportPreview['customFields']>[number]['type'], string> = {
   string: 'text',
@@ -919,7 +901,7 @@ export function PostImportReviewModal({
     return () => void (mounted.current = false);
   }, []);
   const typesRef = useRef<HTMLSpanElement>(null);
-  const fieldsRef = useRef<HTMLSpanElement>(null);
+  const fieldsRef = useRef<HTMLDivElement>(null);
   const frontRef = useRef<HTMLSpanElement>(null);
   const startersRef = useRef<HTMLDivElement>(null);
   // Read again, the control that had focus is gone or was disabled: focus goes back to the choice made, once it can take
@@ -1041,7 +1023,12 @@ export function PostImportReviewModal({
       return (group ?? startersRef.current)?.querySelector<HTMLInputElement>('input:checked')?.focus();
     }
     const boxes = (fieldsApplied.current ? fieldsRef.current : typesRef.current) ?? fieldsRef.current ?? typesRef.current;
-    (boxes?.querySelector<HTMLInputElement>('input:checked:enabled') ?? boxes?.querySelector<HTMLInputElement>('input:enabled'))?.focus();
+    (
+      boxes?.querySelector<HTMLInputElement>('input:checked:enabled') ??
+      boxes?.querySelector<HTMLInputElement>('input:enabled') ??
+      // The fields shown hide every box (#6151): to the field search, which shows them again.
+      (boxes === fieldsRef.current ? document.getElementById(`${preview.id}-fields-find`) : null)
+    )?.focus();
   }, [preview.id, reading]);
   const [done, setDone] = useState<PostImportResult | null>(null);
   const [copied, setCopied] = useState<'yes' | 'no' | null>(null);
@@ -3047,37 +3034,20 @@ export function PostImportReviewModal({
         <h4 className="post-import-choice-title" id={`post-import-fields-title-${preview.id}`}>
           Custom fields
         </h4>
-        <span
-          className="post-import-types"
-          role="group"
-          aria-labelledby={`post-import-fields-title-${preview.id}`}
-          data-testid="post-import-fields"
-          ref={fieldsRef}
-        >
-          {preview.customFields.map((f) => (
-            // The meta key it is kept by in WordPress, in the app's tooltip (#2973).
-            <Tooltip key={f.key} state={`Meta key: ${f.key}`}>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={fields.includes(f.key)}
-                  disabled={busy || reading}
-                  onChange={(e) =>
-                    setFields(orderedFields(preview, e.target.checked ? [...fields, f.key] : fields.filter((x) => x !== f.key)))
-                  }
-                  onKeyDown={(e) =>
-                    enterToggles(e, () =>
-                      setFields(orderedFields(preview, fields.includes(f.key) ? fields.filter((x) => x !== f.key) : [...fields, f.key]))
-                    )
-                  }
-                />{' '}
-                {f.label}{' '}
-                <span className="muted">{`${(f.list ? LIST_KINDS : FIELD_KINDS)[f.type]} in ${plural(f.count, 'post', 'posts')}${f.existing ? ', fills its field' : ''}${f.chosen && f.relabel ? ', takes the export’s choices' : ''}`}</span>
-              </label>
-            </Tooltip>
-          ))}
-        </span>
-        <span className="post-import-types-where">{`Each ticked field becomes a field of ${preview.collection.name}, filled in from each post that has it.`}</span>
+        <CustomFieldList
+          id={preview.id}
+          fields={preview.customFields}
+          chosen={fields}
+          onChange={(keys) => setFields(orderedFields(preview, keys))}
+          disabled={busy || reading}
+          collection={preview.collection.name}
+          listRef={fieldsRef}
+          sample={
+            !fieldsChanged && preview.customFieldSample?.length
+              ? { to: `post-import-field-sample-${preview.id}`, posts: preview.customFieldSample.length }
+              : undefined
+          }
+        />
         {preview.collection.records?.edited &&
           showable(preview).length === 0 &&
           preview.customFields.some((f) => f.chosen && !f.existing) && (
@@ -3268,35 +3238,12 @@ export function PostImportReviewModal({
         )}
         {!fieldsChanged && !!preview.customFieldSample?.length && (
           // A sample of what the ticked fields bring (#6146), for the author to check before importing.
-          <div className="post-import-field-sample" data-testid="post-import-field-sample">
-            <p className="post-import-choice-note">What the ticked fields bring to a few of the new posts:</p>
-            {preview.customFieldSample.map((p, i) => (
-              <div key={i} className="post-import-field-sample-post">
-                <strong>{p.title}</strong>
-                <dl>
-                  {p.fields.map((x) => (
-                    <Fragment key={x.key}>
-                      <dt>{preview.customFields?.find((f) => f.key === x.key)?.label ?? x.key}</dt>
-                      <dd data-field-key={x.key}>
-                        {!!x.values.length && (
-                          <Facts>
-                            {x.values.map((v, j) => (
-                              <span key={j}>{v.to !== undefined ? `links to “${v.to}”` : v.text}</span>
-                            ))}
-                          </Facts>
-                        )}
-                        {x.notes?.map((n, j) => (
-                          <span key={j} className="post-import-field-sample-note">
-                            {n}
-                          </span>
-                        ))}
-                      </dd>
-                    </Fragment>
-                  ))}
-                </dl>
-              </div>
-            ))}
-          </div>
+          <CustomFieldSampleTable
+            id={`post-import-field-sample-${preview.id}`}
+            back={`post-import-fields-title-${preview.id}`}
+            sample={preview.customFieldSample}
+            fields={preview.customFields}
+          />
         )}
       </div>
     ),
@@ -4313,7 +4260,7 @@ export function PostImportReviewModal({
             These counts are for the post types as they were. Update the review to see the ticked ones.
           </span>
         ) : fieldsChanged && !readingTypes ? (
-          <span className="import-summary-stale">Update the review to bring the custom fields as ticked.</span>
+          <span className="import-summary-stale">Update the review to include your chosen custom fields.</span>
         ) : basesInvalid && !readingTypes ? (
           <span className="import-summary-stale">Write each base ticked as a path alone, such as event.</span>
         ) : basesChanged && !readingTypes ? (

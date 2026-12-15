@@ -3763,6 +3763,11 @@ export interface PostImportCustomField {
    * an earlier import made of the key is a link to the posts its values name, which they go on filling whatever is chosen.
    */
   ids?: { chosen: boolean; fixed?: true; found: number; unfound: number; types: string[]; examples: string[] };
+  /**
+   * The first few different values its posts keep, as the export has them (#6151): what the review shows beside the field
+   * for the author to recognise it by, before ticking it.
+   */
+  values: string[];
 }
 
 /**
@@ -3821,8 +3826,8 @@ export interface PostImportPreview {
    */
   customFields?: PostImportCustomField[];
   /**
-   * A few of the new posts that bring the ticked custom fields (#6146), those with values for the most, in the export's
-   * order: what the fields would hold, for the author to check before importing.
+   * A few of the new posts that bring the ticked custom fields (#6146), chosen so that between them they have values for
+   * as many of the fields as they can (#6151), in the export's order: what the fields would hold, for the author to check before importing.
    */
   customFieldSample?: PostImportFieldSample[];
   /**
