@@ -97,6 +97,7 @@ function journal(): ProjectState {
     createStarterState('business', 'Kloof Studio', false),
     { type: 'collection.create', collectionId: 'posts' },
     { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Open studio', termId: 'open-studio' },
+    { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Talks', termId: 'talks' },
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_one', title: 'One', publishedAt: '2026-05-01', draft: false }
   );
 }
@@ -168,10 +169,12 @@ describe.skipIf(!browserInstalled)('Done while a category rename is saving (#642
   it('closes on the Done clicked while the save is on its way, once it is saved', async () => {
     const dialog = await renameSaving();
     await dialog.getByRole('button', { name: 'Done' }).click();
+    await page.waitForTimeout(100);
+    expect(await dialog.count()).toBe(1);
     await call('release', true);
     await expect.poll(() => page.getByRole('dialog', { name: 'Categories and tags' }).count()).toBe(0);
     const terms = await label();
-    expect(Object.values(terms ?? {}).map((t) => t.label)).toEqual(['Open evenings in B block']);
+    expect(Object.values(terms ?? {}).map((t) => t.label)).toEqual(['Open evenings in B block', 'Talks']);
     // The rename was sent once: Done waited for it rather than saving it again.
     expect(await page.evaluate('window.batches.length')).toBe(1);
   });
@@ -185,5 +188,47 @@ describe.skipIf(!browserInstalled)('Done while a category rename is saving (#642
       .toBe('Open evenings in B block');
     await page.waitForTimeout(200);
     expect(await page.getByRole('dialog', { name: 'Categories and tags' }).count()).toBe(1);
+
+    // Saved again as it is, it goes through, and Done closes.
+    await dialog.getByRole('button', { name: 'Save name' }).click();
+    await expect.poll(() => page.evaluate('window.batches.length')).toBe(2);
+    await dialog.getByRole('button', { name: 'Done' }).click();
+    await expect.poll(() => dialog.count()).toBe(0);
+  });
+
+  it('keeps Escape from dropping the rename while its save is on its way', async () => {
+    const dialog = await renameSaving();
+    const field = dialog.getByRole('textbox', { name: 'New name for “Open studio”' });
+    await field.press('Escape');
+    await page.waitForTimeout(100);
+    expect(await field.count()).toBe(1);
+    await call('release', true);
+    await expect.poll(() => field.count()).toBe(0);
+    expect(await dialog.count()).toBe(1);
+  });
+
+  it('saves a second rename opened while the first was saving', async () => {
+    const dialog = await renameSaving();
+    await dialog.getByRole('button', { name: 'Rename “Talks”' }).click();
+    await call('release', true);
+    const field = dialog.getByRole('textbox', { name: 'New name for “Talks”' });
+    await field.fill('Artist talks');
+    await dialog.getByRole('button', { name: 'Done' }).click();
+    await expect.poll(() => dialog.count()).toBe(0);
+    expect(Object.values((await label()) ?? {}).map((t) => t.label)).toEqual(['Open evenings in B block', 'Artist talks']);
+  });
+
+  it('does not close a dialog opened since, when Done was waiting in one closed by hand', async () => {
+    const dialog = await renameSaving();
+    await dialog.getByRole('button', { name: 'Done' }).click();
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect.poll(() => dialog.count()).toBe(0);
+    await page.getByTestId('collection-options-posts').click();
+    await page.getByRole('menuitem', { name: /^Categories and tags…/ }).click();
+    await expect.poll(() => dialog.count()).toBe(1);
+    await call('release', true);
+    await expect.poll(async () => Object.values((await label()) ?? {}).map((t) => t.label)).toContain('Open evenings in B block');
+    await page.waitForTimeout(200);
+    expect(await dialog.count()).toBe(1);
   });
 });

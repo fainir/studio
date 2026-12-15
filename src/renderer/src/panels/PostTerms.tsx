@@ -888,26 +888,25 @@ function TermList({
   const [unnamed, setUnnamed] = useState(false);
   /** Another term already called what the rename says (a change of case to its own name is fine). */
   const clash = editing ? terms.find((t) => t.id !== editing.termId && termNameKey(t.label) === termNameKey(editing.text)) : undefined;
-  /** The rename's save on its way, so Done or a tab clicked meanwhile waits for it rather than being turned away (#6426). */
-  const saving = useRef<Promise<boolean> | null>(null);
+  /**
+   * The save of the open rename, and which rename it is for: Done or a tab clicked while it is on its way waits for it
+   * rather than being turned away (#6426). Kept once saved, for a click on a list not yet drawn without the rename.
+   */
+  const saving = useRef<{ of: typeof editing; saved: Promise<boolean> } | null>(null);
   /** Save the rename; true when it is saved or there was nothing to save. */
-  const rename = (): Promise<boolean> => {
-    if (saving.current) return saving.current;
-    // A refused save frees the slot at once, for the name to be corrected and saved again. A saved one stays until
-    // the list has drawn without the rename (below), so a click on a render from before that still hears it saved.
-    const run = saveRename().then(
-      (ok) => (ok || (saving.current === run && (saving.current = null)), ok),
-      (e: unknown) => {
-        if (saving.current === run) saving.current = null;
-        throw e;
-      }
-    );
-    saving.current = run;
-    return run;
+  const rename = async (): Promise<boolean> => {
+    if (!editing) return true;
+    if (saving.current?.of === editing) return saving.current.saved;
+    const mine = { of: editing, saved: saveRename() };
+    saving.current = mine;
+    let ok = false;
+    try {
+      return (ok = await mine.saved);
+    } finally {
+      // Refused: the name can be corrected, or saved again as it is.
+      if (!ok && saving.current === mine) saving.current = null;
+    }
   };
-  useEffect(() => {
-    if (!editing) saving.current = null;
-  }, [editing]);
   const saveRename = async (): Promise<boolean> => {
     if (!editing) return true;
     if (busy) return false;
