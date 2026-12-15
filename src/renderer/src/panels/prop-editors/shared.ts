@@ -52,6 +52,7 @@ export interface ListItemNotes {
 
 /** A part of a list item its own styles hide. */
 export interface ListItemHidden {
+  partId: string;
   /** The part and the sizes ("Picture hidden on phone"). */
   text: string;
   /** The sizes alone, where there is room for little else: "Phone"; empty at every size. */

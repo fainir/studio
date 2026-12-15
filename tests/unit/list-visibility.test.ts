@@ -44,6 +44,12 @@ describe('hiddenItemParts', () => {
     expect(read(undefined, 'b')).toEqual([]);
   });
 
+  it('reads only the list its styles were set for', () => {
+    const { state, owner } = gallery({ phone: { hidden: true } });
+    const n = state.pages[owner.id].nodes[NODE] as InstanceNode;
+    expect(hiddenItemParts(state, state.components[n.definitionId], n, 'other', 'a')).toEqual([]);
+  });
+
   it('reads the sizes as the stylesheet does', () => {
     expect(sizesOf({ base: { hidden: true } })).toEqual([['phone', 'tablet', 'desktop', 'wide']]);
     expect(sizesOf({ base: { hidden: true }, phone: { hidden: false } })).toEqual([['tablet', 'desktop', 'wide']]);
@@ -56,22 +62,28 @@ describe('hiddenItemParts', () => {
     // Hidden for every item, whatever else the item sets.
     expect(sizesOf({ base: { radius: '0' } }, { phone: { hidden: true } })).toEqual([]);
     expect(sizesOf({ phone: { hidden: false } }, { phone: { hidden: true } })).toEqual([]);
+    // Reset, it would still be hidden there with the others; on tablets it would show.
+    expect(sizesOf({ phone: { hidden: true } }, { phone: { hidden: true } })).toEqual([]);
+    expect(sizesOf({ phone: { hidden: true }, tablet: { hidden: true } }, { phone: { hidden: true } })).toEqual([['tablet']]);
+    // Its own custom CSS shows it on phones whatever All sizes says.
+    expect(sizesOf({ base: { hidden: true }, phone: { customCss: 'display: block;' } })).toEqual([['tablet', 'desktop', 'wide']]);
     expect(sizesOf({ phone: { customCss: 'display: none;' } })).toEqual([]);
   });
 
   it('follows the item when it moves, and goes once the item’s setting is reset, leaving the others', () => {
     const { state, owner, read } = gallery({ phone: { hidden: true } });
     const both = applyOperations(state, [
-      { type: 'node.setStyle', owner, nodeId: NODE, partId: 'image', itemId: 'b', scope: 'phone', property: 'hidden', value: true },
+      { type: 'node.setStyle', owner, nodeId: NODE, partId: 'image', itemId: 'b', scope: 'tablet', property: 'hidden', value: true },
       { type: 'instance.listMove', owner, nodeId: NODE, prop: 'images', itemId: 'a', index: 1 }
     ]).state;
     expect((both.pages[owner.id].nodes[NODE] as InstanceNode).props.images).toMatchObject([{ id: 'b' }, { id: 'a' }]);
-    expect(read(both, 'a')).toHaveLength(1);
+    expect(read(both, 'a')).toMatchObject([{ sizes: ['phone'] }]);
+    expect(read(both, 'b')).toMatchObject([{ sizes: ['tablet'] }]);
     const reset = applyOperations(both, [
       { type: 'node.setStyle', owner, nodeId: NODE, partId: 'image', itemId: 'a', scope: 'phone', property: 'hidden', value: null }
     ]).state;
     expect(read(reset, 'a')).toEqual([]);
-    expect(read(reset, 'b')).toHaveLength(1);
+    expect(read(reset, 'b')).toMatchObject([{ sizes: ['tablet'] }]);
   });
 
   it('reads a managed component’s repeated part under its design', () => {
@@ -93,7 +105,7 @@ describe('hiddenItemParts', () => {
     } as unknown as typeof def;
     const node = {
       ...(state.pages[owner.id].nodes[NODE] as InstanceNode),
-      itemOverrides: { card: { list: 'images', items: { a: { phone: { hidden: true } } } } }
+      itemOverrides: { card: { list: 'images', items: { a: { phone: { hidden: true }, tablet: { hidden: true } } } } }
     } as InstanceNode;
     // The design hides every card on tablets; the phone is this card's own.
     expect(hiddenItemParts(state, managed, node, 'images', 'a')).toEqual([
@@ -113,6 +125,7 @@ describe('hiddenItemScope', () => {
     expect(at({ base: { hidden: true } }, 'phone')).toBe('base');
     expect(at({ base: { hidden: true }, phone: { hidden: true } }, 'phone')).toBe('phone');
     expect(at({ desktop: { hidden: true } }, 'wide')).toBe('desktop');
+    expect(at({ phone: { hidden: true }, desktop: { hidden: true } }, 'wide')).toBe('desktop');
     expect(at({ phone: { hidden: true }, wide: { hidden: true } }, 'wide')).toBe('wide');
   });
 });

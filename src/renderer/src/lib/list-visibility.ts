@@ -17,17 +17,16 @@ export interface HiddenItemPart {
   text: string;
 }
 
-/** The Visibility an item's styles set, on the screen sizes alone. */
-function ownVisibility(own: ResponsiveStyles): ResponsiveStyles {
-  const out: ResponsiveStyles = {};
-  for (const scope of ['base', ...SIZES] as const) if (own[scope]?.hidden !== undefined) out[scope] = { hidden: own[scope].hidden };
+/** An item's styles with its own Visibility taken away, as resetting it at every size would leave them. */
+function withoutVisibility(own: ResponsiveStyles): ResponsiveStyles {
+  const out = { ...own };
+  for (const scope of ['base', ...SIZES] as const) if (out[scope]) out[scope] = { ...out[scope], hidden: undefined };
   return out;
 }
 
 /**
- * The parts of one item of `list` that its own Visibility hides, and where. Only what the page really hides there
- * counts, and only where the item's own setting says so: a part hidden for every item, or by custom CSS, is not this
- * item's to show again in Visibility.
+ * The parts of one item of `list` that its own Visibility hides, and where: the sizes the page hides the part at that
+ * would show it without that setting. A part hidden for every item, or by custom CSS, is not this item's to show again.
  */
 export function hiddenItemParts(
   state: ProjectState,
@@ -41,15 +40,15 @@ export function hiddenItemParts(
   for (const partId of Object.keys(def.parts)) {
     if (!Object.hasOwn(inst.itemOverrides ?? {}, partId) || repeatedPartList(def, partId) !== list) continue;
     const own = itemStylesOf(def, inst, partId, itemId);
-    const set = own && partHiddenAt([ownVisibility(own)]);
-    if (!own || !set?.length) continue;
-    const item = keepWeakerHides(def, inst, partId, own);
+    if (!own) continue;
     const node = def.tree?.nodes[def.parts[partId].nodeId];
     // As the stylesheet has it: a managed part's design and options, what every item shares, then the item's own.
-    const shown = node
-      ? renderedVisibility(state, node, { def, inst, item }).hiddenAt
-      : partHiddenAt(present([inst.overrides?.[partId], item]));
-    const sizes = set.filter((size) => shown.includes(size));
+    const hiddenWith = (styles: ResponsiveStyles) => {
+      const item = keepWeakerHides(def, inst, partId, styles);
+      return node ? renderedVisibility(state, node, { def, inst, item }).hiddenAt : partHiddenAt(present([inst.overrides?.[partId], item]));
+    };
+    const otherwise = hiddenWith(withoutVisibility(own));
+    const sizes = hiddenWith(own).filter((size) => !otherwise.includes(size));
     if (sizes.length) out.push({ partId, sizes, text: `${def.parts[partId].label} hidden ${sizesText(sizes)}` });
   }
   return out;

@@ -841,14 +841,14 @@ export function InstanceInspector({
         const part = def.parts[partId];
         const ref = { owner, instancePath: [node.id], nodeId: part.nodeId, partId, itemPath: [item.id] as [string] };
         const own = itemStylesOf(def, node, partId, item.id);
-        const controls = placementStyleControls(def, partId, codeStyled);
         const go = () => showItemStyle(ref, 'hidden', hiddenItemScope(own, sizes, scopeForWidth(getState().viewport)));
         return {
+          partId,
           text,
           tag: sizes.length < SCREEN_SIZES.length ? sizesTagText(sizes) : '',
           here: sizes.includes(previewSize),
           action:
-            styleLocked || controls === null || (controls && !controls.includes('hidden'))
+            styleLocked || placementStyleControls(def, partId, codeStyled) === null
               ? undefined
               : { label: parts.length > 1 ? `Edit visibility of ${part.label.toLowerCase()}` : 'Edit visibility', run: go }
         };

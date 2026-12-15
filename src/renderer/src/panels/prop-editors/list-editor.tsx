@@ -1056,7 +1056,7 @@ export function ListEditor({
                     )}
                     {/* What of it the page hides, and where: plainer at the size the preview shows (#6434). */}
                     {notes?.hidden?.map((h) => (
-                      <span key={h.text} className="list-editor-meta list-editor-hidden" data-here={h.here || undefined}>
+                      <span key={h.partId} className="list-editor-meta list-editor-hidden" data-here={h.here || undefined}>
                         <span className="sr-only">, </span>
                         <EyeOff aria-hidden="true" />
                         {h.text}
@@ -1214,7 +1214,7 @@ export function ListEditor({
                     {notes?.hidden?.map(
                       (h) =>
                         h.action && (
-                          <button key={h.text} type="button" className="btn btn-sm insp-inline-btn" onClick={h.action.run}>
+                          <button key={h.partId} type="button" className="btn btn-sm insp-inline-btn" onClick={h.action.run}>
                             <EyeOff /> {h.action.label}
                           </button>
                         )

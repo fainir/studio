@@ -421,6 +421,13 @@ describe.skipIf(!browserInstalled)('a list row’s picture leads to its own focu
     expect(await tile('g2').getAttribute('aria-label')).toContain('Image hidden on desktop and wide screens');
     expect(await tile('g2').locator('.seq-hidden[data-here]').count()).toBe(0);
     expect(await tile('g3').locator('.seq-hidden').count()).toBe(0);
+    // The photographs kept in the sequence while more are chosen say so too.
+    await page.locator('[data-list="images"] .insp-pick-open').click();
+    const kept = page.locator('[data-list="images"] .insp-pick-seq span.seq-tile').first();
+    await kept.waitFor();
+    expect(await kept.getAttribute('aria-label')).toContain('Image hidden on phone');
+    await show(placement(team), hidden);
+    await show(placement(gallery), hidden, {}, { viewport: 390, styleScope: 'base' });
     const row = await openRow('images', 'g1');
     expect(await page.locator('#list-open-g1 .list-editor-hidden').innerText()).toContain('Image hidden on phone');
     await row.getByRole('button', { name: 'Edit visibility', exact: true }).click();
