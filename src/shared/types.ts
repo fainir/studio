@@ -2456,14 +2456,16 @@ export interface SiteIdentity {
 
 /**
  * An old address that sends visitors on: to a page or a collection entry, by ID, so it follows that one's later moves,
- * or to another address of the site (`to`, a route), whatever has it then. It names exactly one of them. `custom` marks
+ * to a document of the library (`assetId`, #6465), by ID, so it follows the files it is given later, or to another
+ * address of the site (`to`, a route), whatever has it then. It names exactly one of them. `custom` marks
  * one the author added, rather than one a move recorded. `archiveOf` marks one a collection's move recorded for a page
  * of its archive (its index, a later page, a category's), by the collection's ID: the collection's later moves send
  * it on to the page's new address, and the collection takes the address back when it returns there (#1548).
  * `grouping` marks one a term's rename kept for its archive (#5734), by the grouping's ID: it goes when the grouping
  * does.
  *
- * `to` may end in a query and a section ("/pricing/?term=annual", "/docs/#sign-in"). `temporary` marks one that is
+ * `to` may end in a query and a section ("/pricing/?term=annual", "/docs/#sign-in"); a document's are its `suffix`
+ * ("#page=2"). `temporary` marks one that is
  * only for now (HTTP 302), which browsers and search engines do not remember; without it a redirect is permanent (301).
  *
  * `oldUrl` marks one an import kept for a WordPress site that was installed in a folder (#5961): the whole address the
@@ -2480,9 +2482,10 @@ export type SiteRedirect = {
   grouping?: string;
   oldUrl?: string;
 } & (
-  | { pageId: string; entryId?: never; to?: never }
-  | { entryId: string; pageId?: never; to?: never }
-  | { to: string; pageId?: never; entryId?: never }
+  | { pageId: string; entryId?: never; assetId?: never; suffix?: never; to?: never }
+  | { entryId: string; pageId?: never; assetId?: never; suffix?: never; to?: never }
+  | { assetId: string; suffix?: string; pageId?: never; entryId?: never; to?: never }
+  | { to: string; pageId?: never; entryId?: never; assetId?: never; suffix?: never }
 );
 
 /**

@@ -1030,7 +1030,10 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
             ? quoted(after.pages[op.pageId]?.title ?? op.pageId)
             : op.entryId !== undefined
               ? quoted(findEntry(after, op.entryId)?.entry.title ?? findEntry(before, op.entryId)?.entry.title ?? op.entryId)
-              : (res.to ?? op.to ?? '');
+              : // A document, named or given by the address it has now.
+                typeof res.assetId === 'string'
+                ? quoted(after.assets.assets[res.assetId]?.name ?? res.assetId)
+                : (res.to ?? op.to ?? '');
         const kind = res.temporary ? ' (temporary, 302)' : op.temporary === false ? ' (permanent, 301)' : '';
         return plain(
           op,

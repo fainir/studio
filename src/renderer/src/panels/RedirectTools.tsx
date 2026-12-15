@@ -286,6 +286,10 @@ function endText(t: RedirectTrace, language?: string): ReactNode {
         <>
           The website has its {end.title} here (<code>{end.to}</code>): visitors get it, with no redirect.
         </>
+      ) : t.hops.length ? (
+        <>
+          Visitors get the file {end.title} at <code>{t.landing}</code>, through {via} ({status}).
+        </>
       ) : (
         <>The file {end.title} is here: visitors get it, with no redirect.</>
       );

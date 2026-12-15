@@ -358,9 +358,19 @@ export function eachStateClock<V>(): (state: ProjectState, compute: () => V) => 
 /** Something that holds an address of the site. */
 export type RouteOwner =
   | { kind: 'page'; route: string; pageId: string; label: string }
-  | { kind: 'redirect'; route: string; pageId: string; entryId?: undefined; label: string }
-  | { kind: 'redirect'; route: string; entryId: string; pageId?: undefined; label: string }
-  | { kind: 'redirect'; route: string; to: string; pageId?: undefined; entryId?: undefined; archiveOf?: string; label: string }
+  | { kind: 'redirect'; route: string; pageId: string; entryId?: undefined; assetId?: undefined; to?: undefined; label: string }
+  | { kind: 'redirect'; route: string; entryId: string; pageId?: undefined; assetId?: undefined; to?: undefined; label: string }
+  | { kind: 'redirect'; route: string; assetId: string; pageId?: undefined; entryId?: undefined; to?: undefined; label: string }
+  | {
+      kind: 'redirect';
+      route: string;
+      to: string;
+      pageId?: undefined;
+      entryId?: undefined;
+      assetId?: undefined;
+      archiveOf?: string;
+      label: string;
+    }
   | { kind: 'collection'; route: string; collectionId: string; label: string }
   | { kind: 'entry'; route: string; collectionId: string; entryId: string; label: string };
 
@@ -428,7 +438,7 @@ export function routeOwners(state: ProjectState): RouteOwner[] {
   // With the addresses exports delivered for pages that have left them, which the site keeps working too (#1382).
   for (const r of [
     ...(Array.isArray(kept)
-      ? (kept as Array<{ from?: unknown; pageId?: unknown; entryId?: unknown; to?: unknown; archiveOf?: unknown }>)
+      ? (kept as Array<{ from?: unknown; pageId?: unknown; entryId?: unknown; assetId?: unknown; to?: unknown; archiveOf?: unknown }>)
       : []),
     ...keptPublishedAddresses(state)
   ]) {
@@ -446,6 +456,13 @@ export function routeOwners(state: ProjectState): RouteOwner[] {
         route: r.from,
         entryId: r.entryId,
         label: `the old address of “${findEntry(state, r.entryId)?.entry.title ?? r.entryId}”`
+      });
+    else if (typeof r.assetId === 'string')
+      out.push({
+        kind: 'redirect',
+        route: r.from,
+        assetId: r.assetId,
+        label: `a redirect to “${(Object.hasOwn(state.assets?.assets ?? {}, r.assetId) && state.assets.assets[r.assetId].name) || r.assetId}”`
       });
     else if (typeof r.to === 'string')
       out.push({

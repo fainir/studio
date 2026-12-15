@@ -8,6 +8,7 @@ import type { ProjectState } from '@shared/types';
 import { isImageBlock } from '@shared/richtext';
 import { RSS_HREF } from '@shared/rss-files';
 import { addressesLeft } from '@shared/published';
+import { documentAddress, redirectDocument } from '@shared/redirects';
 import { addressKey } from '@shared/routes';
 import {
   MAX_MIGRATION_ITEMS,
@@ -123,7 +124,16 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
     if (lower(at) === lower(p.route))
       return keep({ kind, from, status: 'matched', target, to: p.route, ...(pending(at) ? { pending: true } : {}) });
     const was = redirects.get(lower(at));
-    if (was) return keep({ kind, from, status: 'existing', target, to: typeof was.to === 'string' ? was.to : p.route });
+    if (was) {
+      const file = typeof was.assetId === 'string' ? documentAddress(redirectDocument(input.before, was.assetId)) : null;
+      return keep({
+        kind,
+        from,
+        status: 'existing',
+        target,
+        to: file !== null ? file + (was.suffix ?? '') : typeof was.to === 'string' ? was.to : p.route
+      });
+    }
     if (kind === 'page' && 'pageId' in p && left.has(`${lower(at)}\n${p.pageId}`))
       return keep({ kind, from, status: 'existing', target, to: p.route });
     // WordPress's static front page, imported as a page of its own: its address stays with the Home page.

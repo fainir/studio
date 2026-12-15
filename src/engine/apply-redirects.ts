@@ -1,7 +1,7 @@
 /** Redirect operations (`redirect.*`). */
-import type { Collection, ProjectState, SiteRedirect } from '@shared/types';
+import type { AssetRecord, Collection, ProjectState, SiteRedirect } from '@shared/types';
 import type { Op } from '@shared/ops';
-import { addressKey, normalizeOldAddress } from '@shared/routes';
+import { addressKey, isFileAddress, normalizeOldAddress } from '@shared/routes';
 import { publicUrl } from '@shared/public-url';
 import { siteEntries, findEntry, isEntryPath, collectionRouteOwner, archiveFolders, archiveRouteOwner } from '@shared/collections';
 import {
@@ -16,6 +16,10 @@ import {
   destinationProblem,
   oldUrlOnSite,
   libraryFileAt,
+  libraryTarget,
+  documentAddress,
+  documentSuffixProblem,
+  redirectDocument,
   oldAddressNamed,
   redirectRecord,
   redirectTargetKey,
@@ -64,15 +68,21 @@ const typedOldPath = (input: string): string => normalizeOldAddress(typedSitePat
 const inOtherSpelling = (from: string, taken: string): string =>
   from === taken ? '' : ` Some hosts read ${from} and ${taken} as one address, so the website can’t keep both.`;
 
-/** Where a redirect from `from` sends visitors, as `op` names it: exactly one page, collection entry or address. */
+/** Why a redirect can't lead to a library file that is no document. */
+const notDocument = (a: AssetRecord): string =>
+  `“${a.name}” is not a document. A redirect can lead to a document in Assets, such as a PDF, not to ${a.kind === 'document' ? 'one whose file is damaged' : 'another kind of file there'}.`;
+
+/** Where a redirect from `from` sends visitors, as `op` names it: exactly one page, collection entry, document or address. */
 function redirectTarget(
   state: ProjectState,
   op: Op<'redirect.add'> | Op<'redirect.update'>,
   from: string
-): Pick<SiteRedirect, 'pageId' | 'entryId' | 'to'> {
-  const given = [op.pageId, op.entryId, op.to].filter((v) => v !== undefined);
+): Pick<SiteRedirect, 'pageId' | 'entryId' | 'assetId' | 'suffix' | 'to'> {
+  const given = [op.pageId, op.entryId, op.assetId, op.to].filter((v) => v !== undefined);
   if (given.length !== 1)
-    fail('Choose where the old address sends visitors: a page, a post, or an address (of the site, or another site’s https:// address).');
+    fail(
+      'Choose where the old address sends visitors: a page, a post, a document, or an address (of the site, or another site’s https:// address).'
+    );
   if (op.pageId !== undefined) {
     own(state.pages, op.pageId) ?? fail('The page to send visitors to does not exist.');
     return { pageId: op.pageId };
@@ -88,7 +98,21 @@ function redirectTarget(
       );
     return { entryId: op.entryId };
   }
+  if (op.assetId !== undefined) {
+    const named = own(state.assets.assets, op.assetId) ?? fail('The document to send visitors to does not exist.');
+    if (!redirectDocument(state, op.assetId)) fail(notDocument(named));
+    return { assetId: op.assetId };
+  }
   const typed = op.to!.trim();
+  // The address a document of the library has now, typed or pasted whole (#6465): kept as the document, so the redirect
+  // follows the file that replaces this one.
+  const library = libraryTarget(state, typed);
+  if (library) {
+    if (documentAddress(library.file) === null) fail(notDocument(library.file));
+    const bad = documentSuffixProblem(library.suffix);
+    if (bad) fail(`${typed}: ${bad}`);
+    return { assetId: library.file.id, ...(library.suffix ? { suffix: library.suffix } : {}) };
+  }
   if (isExternalRedirect(typed)) {
     const bad = externalRedirectProblem(typed);
     if (bad) fail(`${typed}: ${bad}`);
@@ -106,6 +130,8 @@ function redirectTarget(
   if (/^[a-z][a-z0-9+.-]*:/i.test(typed))
     fail(`${typed}: Another site’s address must start with https://, such as https://shop.example.com/.`);
   const { path, query, hash } = splitRedirectTarget(typed);
+  if (/^\/assets\//i.test(path) && isFileAddress(path))
+    fail(`Nothing in Assets has the address ${path} now. Choose the document itself, or use the address it has now.`);
   // The site's feed is a file, kept as it is spelled rather than as a page's folder (#3660).
   const route =
     path.toLowerCase() === RSS_HREF ? RSS_HREF : destinationPath(state.site.redirects, typedSitePath(path, 'Where it goes'), from);

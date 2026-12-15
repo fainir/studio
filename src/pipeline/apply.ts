@@ -173,6 +173,7 @@ export {
   isDocumentLink,
   assetUsages,
   mediaUses,
+  documentRedirects,
   mediaUseCounts,
   pageLinkReferences
 } from '@engine/apply-helpers';

@@ -17,7 +17,7 @@ import { routeOwners } from '@shared/collections';
 import { handedStarterEntries } from '@shared/starter-entries';
 import { formerPage } from '@shared/former-pages';
 import { formerPageLinkUses } from './page-links';
-import { withoutAddress } from '@shared/redirects';
+import { redirectDocument, withoutAddress } from '@shared/redirects';
 import { defaultLayout, installLayoutComponents } from './collection-layouts';
 
 /** The site settings that say what the site is, not how it looks (SiteDoc): copied to the redesigned site. */
@@ -160,7 +160,7 @@ function carryPageLinks(
 
 /**
  * The old site's redirects that still lead somewhere in the new one. One to an old page follows that page's address to
- * the new site's page there, if it has one; one to an entry or a collection's archive keeps it when it came over. A
+ * the new site's page there, if it has one; one to an entry, a document or a collection's archive keeps it when it came over. A
  * redirect from an address the new site now uses for a page of its own is dropped, since that page answers there.
  */
 function carriedRedirects(to: ProjectState, from: ProjectState, pageAt: ReadonlyMap<string, string>): SiteRedirect[] {
@@ -183,6 +183,7 @@ function carriedRedirects(to: ProjectState, from: ProjectState, pageAt: Readonly
       continue;
     }
     if (r.entryId !== undefined && !entries.has(r.entryId)) continue;
+    if (r.assetId !== undefined && !redirectDocument(to, r.assetId)) continue;
     out.push(clone(left));
   }
   return out;

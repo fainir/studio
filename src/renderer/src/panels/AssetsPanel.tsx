@@ -44,7 +44,7 @@ import {
   X
 } from 'lucide-react';
 import { allTrees, displayName } from '@engine/tree';
-import { collectionAssetValues, isDocumentLink, mediaUseCounts } from '@pipeline/apply';
+import { collectionAssetValues, documentRedirects, isDocumentLink, mediaUseCounts } from '@pipeline/apply';
 import { orderedEntries } from '@shared/collections';
 import { articleProblem } from '@shared/richtext';
 import type { AltReview, AssetRecord, OwnerRef, ProjectState } from '@shared/types';
@@ -1312,6 +1312,17 @@ export function placesOf(state: ProjectState, assetId: string): Place[] {
       count: 1,
       links: 0,
       go: () => void openSiteSettings('logo')
+    });
+  // The redirects that lead to a document (#6465), each opened at its row in Site settings.
+  for (const r of documentRedirects(state, assetId))
+    out.push({
+      key: `redirect/${r.from}`,
+      icon: 'site',
+      where: 'Redirect',
+      what: `From ${r.from}`,
+      count: 1,
+      links: 1,
+      go: () => void openSiteSettings(null, { section: 'site-redirects', control: `[data-from="${CSS.escape(r.from)}"] .so-redirect-edit` })
     });
   return out;
 }
