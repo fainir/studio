@@ -20,7 +20,7 @@ import {
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 class FakeWorker extends EventEmitter {
@@ -45,9 +45,22 @@ const env = vi.hoisted(() => ({
   duringCopy: null as null | (() => Promise<void>),
   beforeCopy: null as null | (() => Promise<void>),
   copies: 0,
-  // What the final move of an unpacked project does instead of moving it, when set.
-  move: null as null | (() => Promise<void>)
+  // What the final move of an unpacked project does instead of moving it, when set: given the move itself.
+  move: null as null | ((move: () => Promise<void>) => Promise<void>),
+  // The records of automatic backups can't be written: a full disk.
+  recordsFull: false
 }));
+vi.mock('../../src/main/project/fsutil', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/main/project/fsutil')>();
+  return {
+    ...real,
+    atomicWrite: async (...args: Parameters<typeof real.atomicWrite>) => {
+      if (env.recordsFull && basename(args[0]) === 'project-backups.json')
+        throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+      return real.atomicWrite(...args);
+    }
+  };
+});
 // The project's files copied as Duplicate project copies them, with hooks to change the project meanwhile.
 vi.mock('../../src/main/export', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/main/export')>();
@@ -67,7 +80,7 @@ vi.mock('../../src/main/export', async (importOriginal) => {
       return copied;
     },
     replaceEmptyFolder: async (...args: Parameters<typeof real.replaceEmptyFolder>) =>
-      env.move ? env.move() : real.replaceEmptyFolder(...args)
+      env.move ? env.move(() => real.replaceEmptyFolder(...args)) : real.replaceEmptyFolder(...args)
   };
 });
 vi.mock('electron', () => ({
@@ -103,6 +116,7 @@ beforeEach(() => {
   env.duringCopy = null;
   env.move = null;
   env.beforeCopy = null;
+  env.recordsFull = false;
 });
 afterEach(async () => {
   for (const c of controllers.splice(0)) await c.close();
@@ -615,6 +629,129 @@ describe('automatic backups of the open project', () => {
     const status = await backupKnown(second);
     expect(status.automatic).toMatchObject({ folder, intervalHours: 1, keep: 2 });
     expect(record().pending).toBe(true);
+  });
+
+  /** A project backed up hourly keeping two, a ZIP file of it, an edit owed a backup, then closed and set aside. */
+  async function scheduledAside() {
+    const project = await makeProject();
+    const first = controller();
+    expect((await first.trustAndOpen(project)).ok).toBe(true);
+    const opening = first.openingKey!;
+    await backupKnown(first);
+    const folder = temp('backups');
+    env.chosen = folder;
+    expect(await first.chooseBackupFolder(opening)).toEqual({ ok: true });
+    expect(await first.setBackupSchedule(opening, 1, 2)).toEqual({ ok: true });
+    expect(await first.backUpNow(opening)).toEqual({ ok: true });
+    const zip = join(temp('zip'), 'storefront.zip');
+    copyFileSync(join(folder, readdirSync(folder)[0]!), zip);
+    const edited = await first.apply(
+      { operations: [{ type: 'brief.update', description: 'The shop', notes: 'May updates 663' }] },
+      { label: 'Edit brief', opening }
+    );
+    expect(edited.ok).toBe(true);
+    expect(await first.flush()).toBe(true);
+    await first.close();
+    controllers.splice(controllers.indexOf(first), 1);
+    const file = join(env.userData, 'project-backups.json');
+    const kept = JSON.parse(readFileSync(file, 'utf8')).projects;
+    expect(record().pending).toBe(true);
+    renameSync(project, `${project}-aside`);
+    return { project, folder, zip, file, kept };
+  }
+
+  /** The app quits (or stops) and starts again: the next run reads only what is on disk. */
+  async function restart(c: InstanceType<typeof Controller>) {
+    await c.close();
+    controllers.splice(controllers.indexOf(c), 1);
+    return controller();
+  }
+
+  it('keep the backups of a project away from its folder when the app stops before a ZIP file unpacked there lands (#6533)', async () => {
+    const { project, folder, zip, file, kept } = await scheduledAside();
+    const parent = dirname(project);
+    const stops: Record<string, (move: () => Promise<void>) => { left: () => void; quit?: () => void }> = {
+      // Stopped as the copy is about to move into place: the records and the private folder as they are then.
+      'stopped just before the move': () => {
+        const onDisk = readFileSync(file);
+        const open = readdirSync(parent).find((n) => n.startsWith('.siteorigin-open-'))!;
+        const held = join(temp('held'), open);
+        cpSync(join(parent, open), held, { recursive: true });
+        return {
+          left: () => {
+            writeFileSync(file, onDisk);
+            cpSync(held, join(parent, open), { recursive: true });
+          }
+        };
+      },
+      // The move fails for a full disk, and so does putting the records back: then the app quits as usual.
+      'stopped normally once the move and the put-back both failed': () => {
+        env.recordsFull = true;
+        return {
+          left: () => undefined,
+          quit: () => {
+            env.recordsFull = false;
+          }
+        };
+      }
+    };
+    let c = controller();
+    for (const [what, stop] of Object.entries(stops)) {
+      let after: ReturnType<typeof stop> | null = null;
+      env.chosen = parent;
+      env.move = async (move) => {
+        after = stop(move);
+        throw Object.assign(new Error('ENOSPC: no space left on device, rename'), { code: 'ENOSPC' });
+      };
+      expect((await c.open(zip)).ok, what).toBe(false);
+      env.move = null;
+      try {
+        await c.close();
+        controllers.splice(controllers.indexOf(c), 1);
+      } finally {
+        after!.quit?.();
+      }
+      after!.left();
+      c = controller();
+      // No copy in place: the reservation set aside, and the project put back where it was.
+      expect(
+        readdirSync(parent).filter((n) => !n.startsWith('.siteorigin-open-')),
+        what
+      ).toEqual(['storefront-aside']);
+      renameSync(`${project}-aside`, project);
+      expect((await c.trustAndOpen(project)).ok, what).toBe(true);
+      expect((await backupKnown(c)).automatic, what).toMatchObject({ folder, intervalHours: 1, keep: 2 });
+      // Still owed after another restart: the edit made before the ZIP file was opened is backed up.
+      c = await restart(c);
+      expect(JSON.parse(readFileSync(file, 'utf8')).projects, what).toEqual(kept);
+      expect(record().pending, what).toBe(true);
+      renameSync(project, `${project}-aside`);
+    }
+  });
+
+  it('never hand the backups of a project to a copy a ZIP file put in its folder just before the app stopped (#6533)', async () => {
+    const { project, folder, zip, file } = await scheduledAside();
+    const backups = readdirSync(folder);
+    let onDisk: Buffer | null = null;
+    const held = join(temp('held'), 'local');
+    const c = controller();
+    env.chosen = dirname(project);
+    // Moved into place, and stopped before anything else is written: the records, and the copy, as they are then.
+    env.move = async (move) => {
+      await move();
+      onDisk = readFileSync(file);
+      cpSync(join(project, '.siteorigin'), held, { recursive: true });
+    };
+    expect((await c.open(zip)).needsTrust?.dir).toBe(project);
+    env.move = null;
+    const next = await restart(c);
+    writeFileSync(file, onDisk!);
+    rmSync(join(project, '.siteorigin'), { recursive: true, force: true });
+    cpSync(held, join(project, '.siteorigin'), { recursive: true });
+    expect((await next.trustAndOpen(project)).ok).toBe(true);
+    expect((await backupKnown(next)).automatic).toBeNull();
+    expect(JSON.parse(readFileSync(file, 'utf8')).projects).toEqual({});
+    expect(readdirSync(folder)).toEqual(backups);
   });
 
   it.each([

@@ -841,7 +841,7 @@ describe('automatic backups', () => {
     const t = setUp();
     // Can't be read: a folder where the file is.
     mkdirSync(t.storeFile);
-    const e = await t.backups.forgetFolder(t.project).catch((x: unknown) => x);
+    const e = await t.backups.forgetFolder(t.project, t.folder).catch((x: unknown) => x);
     expect((e as Error).message).toMatch(/^SiteOrigin Studio couldn’t update its record of automatic backups\. ./);
     // No code a ZIP file's unpacking would read as the chosen folder's (a disk full, a permission missing).
     expect((e as NodeJS.ErrnoException).code).toBeUndefined();

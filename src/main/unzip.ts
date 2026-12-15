@@ -566,13 +566,20 @@ export function expectedFolder(parent: string, name: string): string {
   return base;
 }
 
+/** What `unpackProject`'s `beforePublish` did for a folder it claimed: settled once the project lands there, or undone. */
+export interface Prepared {
+  landed?: () => Promise<void>;
+  undo?: () => Promise<void>;
+}
+
 /**
  * Extract the project in `file` into a new folder in `parent`, named `name` (or `name-2`, `name-3`, … when that is
  * taken), and return its path. The files go to a private folder beside it first; the name is claimed only once every
  * file is written and checked, so a folder that is there already, or appears meanwhile, is never written into or
- * replaced. `beforePublish` runs once the empty folder is claimed, before the project appears in it; what it returns is
- * called (and waited for) when the project then doesn't land in that folder after all: a failed or called-off move, or
- * someone else's files in it. Aborting `signal`
+ * replaced. `beforePublish` runs once the empty folder is claimed, before the project appears in it, given that folder
+ * and the private one (whatever it adds there moves into place with the project); what it returns is called (and
+ * waited for) as the project lands there (`landed`, whose failure never undoes the move), or when it then doesn't land
+ * in that folder after all (`undo`): a failed or called-off move, or someone else's files in it. Aborting `signal`
  * any time before the final move removes everything written; the ZIP file itself is only read. With `handover` the
  * project is marked as handed over (#2405), or as the backup it is (#5898), before it moves into place, so it never appears without its mark.
  */
@@ -583,7 +590,7 @@ export async function unpackProject(
   name: string,
   opts: {
     signal?: AbortSignal;
-    beforePublish?: (dir: string) => Promise<(() => Promise<void>) | void>;
+    beforePublish?: (dir: string, staged: string) => Promise<Prepared | void>;
     onProgress?: (done: number, total: number) => void;
     handover?: boolean;
   } = {}
@@ -614,22 +621,24 @@ export async function unpackProject(
         if ((e as NodeJS.ErrnoException).code === 'EEXIST') continue;
         throw e;
       }
-      let prepared: (() => Promise<void>) | void = undefined;
+      let prepared: Prepared | void = undefined;
       try {
-        prepared = await beforePublish?.(dest);
+        prepared = await beforePublish?.(dest, tmp);
         // The last chance to call it off is just before the move (after Windows lets go of the claim): from the move
         // on, the project is in place.
         await replaceEmptyFolder(tmp, dest, () => signal?.throwIfAborted());
-        await undo();
-        return dest;
       } catch (e) {
-        if (prepared) undos.push(prepared);
+        if (prepared?.undo) undos.push(prepared.undo);
         // Someone else's files arrived in the claimed folder: they stay, and the next name is tried. A move that failed
         // with the name still free (Windows reports a file held open in the private folder as EPERM) is no collision.
         if ((e as NodeJS.ErrnoException).code === 'EEXIST' && (await occupied(dest))) continue;
         await removeClaim(dest);
         throw e;
       }
+      // In place, whatever follows.
+      await Promise.resolve(prepared?.landed?.()).catch(() => undefined);
+      await undo();
+      return dest;
     }
     throw new ZipError(`There is no free folder name for ${base} in ${parent}. Choose another folder.`);
   } catch (e) {
