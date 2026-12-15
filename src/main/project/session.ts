@@ -879,9 +879,16 @@ export class ProjectSession extends EventEmitter {
    * The backup a save finished for a crash owes is on this computer's record (#6494): the note that it is owed
    * (BACKUP_OWED), which outlives an opening the app stopped during, goes.
    */
-  backupOwedRecorded(): Promise<void> {
-    return removeDurable(this.local(BACKUP_OWED));
+  async backupOwedRecorded(): Promise<void> {
+    const note = this.backupOwedNote;
+    // Only the note this opening read: one written since (a Retry, another app's opening) owes a backup of its own.
+    if (note === null || (await readIfExists(this.local(BACKUP_OWED))) !== note) return;
+    await removeDurable(this.local(BACKUP_OWED));
+    this.backupOwedNote = null;
   }
+
+  /** The note BACKUP_OWED held as the project opened, or null. */
+  private backupOwedNote: string | null = null;
   /** What opening the project has to tell beside its recovery notes, the project on disk being as the app holds it (#3836). */
   openNotes: string[] = [];
   /** Copies of the versions the author chose against when settling conflicts, newest first (see SavedCopy). */
@@ -1266,6 +1273,7 @@ export class ProjectSession extends EventEmitter {
     if ((await s.recoverJournal()) === 'finished') s.finishedSaveOnOpen = true;
     // Or one finished at an opening the app stopped during before the backup it owes was on record (#6494).
     else if (existsSync(s.local(BACKUP_OWED))) s.finishedSaveOnOpen = true;
+    s.backupOwedNote = await readIfExists(s.local(BACKUP_OWED));
     // An AI request it could not roll back yet is never taken for finished: the save is unfinished, so nothing more is
     // written (no Undo, backup or sweep) until Retry or a later open rolls it back (#6442).
     if ((await s.recoverInterruptedRun()) === 'unfinished') s.unsettled = true;

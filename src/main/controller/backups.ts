@@ -338,13 +338,14 @@ export class ProjectBackups {
   /**
    * Opening `s` finished a save a crash cut short (#6355): a backup is owed, on record at once, so it stays owed though
    * this opening is never followed (another project kept open instead) and the journal that showed it is gone. Whether
-   * it is settled: on record, or none owed (no backups set up). Throws when the record couldn't be written (#6494).
+   * it is on record (#6494): not with no record kept by this folder (none set up, or one a moved folder's couldn't be
+   * given). Throws when the record couldn't be written.
    */
   async owed(s: BackupSession): Promise<boolean> {
     if (s.readOnly) return false;
     const key = backupKey(s.state.manifest.projectId, s.dir);
-    await this.deps.store.update(key, (r) => (r && !r.pending ? { ...r, pending: true } : r));
-    return true;
+    const r = await this.deps.store.update(key, (r) => (r && !r.pending ? { ...r, pending: true } : r));
+    return r?.pending === true;
   }
 
   /** What the snapshot says of the project's copies off this computer, while `s` is the project followed. */

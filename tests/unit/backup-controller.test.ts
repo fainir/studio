@@ -10,6 +10,7 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  promises,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -278,6 +279,19 @@ describe('automatic backups of the open project', () => {
         deletes: []
       })
     );
+
+    // The note that a backup is owed is on disk before the journal goes: an opening whose removal of it fails has both.
+    const rm = promises.rm.bind(promises);
+    const spy = vi.spyOn(promises, 'rm').mockImplementation(async (path, opts) => {
+      if (String(path).endsWith('journal.json')) throw Object.assign(new Error('EIO: i/o error'), { code: 'EIO' });
+      return rm(path, opts);
+    });
+    try {
+      await expect(ProjectSession.open(project, 'cut-short')).rejects.toThrow();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(readdirSync(join(project, '.siteorigin'))).toEqual(expect.arrayContaining(['journal.json', 'backup-owed.json']));
 
     // Opened again, and the app stopped once the save was finished and its journal gone, before the opening went any
     // further: nothing of the app's own heard of it.

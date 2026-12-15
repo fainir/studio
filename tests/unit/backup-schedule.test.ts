@@ -741,6 +741,8 @@ describe('automatic backups', () => {
 
   it('owe a backup for a save finished as a project opened, though that opening is never followed (#6355)', async () => {
     const t = setUp();
+    // No record kept by this folder (none set up, or a moved folder's not given to it): not on record (#6494).
+    expect(await t.backups.owed(t.session)).toBe(false);
     await t.backups.attach(t.session, 'o1');
     await t.backups.setFolder('o1', t.folder);
     expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
