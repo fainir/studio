@@ -146,7 +146,7 @@ import {
 } from '../lib/style-source';
 import { STATE_LABEL, StatePicker, stateWhen } from './StatePicker';
 import { provenanceItems, type ComputedValues, type ProvenanceLayerInfo } from './StyleProvenance';
-import { quietTrace, styleProvenance, type ProvenanceEntry } from '../lib/style-provenance';
+import { quietTrace, rivalShown, styleProvenance, type ProvenanceEntry } from '../lib/style-provenance';
 import { readComputedReading, readComputedStyle } from '../lib/computed-style';
 import { useCanvasScheme } from '../lib/appearance';
 import {
@@ -1557,13 +1557,23 @@ export function StyleControls({
       lines.push({ text: 'Draws once Column rule is set' });
     if ((p.id === 'columnCount' || p.id === 'columnWidth') && stacked && offered('layout'))
       lines.push({ text: `Needs ${labelOf(STYLE_PROP_MAP.layout)} set to Flow` });
+    // Every rule that sets this property or competes with it, for the note below and the provenance popover (#4605).
+    const trace = styleProvenance({ prop: p.id, layers: traced, ownLayer, scope, state, preview, measuredRange });
+    // A column count for All sizes can lose in the preview with no size's own rule to name: Column sizes for All sizes
+    // are written after it from tablet up (#6506). It takes the place of whatever else was said of the previewed size.
+    // Neither shows in a preview that flows or stacks.
+    const gridShown = p.id === 'columns' && scope === 'base' && !state && (layoutAt(preview) ?? 'grid') === 'grid';
+    const beatenBy = gridShown ? rivalShown(trace, p.id) : undefined;
+    if (beatenBy) {
+      const others = lines.filter((l) => !l.previewed);
+      lines.length = 0;
+      lines.push({ text: `${SCOPE_LABEL[preview]} preview uses ${rivalName(beatenBy)} instead`, previewed: true }, ...others);
+    }
     // The previewed size leads: it is why the canvas may not match the value above.
     lines.sort((a, b) => Number(!!b.previewed) - Number(!!a.previewed));
     const sourceId = `${moreId}-${p.id}-src`;
-    // Every rule that sets this property or competes with it, for the provenance popover (#4605): offered where the
-    // row says where its value comes from, or where more takes part than the value here and one design value under it
-    // at the same size and state (which the row's placeholder or reset already says).
-    const trace = styleProvenance({ prop: p.id, layers: traced, ownLayer, scope, state, preview, measuredRange });
+    // The popover is offered where the row says where its value comes from, or where more takes part than the value here
+    // and one design value under it at the same size and state (which the row's placeholder or reset already says).
     // Plain: nothing the row's placeholder or the Text style row does not already say (see quietTrace).
     const plain = quietTrace(trace, {
       prop: p.id,
