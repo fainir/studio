@@ -1261,7 +1261,7 @@ function FirstPublishSteps({
             <span className="publish-next-hint">
               So people find you at yourname.com, not {host}’s address.{' '}
               {domainsHere
-                ? 'If your domain shows another website now, add it here too. You’ll see what to change in its DNS, and when it works.'
+                ? 'If your domain shows another website now, add it here too. You’ll see what it needs, and when it works.'
                 : `If your domain shows another website now, ${host}’s domain settings say how to move it.`}
             </span>
           </li>
@@ -1432,7 +1432,7 @@ export function PublishPanel({
   // Scheduled entries whose time has come and the last publish can't have carried (#5504), said beside Publish.
   // As the destination shown knows them: the host's, or Git's; and again once another scheduled entry's time comes.
   const dueVia = gitChosen ? 'git' : 'host';
-  useScheduleTick();
+  const scheduleClock = useScheduleTick();
   const dueNotice = useStore((s) =>
     s.snapshot ? dueEntriesNotice(dueEntries(s.snapshot.state, s.snapshot.publishStatus, Date.now(), dueVia)) : null
   );
@@ -1734,8 +1734,11 @@ export function PublishPanel({
     ? `Until now it was set to publish ${choice.flipped === 'full' ? 'with a server' : 'as a static site'}. ${binding ? `Publish now goes to ${binding.siteName} on ${label}.` : `Choose where to publish the ${modeSite(mode)} below.`}`
     : null;
   // The forms of the website that work only on some hosts, and the host recommended with them in mind (#5745).
-  const hostForms = useMemo(() => (project ? hostBoundForms(project) : []), [project]);
-  const recommended = (p: HostingProviderId) => !!siteSettings && recommendedHost(p, siteSettings, hostForms);
+  // Read again once a scheduled entry's time comes, whose form the next publish then includes.
+  const hostForms = useMemo(() => (project ? hostBoundForms(project) : []), [project, scheduleClock]);
+  // A static site on its way to a server is said to need one already, whatever Deployment says until it follows.
+  const needsServer = (choice.pending ?? mode) === 'full' || staticBlocked;
+  const recommended = (p: HostingProviderId) => !needsServer && !!siteSettings && recommendedHost(p, siteSettings, hostForms);
   const destinations: Array<OptionSelectOption<Destination>> = (
     [
       ...HOSTING_PROVIDERS.map((p) => ({
@@ -1772,7 +1775,8 @@ export function PublishPanel({
   // The web server needs nothing connected, so it always counts as connected: it doesn't make a first run a later one.
   const firstRun = !binding && !other && !connections?.some((c) => c.connected && c.provider !== 'web-server') && !gitConnected;
   // Once the hosts and the repository are read, so someone already connected never sees it come and go.
-  const hostChoice = firstRun && (!!connections || !!problem) && (!git || gitConnected !== undefined);
+  const hostChoice = firstRun && !!connections && !problem && (!git || gitConnected !== undefined);
+  const hostKind = gitChosen ? null : shown === 'web-server' ? 'own' : 'free';
   const freeHost = CLOUD_HOSTING_PROVIDERS.find((p) => !hostOff(p));
   const chooseDestination = (v: Destination) => {
     if (locked || working || hosting.held) return;
@@ -1980,7 +1984,7 @@ export function PublishPanel({
                 </strong>
                 {!outcome.previewSaved && <UnkeptPreview url={outcome.preview.url} id={`${targetId}-preview-unsaved`} />}
                 {/* A domain waits for the first live publish, whose next steps lead to it (#5745). */}
-                {binding && !binding.receipt && (
+                {binding && !binding.receipt && !revealDomain && (
                   <span className="export-note-line" data-testid="publish-preview-domain">
                     <Info aria-hidden />
                     <span>To use your own domain, publish the website live first. You can then add the domain here.</span>
@@ -2641,8 +2645,10 @@ export function PublishPanel({
                 cards
                 full
                 label="Free hosting service or your existing web host"
-                value={gitChosen ? null : shown === 'web-server' ? 'own' : 'free'}
+                value={hostKind}
                 onChange={(v) => {
+                  // Home and End choose again what is chosen: the service picked below stays.
+                  if (v === hostKind) return;
                   if (v === 'own') chooseDestination('web-server');
                   else if (freeHost) chooseDestination(freeHost);
                 }}
@@ -2659,7 +2665,7 @@ export function PublishPanel({
                     label: 'Keep your existing web host',
                     detail: hostOff('web-server')
                       ? 'Takes a static site only from SiteOrigin Studio for now.'
-                      : mode === 'full'
+                      : needsServer
                         ? 'cPanel, SFTP or FTPS. Your host has to run Node.js apps, as this website needs a server.'
                         : 'cPanel, SFTP or FTPS. Choose this if you already pay for hosting and want to stay there.',
                     disabled: hostOff('web-server')

@@ -8,7 +8,7 @@ import { sendsNowhereOn, serviceOf, websiteForms, type WebsiteForm } from '@pipe
 import { runsOnNode } from '@shared/deploy-target';
 import { sendsToBuiltIn } from '@shared/form-contract';
 import { HOSTING_PROVIDER_LABELS, RECOMMENDED_STATIC_HOST, type HostingProviderId } from '@shared/hosting';
-import { holdingMode } from '@shared/site-visibility';
+import { holdingMode, passwordProtected } from '@shared/site-visibility';
 import type { ProjectState } from '@shared/types';
 
 /** The forms the website publishes whose service works only on some hosts: none while a holding page stands in for it. */
@@ -28,6 +28,11 @@ export function hostFitLines(provider: HostingProviderId, site: ProjectState['si
   const server = runsOnNode(site);
   const own = provider === 'web-server';
   const host = own ? 'your web host' : HOSTING_PROVIDER_LABELS[provider];
+  // Nothing is published there while it is Password protected (passwordPublishStop), whatever else fits.
+  if (own && passwordProtected(site))
+    return [
+      'Your website is Password protected, and SiteOrigin Studio can’t check its password on your web host. Cloudflare can check it.'
+    ];
   const lines = [
     !server
       ? own
@@ -53,7 +58,7 @@ export function hostFitLines(provider: HostingProviderId, site: ProjectState['si
     lines.push(
       sendsNowhereOn(netlify, provider, site)
         ? `Its Netlify Forms won’t work on ${host}: they only receive messages on Netlify.`
-        : 'Its Netlify Forms receive messages here.'
+        : 'Netlify is the host that takes messages from its Netlify Forms.'
     );
   return lines;
 }

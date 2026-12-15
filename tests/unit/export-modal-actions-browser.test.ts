@@ -5197,7 +5197,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await steps.allInnerTexts()).toEqual([
       'Check it on your phone\nShow QR code\nScan it to open the live site.',
       'Test your contact form\nOpen the Contact page\nSend one and check that it reaches you.',
-      'Connect your own domain\nAdd a domain\nSo people find you at yourname.com, not Netlify’s address. If your domain shows another website now, add it here too. You’ll see what to change in its DNS, and when it works.'
+      'Connect your own domain\nAdd a domain\nSo people find you at yourname.com, not Netlify’s address. If your domain shows another website now, add it here too. You’ll see what it needs, and when it works.'
     ]);
     // One button each, none of them the receipt's.
     for (let i = 0; i < 3; i++) expect(await steps.nth(i).getByRole('button').count()).toBe(1);
@@ -7493,6 +7493,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       // The list and the cards are one choice, whichever is used.
       await chooseDestination(page, 'Vercel');
       await expect.poll(checked).toEqual(['true', 'false']);
+      // Home on the card already chosen keeps the service picked below.
+      await card(FREE).press('Home');
+      expect(await destinationSelect(page).innerText()).toBe('Vercel');
       await chooseDestination(page, 'Git repository');
       await expect.poll(checked).toEqual(['false', 'false']);
       expect(await page.getByTestId('publish-host-fit').count()).toBe(0);
@@ -7544,7 +7547,21 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       const preview = { deployId: 'preview-1', url: 'https://preview-1--test-studio.netlify.app', publishedAt: RECEIPT.publishedAt };
       await page.evaluate(`window.__settlePublish(${JSON.stringify({ ok: true, preview, previewSaved: true, warnings: [], notes: [] })})`);
       await page.getByTestId('publish-preview-done').waitFor();
-      expect(await page.getByTestId('publish-preview-domain').count()).toBe(count);
+      const pointer = page.getByTestId('publish-preview-domain');
+      expect(await pointer.allInnerTexts()).toEqual(
+        count ? ['To use your own domain, publish the website live first. You can then add the domain here.'] : []
+      );
+    });
+
+    it('stays out of the way when where the project publishes can’t be read', async () => {
+      const failed = HOSTING_BRIDGE.replace(
+        "key === 'hostingStatus' ? async () =>",
+        "key === 'hostingStatus' ? async () => window.__statusFails ? { ok: false, code: 'failed', message: 'The hosts are out of reach.' } :"
+      );
+      expect(failed).not.toBe(HOSTING_BRIDGE);
+      await open({ bridge: failed, setup: `${FIRST} window.__statusFails = true;` });
+      await expect.poll(() => page.locator('.publish-problem').innerText()).toContain('The hosts are out of reach.');
+      expect(await choice().count()).toBe(0);
     });
 
     it('is left out for a project with a target, or an account already connected', async () => {

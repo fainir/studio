@@ -52,7 +52,7 @@ describe('what a host does with the website', () => {
 
   it.each(['static', 'node'] as const)('keeps Netlify Forms to Netlify on a %s site, and recommends no other host', (target) => {
     const s = site(target, NETLIFY);
-    expect(fit(s, 'netlify')).toContain('Its Netlify Forms receive messages here.');
+    expect(fit(s, 'netlify')).toContain('Netlify is the host that takes messages from its Netlify Forms.');
     for (const p of ['cloudflare', 'vercel', 'web-server'] as const) expect(fit(s, p)).toContain('they only receive messages on Netlify.');
     expect(recommended(s)).toEqual([]);
   });
@@ -60,6 +60,15 @@ describe('what a host does with the website', () => {
   it('says both of a static site that uses both, which no host takes as it is', () => {
     const s = site('static', BUILTIN, NETLIFY);
     for (const p of CLOUD_HOSTING_PROVIDERS) expect(fit(s, p)).toContain('won’t work on');
+  });
+
+  it('never offers the author’s web host to a Password protected site, which is not published there', () => {
+    for (const target of ['static', 'node'] as const) {
+      const s = site(target);
+      s.site.visibility = 'password';
+      expect(fit(s, 'web-server')).toContain('can’t check its password on your web host');
+      expect(fit(s, 'cloudflare')).not.toContain('password');
+    }
   });
 
   it('says nothing of forms a holding page stands in for', () => {
