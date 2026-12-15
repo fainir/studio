@@ -1,6 +1,6 @@
 /**
  * A page already open in a visitor's browser loads whole once a newer build of the website is published (#6452). Runs
- * the generated runtime/new-version.js in real Chromium beside a stand-in for SvelteKit 3.5.0's router, which shows a
+ * the generated runtime/new-version.js in each browser engine installed beside a stand-in for SvelteKit 3.5.0's router, which shows a
  * page it already has from what it has: it calls beforeNavigate's callbacks, loads the page (at once, as for a page
  * visited or loaded ahead on hover), puts the address in the browser's history, waits for every onNavigate callback,
  * and only then puts the page in place. Like SvelteKit, it calls no beforeNavigate callback for a move that starts
@@ -11,12 +11,11 @@
  * The website serves one build at a time, and the test switches it from the old to the new, as publishing does.
  */
 import { existsSync } from 'node:fs';
-import { chromium, type Browser, type Page } from 'playwright';
+import { chromium, firefox, webkit, type Browser, type BrowserType, type Page } from 'playwright';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { NEW_VERSION_JS, NEW_VERSION_WAIT_MS } from '@generator/runtime-files';
 
 const ORIGIN = 'https://site.test';
-const browserInstalled = existsSync(chromium.executablePath());
 
 const OLD = { version: 'a1', fee: 'R2,350' };
 const NEW = { version: 'b2', fee: 'R2,575' };
@@ -150,145 +149,152 @@ async function loadWhole(act: () => Promise<unknown>) {
   await started();
 }
 
-describe.skipIf(!browserInstalled)('a page already open once a newer build is published, in Chromium', () => {
-  beforeAll(async () => {
-    browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
-    page = await browser.newPage({ viewport: { width: 390, height: 800 } });
-    await page.route('**/*', async (route) => {
-      const url = new URL(route.request().url());
-      if (url.origin !== ORIGIN) return route.abort();
-      const script = (body: string) => route.fulfill({ contentType: 'text/javascript', body });
-      if (url.pathname === '/new-version.js') return script(NEW_VERSION_JS);
-      if (url.pathname === '/navigation.js') return script(NAVIGATION);
-      if (url.pathname === '/state.js') return script(STATE);
-      if (url.pathname === '/_app/version.json') {
-        asked++;
-        const build = serving;
-        if (answer === 'never') return route.abort('internetdisconnected');
-        if (typeof answer === 'number') await new Promise((r) => setTimeout(r, answer as number));
-        return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ version: build.version }) });
-      }
-      return route.fulfill({ contentType: 'text/html', body: page_html(serving) });
+const ENGINES: Array<[string, BrowserType]> = [
+  ['Chromium', chromium],
+  ['WebKit', webkit],
+  ['Firefox', firefox]
+];
+
+for (const [name, engine] of ENGINES)
+  describe.skipIf(!existsSync(engine.executablePath()))(`a page already open once a newer build is published, in ${name}`, () => {
+    beforeAll(async () => {
+      browser = await engine.launch({ headless: true });
+      page = await browser.newPage({ viewport: { width: 390, height: 800 } });
+      await page.route('**/*', async (route) => {
+        const url = new URL(route.request().url());
+        if (url.origin !== ORIGIN) return route.abort();
+        const script = (body: string) => route.fulfill({ contentType: 'text/javascript', body });
+        if (url.pathname === '/new-version.js') return script(NEW_VERSION_JS);
+        if (url.pathname === '/navigation.js') return script(NAVIGATION);
+        if (url.pathname === '/state.js') return script(STATE);
+        if (url.pathname === '/_app/version.json') {
+          asked++;
+          const build = serving;
+          if (answer === 'never') return route.abort('internetdisconnected');
+          if (typeof answer === 'number') await new Promise((r) => setTimeout(r, answer as number));
+          return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ version: build.version }) });
+        }
+        return route.fulfill({ contentType: 'text/html', body: page_html(serving) });
+      });
+    }, 30000);
+    beforeEach(async () => {
+      serving = OLD;
+      answer = 'now';
+      await page.goto(`${ORIGIN}/`);
+      await started();
+      // The visitor has seen the fees and come back, as in the report.
+      await follow('to-fees');
+      await page.evaluate('history.back()');
+      await page.waitForFunction("window.shown.at(-1) === '/'");
+      asked = 0;
     });
-  }, 30000);
-  beforeEach(async () => {
-    serving = OLD;
-    answer = 'now';
-    await page.goto(`${ORIGIN}/`);
-    await started();
-    // The visitor has seen the fees and come back, as in the report.
-    await follow('to-fees');
-    await page.evaluate('history.back()');
-    await page.waitForFunction("window.shown.at(-1) === '/'");
-    asked = 0;
-  });
-  afterAll(async () => {
-    await browser?.close();
-  });
+    afterAll(async () => {
+      await browser?.close();
+    });
 
-  it('shows a page from what the browser has while the website still serves the same build, asking once per move', async () => {
-    const id = await documentId();
-    await follow('to-fees');
-    expect(await shown()).toEqual(['/fees/', '/', '/fees/']);
-    expect(await documentId()).toBe(id);
-    expect(await fee()).toBe(OLD.fee);
-    expect(asked).toBe(1);
-  });
+    it('shows a page from what the browser has while the website still serves the same build, asking once per move', async () => {
+      const id = await documentId();
+      await follow('to-fees');
+      expect(await shown()).toEqual(['/fees/', '/', '/fees/']);
+      expect(await documentId()).toBe(id);
+      expect(await fee()).toBe(OLD.fee);
+      expect(asked).toBe(1);
+    });
 
-  it('loads a page visited before whole once the website serves a newer build, and every page after agrees', async () => {
-    await page.evaluate('scrollTo({ top: 1500, behavior: "instant" })');
-    const length = await page.evaluate<number>('history.length');
-    serving = NEW;
-    await loadWhole(() => page.click('#to-fees'));
-    expect(page.url()).toBe(`${ORIGIN}/fees/`);
-    expect(await fee()).toBe(NEW.fee);
-    // At the top of the page, not where the page left was scrolled to; and one history entry for the move, as before.
-    expect(await scrolled()).toBe(0);
-    expect(await page.evaluate<number>('history.length')).toBe(length);
-    // The new build's page shows booking from the new build too, from what it has.
-    const id = await documentId();
-    await follow('to-book');
-    expect(await documentId()).toBe(id);
-    expect(await fee()).toBe(NEW.fee);
-    // Back steps through the same history: to the fees, from what the new build has, then home, from the new build.
-    await page.evaluate('history.back()');
-    await page.waitForFunction("window.shown.at(-1) === '/fees/'");
-    expect(await documentId()).toBe(id);
-    await loadWhole(() => page.evaluate('history.back()'));
-    expect(page.url()).toBe(`${ORIGIN}/`);
-    expect(await fee()).toBe(NEW.fee);
-  });
+    it('loads a page visited before whole once the website serves a newer build, and every page after agrees', async () => {
+      await page.evaluate('scrollTo({ top: 1500, behavior: "instant" })');
+      const length = await page.evaluate<number>('history.length');
+      serving = NEW;
+      await loadWhole(() => page.click('#to-fees'));
+      expect(page.url()).toBe(`${ORIGIN}/fees/`);
+      expect(await fee()).toBe(NEW.fee);
+      // At the top of the page, not where the page left was scrolled to; and one history entry for the move, as before.
+      expect(await scrolled()).toBe(0);
+      expect(await page.evaluate<number>('history.length')).toBe(length);
+      // The new build's page shows booking from the new build too, from what it has.
+      const id = await documentId();
+      await follow('to-book');
+      expect(await documentId()).toBe(id);
+      expect(await fee()).toBe(NEW.fee);
+      // Back steps through the same history: to the fees, from what the new build has, then home, from the new build.
+      await page.evaluate('history.back()');
+      await page.waitForFunction("window.shown.at(-1) === '/fees/'");
+      expect(await documentId()).toBe(id);
+      await loadWhole(() => page.evaluate('history.back()'));
+      expect(page.url()).toBe(`${ORIGIN}/`);
+      expect(await fee()).toBe(NEW.fee);
+    });
 
-  it('loads a section of another page whole at that section', async () => {
-    serving = NEW;
-    await loadWhole(() => page.click('#to-visits'));
-    expect(page.url()).toBe(`${ORIGIN}/planning/fees/#visits`);
-    expect(await fee()).toBe(NEW.fee);
-    const top = await page.evaluate<number>("Math.round(document.getElementById('visits').getBoundingClientRect().top)");
-    expect(Math.abs(top)).toBeLessThan(2);
-  });
+    it('loads a section of another page whole at that section', async () => {
+      serving = NEW;
+      await loadWhole(() => page.click('#to-visits'));
+      expect(page.url()).toBe(`${ORIGIN}/planning/fees/#visits`);
+      expect(await fee()).toBe(NEW.fee);
+      const top = await page.evaluate<number>("Math.round(document.getElementById('visits').getBoundingClientRect().top)");
+      expect(Math.abs(top)).toBeLessThan(2);
+    });
 
-  it('loads a page whole on Back and Forward once the website serves a newer build', async () => {
-    serving = NEW;
-    await loadWhole(() => page.evaluate('history.forward()'));
-    expect(page.url()).toBe(`${ORIGIN}/fees/`);
-    expect(await fee()).toBe(NEW.fee);
-  });
+    it('loads a page whole on Back and Forward once the website serves a newer build', async () => {
+      serving = NEW;
+      await loadWhole(() => page.evaluate('history.forward()'));
+      expect(page.url()).toBe(`${ORIGIN}/fees/`);
+      expect(await fee()).toBe(NEW.fee);
+    });
 
-  it('loads a page whole when the site’s own code moves to it', async () => {
-    serving = NEW;
-    await loadWhole(() => page.evaluate("window.goto('/book/')"));
-    expect(page.url()).toBe(`${ORIGIN}/book/`);
-    expect(await fee()).toBe(NEW.fee);
-  });
+    it('loads a page whole when the site’s own code moves to it', async () => {
+      serving = NEW;
+      await loadWhole(() => page.evaluate("void window.goto('/book/')"));
+      expect(page.url()).toBe(`${ORIGIN}/book/`);
+      expect(await fee()).toBe(NEW.fee);
+    });
 
-  it('leaves a change of the page’s own address in place, without asking', async () => {
-    serving = NEW;
-    const id = await documentId();
-    await page.evaluate("window.goto('/?q=visit', true)");
-    await page.waitForFunction("window.shown.at(-1) === '/?q=visit'");
-    expect(await documentId()).toBe(id);
-    expect(asked).toBe(0);
-  });
+    it('leaves a change of the page’s own address in place, without asking', async () => {
+      serving = NEW;
+      const id = await documentId();
+      await page.evaluate("void window.goto('/?q=visit', true)");
+      await page.waitForFunction("window.shown.at(-1) === '/?q=visit'");
+      expect(await documentId()).toBe(id);
+      expect(asked).toBe(0);
+    });
 
-  it('loads the page the visitor moved on to, not the one whose answer came while they did', async () => {
-    serving = NEW;
-    answer = 300;
-    await page.evaluate("window.loading['/book/'] = 600");
-    await loadWhole(() =>
-      page.evaluate("document.getElementById('to-fees').click(); setTimeout(() => document.getElementById('to-book').click(), 50)")
-    );
-    expect(page.url()).toBe(`${ORIGIN}/book/`);
-    expect(await fee()).toBe(NEW.fee);
-    expect(asked).toBe(1);
-  });
+    it('loads the page the visitor moved on to, not the one whose answer came while they did', async () => {
+      serving = NEW;
+      answer = 300;
+      await page.evaluate("window.loading['/book/'] = 600");
+      await loadWhole(() =>
+        page.evaluate("document.getElementById('to-fees').click(); setTimeout(() => document.getElementById('to-book').click(), 50)")
+      );
+      expect(page.url()).toBe(`${ORIGIN}/book/`);
+      expect(await fee()).toBe(NEW.fee);
+      expect(asked).toBe(1);
+    });
 
-  it('shows the page from what the browser has when no answer comes, and asks again on the next move', async () => {
-    serving = NEW;
-    answer = 'never';
-    const id = await documentId();
-    await follow('to-fees');
-    expect(await documentId()).toBe(id);
-    answer = 'now';
-    await loadWhole(() => page.click('#to-book'));
-    expect(page.url()).toBe(`${ORIGIN}/book/`);
-    expect(await fee()).toBe(NEW.fee);
-  });
+    it('shows the page from what the browser has when no answer comes, and asks again on the next move', async () => {
+      serving = NEW;
+      answer = 'never';
+      const id = await documentId();
+      await follow('to-fees');
+      expect(await documentId()).toBe(id);
+      answer = 'now';
+      await loadWhole(() => page.click('#to-book'));
+      expect(page.url()).toBe(`${ORIGIN}/book/`);
+      expect(await fee()).toBe(NEW.fee);
+    });
 
-  it('waits only a moment for a slow answer, and the next move loads whole once it has come', async () => {
-    serving = NEW;
-    answer = NEW_VERSION_WAIT_MS + 1500;
-    const id = await documentId();
-    const start = Date.now();
-    await follow('to-fees');
-    const waited = Date.now() - start;
-    expect(waited).toBeGreaterThanOrEqual(NEW_VERSION_WAIT_MS - 50);
-    expect(waited).toBeLessThan(NEW_VERSION_WAIT_MS + 1000);
-    expect(await documentId()).toBe(id);
-    // The answer comes after all: the next move loads whole without asking again.
-    await page.waitForTimeout(2000);
-    await loadWhole(() => page.click('#to-book'));
-    expect(await fee()).toBe(NEW.fee);
-    expect(asked).toBe(1);
+    it('waits only a moment for a slow answer, and the next move loads whole once it has come', async () => {
+      serving = NEW;
+      answer = NEW_VERSION_WAIT_MS + 1500;
+      const id = await documentId();
+      const start = Date.now();
+      await follow('to-fees');
+      const waited = Date.now() - start;
+      expect(waited).toBeGreaterThanOrEqual(NEW_VERSION_WAIT_MS - 50);
+      expect(waited).toBeLessThan(NEW_VERSION_WAIT_MS + 1000);
+      expect(await documentId()).toBe(id);
+      // The answer comes after all: the next move loads whole without asking again.
+      await page.waitForTimeout(2000);
+      await loadWhole(() => page.click('#to-book'));
+      expect(await fee()).toBe(NEW.fee);
+      expect(asked).toBe(1);
+    });
   });
-});

@@ -2193,11 +2193,13 @@ export function loadNewVersion() {
 		if (!(await newer(answer ?? updated.check()))) return;
 		// The visitor has moved on meanwhile (Back, or another link): that move asks for itself, and loads its own page.
 		if (navigating.complete !== navigation.complete) return;
-		// The address is already the next page's: SvelteKit has put it in the browser's history. Without the history
-		// entry's SvelteKit state, the page loads as a new visit, at its top or at the section its address names,
-		// rather than where the page being left was scrolled to, which SvelteKit keeps for that entry as it unloads.
-		history.replaceState(null, '', location.href);
-		location.reload();
+		// The address is already the next page's: SvelteKit has put it in the browser's history. The page loads in that
+		// entry's place as a new visit, at its top or at the section its address names: a reload would put it where
+		// the page being left was scrolled to, and miss the section. Its entry names the page being left until then,
+		// so loading an address with a section is never taken for a jump within the page.
+		const next = location.href;
+		history.replaceState(null, '', navigation.from.url.href);
+		location.replace(next);
 		// SvelteKit never puts the old build's page in place: the new one is loading.
 		return new Promise(() => {});
 	});

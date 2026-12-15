@@ -59,12 +59,11 @@ describe('a newer build of the website', () => {
     }
   });
 
-  it('asks SvelteKit, as each move to another page starts, and loads the next page whole once the answer is a newer build', () => {
+  it('asks SvelteKit, from plain JavaScript a site’s build reads as it is', () => {
     // The runtime is plain JavaScript a site's build reads as it is.
     expect(NEW_VERSION_JS).not.toMatch(/\$\{/);
     expect(NEW_VERSION_JS).toContain("import { beforeNavigate, onNavigate } from '$app/navigation';");
-    expect(NEW_VERSION_JS).toContain("import { updated } from '$app/state';");
+    expect(NEW_VERSION_JS).toContain("import { navigating, updated } from '$app/state';");
     expect(NEW_VERSION_JS).toContain('updated.check()');
-    expect(NEW_VERSION_JS).toContain('location.reload();');
   });
 });
