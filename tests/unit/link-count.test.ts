@@ -793,7 +793,8 @@ describe('a counted link on the published site', () => {
       'PostHog',
       'Matomo',
       'Ahrefs Web Analytics',
-      'DataFast'
+      'DataFast',
+      'Cabin Analytics'
     ]);
     const fathom = run(none, {
       type: 'site.update',
@@ -851,6 +852,7 @@ describe('a counted link on the published site', () => {
       _paq: { push: ([run]: [(this: unknown) => void]) => run.call({ trackEvent: record('matomo') }) },
       AhrefsAnalytics: { sendEvent: record('ahrefs') },
       datafast: record('datafast'),
+      cabin: { event: record('cabin') },
       location: { host: 'away.test' },
       document
     });
@@ -890,7 +892,8 @@ describe('a counted link on the published site', () => {
       posthog: ['Book a call', { url }],
       matomo: ['Links', 'Book a call', url],
       ahrefs: ['Book a call', { props: { url } }],
-      datafast: ['book_a_call', { url }]
+      datafast: ['book_a_call', { url }],
+      cabin: ['Book a call']
     });
     // DataFast's goal names are lowercase letters, digits, _, - and :, and two of them are calls of its own (#5759).
     const goal = (name: string) => {

@@ -2538,6 +2538,7 @@ export const OPERATION_SCHEMAS = {
           websiteId: 'DataFast website ID ("dfid_…"), or its whole snippet, which gives the domain too.',
           domain: 'The website’s domain as added in DataFast ("example.com").'
         }).describe('DataFast (no cookies).'),
+        cabin: integrationOp('cabin', {}).describe('Cabin Analytics (no cookies). {} adds it: it has no settings.'),
         pinterestTag: integrationOp('pinterestTag', {
           tagId: 'Pinterest Tag ID, 13 digits ("2612345678901"), or its whole base code from Pinterest Ads Manager.'
         }).describe('Pinterest Tag: page visits and each form sent as a lead (sets cookies for advertising).'),

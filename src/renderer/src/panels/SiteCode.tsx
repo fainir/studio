@@ -418,7 +418,7 @@ function IntegrationLinks({ integration: { id, name, fields, links, setup } }: {
           className="link-btn site-integration-link"
           onClick={() => void api.app.openExternal(links.setting)}
         >
-          Where to find the {settingName(fields[0])}
+          {fields.length ? `Where to find the ${settingName(fields[0])}` : 'Installation guide'}
           <span className="sr-only"> on the {name} website</span>
           <ExternalLink size={12} aria-hidden />
         </button>
@@ -448,6 +448,7 @@ const MARKS: Readonly<Record<IntegrationId, string>> = {
   matomo: 'MA',
   ahrefs: 'AH',
   datafast: 'DF',
+  cabin: 'CB',
   pinterestTag: 'PT',
   tiktokPixel: 'TT'
 };
@@ -638,7 +639,11 @@ export function IntegrationFields({
     const row = listRef.current?.querySelector<HTMLElement>(`[data-integration="${id}"]`);
     row?.scrollIntoView({ block: 'nearest' });
     // An Add form starts in its first field, focused without a scroll of its own, which would centre the field instead.
-    if (adding === id) row?.querySelector<HTMLElement>('.site-integration-add input.input')?.focus({ preventScroll: true });
+    // A service with no setting has no box to type in: its Add button takes focus.
+    if (adding === id)
+      row
+        ?.querySelector<HTMLElement>('.site-integration-add input.input, .site-integration-add button[type="submit"]')
+        ?.focus({ preventScroll: true });
   }, [open, adding]);
   /** Focus the first setting of a service, or of its Add form, that says what is wrong with it. */
   const focusProblem = (within: string) =>

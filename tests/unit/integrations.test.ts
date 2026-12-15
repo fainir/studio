@@ -353,6 +353,7 @@ describe('the analytics services', () => {
       'matomo',
       'ahrefs',
       'datafast',
+      'cabin',
       'pinterestTag',
       'tiktokPixel'
     ]);
@@ -668,6 +669,7 @@ describe('what Site settings says of an added service (#3616)', () => {
         setting: 'https://help.ahrefs.com/en/articles/10247870-about-ahrefs-web-analytics'
       },
       datafast: { service: 'https://datafa.st/dashboard', setting: 'https://datafa.st/docs/script-configuration' },
+      cabin: { service: 'https://withcabin.com/', setting: 'https://docs.withcabin.com/install' },
       pinterestTag: {
         service: 'https://ads.pinterest.com/',
         setting: 'https://help.pinterest.com/en/business/article/install-the-pinterest-tag'
@@ -1149,6 +1151,8 @@ describe('SiteOrigin Studio’s hidden windows', () => {
       'https://scripts.clarity.ms/0.8.9/clarity.js',
       ...'abcdefghijklmnopqrstuvwxyz'.split('').map((l) => `https://${l}.clarity.ms/collect`),
       'https://c.bing.com/c.gif',
+      'https://scripts.withcabin.com/hello.js',
+      'https://ping.withcabin.com/hello',
       'https://analytics.ahrefs.com/analytics.js',
       'https://analytics.ahrefs.com/api/event',
       'https://analytics.ahrefs.com/api/error',

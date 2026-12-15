@@ -25,7 +25,7 @@
 //   in its address, through SvelteKit's replaceState): the page stays the one the visitor opened, and Back leaves it.
 // Some services' own scripts count these all the same, with nothing in their tags to stop it, and the walk below
 // holds each to what it does, so a change in any of them shows: Fathom counts every `popstate`, which a jump to an
-// anchor fires, and so does Ahrefs' for its changed address; Cloudflare's beacon counts every same-page navigation the Navigation API reports, a jump to an anchor
+// anchor fires, and so do Cabin's, and Ahrefs' for its changed address; Cloudflare's beacon counts every same-page navigation the Navigation API reports, a jump to an anchor
 // and an address changed in place among them; Umami and Google Analytics count an address changed in place (Umami's
 // one setting that would stop it, data-exclude-search, would also take every query, campaign tags among them, out of
 // the addresses it reports).
@@ -62,6 +62,7 @@ import { generateProject, packFileCopies } from '@generator/index';
 import { staticPageJs, staticHtmlVerdict, staticPageModule } from '@generator/static-pages';
 import {
   AHREFS_SCRIPT,
+  CABIN_SCRIPT,
   DATAFAST_SCRIPT,
   CLOUDFLARE_BEACON,
   FATHOM_SCRIPT,
@@ -101,16 +102,17 @@ const SOURCES = {
   cloudflare: CLOUDFLARE_BEACON,
   ahrefs: AHREFS_SCRIPT,
   datafast: DATAFAST_SCRIPT,
+  cabin: CABIN_SCRIPT,
   gtag: `${GTAG_SCRIPT}?id=${GA_ID}`,
   'gtag-history': `${GTAG_SCRIPT}?id=${HISTORY_STREAM}`
 } as const;
 type Source = keyof typeof SOURCES;
 
 /**
- * The services this walk covers: these seven. Simple Analytics, Pirsch, Rybbit, Microsoft Clarity and PostHog are
+ * The services this walk covers: these eight. Simple Analytics, Pirsch, Rybbit, Microsoft Clarity and PostHog are
  * not walked yet; each needs its real script served here, a reader for its reports and the answers its script waits for.
  */
-type CoveredId = Extract<IntegrationId, 'fathom' | 'plausible' | 'umami' | 'cloudflare' | 'googleAnalytics' | 'ahrefs' | 'datafast'>;
+type CoveredId = Extract<IntegrationId, 'fathom' | 'plausible' | 'umami' | 'cloudflare' | 'googleAnalytics' | 'ahrefs' | 'datafast' | 'cabin'>;
 
 /** Each service's settings on the site. */
 const SETTINGS: Record<CoveredId, Record<string, string>> = {
@@ -120,7 +122,8 @@ const SETTINGS: Record<CoveredId, Record<string, string>> = {
   cloudflare: { token: '0123456789abcdef0123456789abcdef' },
   googleAnalytics: { measurementId: GA_ID },
   ahrefs: { dataKey: 'AbCdEf0123456789+GhIjK' },
-  datafast: { websiteId: 'dfid_RiversideStudio', domain: HOST }
+  datafast: { websiteId: 'dfid_RiversideStudio', domain: HOST },
+  cabin: {}
 };
 /** Every service, or the one `--service=<id>` names. */
 const ONLY = process.argv.find((a) => a.startsWith('--service='))?.slice('--service='.length);
@@ -200,7 +203,7 @@ function site(service: CoveredId, consent: boolean): ProjectState {
 }
 
 /** The services whose events are walked, with the site's form and counted links. */
-const EVENTS = ['ahrefs', 'datafast'] as const;
+const EVENTS = ['ahrefs', 'datafast', 'cabin'] as const;
 type EventsId = (typeof EVENTS)[number];
 
 /** Where the form on the site with events sends its messages. */
@@ -496,6 +499,23 @@ const SERVICE: Record<CoveredId, Service> = {
     titled: false,
     reloads: false,
     quiet: 2_000
+  },
+  cabin: {
+    hosts: [new URL(CABIN_SCRIPT).host, 'ping.withcabin.com'],
+    script: SOURCES.cabin,
+    // A pageview is /hello, after /cache has been asked whether the visitor is new; /duration and /event are others.
+    pageviews: (_, url) => {
+      if (url.pathname !== '/hello') return [];
+      const at = address(String(url.searchParams.get('p')));
+      return [{ ...at, id: at.host }];
+    },
+    source: 'cabin',
+    query: true,
+    anchors: true,
+    replaces: false,
+    titled: false,
+    reloads: true,
+    quiet: 2_000
   }
 };
 
@@ -507,7 +527,9 @@ const SITE_ID: Record<CoveredId, string> = {
   cloudflare: SETTINGS.cloudflare.token,
   googleAnalytics: GA_ID,
   ahrefs: SETTINGS.ahrefs.dataKey,
-  datafast: SETTINGS.datafast.websiteId
+  datafast: SETTINGS.datafast.websiteId,
+  // Cabin is given no setting: it files a visit under the hostname of the address it reports.
+  cabin: HOST
 };
 
 /** What a service records as a tab goes through a walk: every page it counts, in order. */
@@ -574,7 +596,7 @@ async function openSite(
       if (url.href === own.script) return route.fulfill({ contentType: 'text/javascript', body: scripts[source] });
       ledger.pageviews.push(...own.pageviews(request, url));
       if (url.href === `${new URL(AHREFS_SCRIPT).origin}/api/error`) errors.push(`Ahrefs' script failed: ${request.postData()}`);
-      else if (service === 'ahrefs' || service === 'datafast') ledger.reports.push(json(request));
+      else if (service === 'ahrefs' || service === 'datafast' || service === 'cabin') ledger.reports.push(json(request));
       return route.fulfill({
         status: url.host.includes('umami') ? 200 : 204,
         contentType: 'application/json',
@@ -1006,6 +1028,76 @@ async function datafastEventsWalk(browser: Browser, root: string, scripts: Recor
 }
 
 /**
+ * What Cabin's script records besides pages: each counted link and each message taken as one event of that name. On a
+ * site that asks, nothing before the visitor accepts, and nothing once they take it back (its page views and time on
+ * page included), even while the reload that follows is held up by the page.
+ */
+async function cabinEventsWalk(browser: Browser, root: string, scripts: Record<Source, Buffer>, consent: boolean): Promise<void> {
+  const when = consent ? 'events, asking for consent' : 'events';
+  const { context, tab, ledger, errors, start, form, link, fill, send, answered } = await openEvents(browser, root, 'cabin', scripts);
+  /** The names of the events sent: its other reports (time on a page, /duration) have none. */
+  const events = async (count: number) => {
+    const names = () => ledger.reports.flatMap((e) => (typeof e.e === 'string' ? [e.e] : []));
+    const end = Date.now() + 20_000;
+    while (names().length < count && Date.now() < end) await tab.waitForTimeout(200);
+    await settled(tab, ledger, 0);
+    return names();
+  };
+  ledger.closed = consent;
+  start();
+  await tab.goto(`${ORIGIN}/`, { waitUntil: 'load' });
+  await tab.locator('form[data-keep-draft][novalidate]').waitFor();
+  await countedLinks(tab);
+  if (consent) {
+    await link('Book a table');
+    form.status = 200;
+    await fill();
+    await send();
+    await answered(1);
+    await settled(tab, ledger, 0);
+    assert.deepEqual(ledger.requests, [], `cabin, ${when}: nothing of it before the visitor agrees`);
+    ledger.closed = false;
+    await tab.locator('[data-so-consent="accept"]').click();
+    form.messages = 0;
+  }
+  await counted(tab, ledger, 1);
+  assert.deepEqual(await events(0), [], `cabin, ${when}: nothing from before the visitor agreed is sent once they do`);
+  await link('Book a table');
+  await link('Our menu');
+  assert.deepEqual(await events(2), ['Book', 'Menu'], `cabin, ${when}: each counted link is one event`);
+  form.status = 500;
+  await fill();
+  await send();
+  await answered(1);
+  assert.equal((await events(2)).length, 2, `cabin, ${when}: a message its service refuses is not recorded`);
+  form.status = 200;
+  await send();
+  await answered(2);
+  assert.deepEqual((await events(3)).slice(2), ['Form submitted: contact'], `cabin, ${when}: a message taken is recorded once`);
+  assert.equal(ledger.pageviews.length, 1, `cabin, ${when}: the page is counted once`);
+  if (consent) {
+    // The page holds its reload up, so Cabin's script stays running with the visitor's yes taken back.
+    tab.on('dialog', (dialog) => void dialog.dismiss());
+    await tab.evaluate("addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = ''; })");
+    await mark(tab);
+    const before = ledger.requests.length;
+    await tab.locator('[data-so-consent="settings"]').first().click();
+    await tab.locator('[data-so-consent="reject"]:visible').click();
+    await link('Book a table');
+    await click(tab, '/about/');
+    await tab.goBack();
+    await tab.waitForURL(`${ORIGIN}/`);
+    await settled(tab, ledger, 0);
+    assert.equal(await marked(tab), true, 'the page stayed');
+    assert.deepEqual(ledger.requests.slice(before), [], `cabin, ${when}: nothing once the visitor takes their yes back`);
+  }
+  assert.deepEqual(await context.cookies(), [], `cabin, ${when}: no cookies`);
+  assert.deepEqual(errors, [], `cabin, ${when}: no unexpected requests or page errors`);
+  step(`cabin, ${when}: each recorded once`);
+  await context.close();
+}
+
+/**
  * What Ahrefs' script records besides pages, on Home with the theme's contact form: its own listeners are on the form
  * and the links before SvelteKit starts (its scripts are held back until then), the order in which it would count an
  * attempt to send as well as the message. Each link clicked and each message taken is recorded once; a message refused,
@@ -1132,6 +1224,10 @@ try {
     await attempt('datafast, events, asking for consent', () =>
       datafastEventsWalk(browser, sites['datafast-events-consent'], scripts, true)
     );
+  }
+  if (SERVICES.includes('cabin')) {
+    await attempt('cabin, events', () => cabinEventsWalk(browser, sites['cabin-events-open'], scripts, false));
+    await attempt('cabin, events, asking for consent', () => cabinEventsWalk(browser, sites['cabin-events-consent'], scripts, true));
   }
   if (SERVICES.includes('ahrefs')) {
     await attempt('ahrefs, events', () => ahrefsEventsWalk(browser, sites['ahrefs-events-open'], scripts, false));

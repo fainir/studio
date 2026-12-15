@@ -71,6 +71,9 @@
  *   page changes made without a reload itself, when the path changes: not for a query alone, and it counts one address
  *   once a minute at most when that is also the last one it counted. It also records clicks on links off the site by
  *   itself, apart from its goals (as exit clicks), so a counted link's goal is sent for those too.
+ * - Cabin Analytics (#5758): its script (hello.js), with no setting: it counts each visit under the hostname it is made
+ *   on, as https://docs.withcabin.com/install describes. It follows page changes made without a reload itself, hearing
+ *   the router's history.pushState and every popstate, so a jump to an anchor on the same page counts too.
  * - Pinterest Tag (#5791): Pinterest's tag (pintrk) with the tag ID, loading https://s.pinimg.com/ct/core.js, as
  *   https://help.pinterest.com/en/business/article/install-the-pinterest-tag describes, without its <noscript> image,
  *   which would report a visit before any consent. It is advertising. It does not follow page changes made without a
@@ -120,6 +123,7 @@ export const INTEGRATION_IDS = [
   'matomo',
   'ahrefs',
   'datafast',
+  'cabin',
   'pinterestTag',
   'tiktokPixel'
 ] as const;
@@ -606,6 +610,9 @@ function datafastValue(v: unknown, key: 'websiteId' | 'domain'): string {
   const alone = new RegExp(`^data-${attribute}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'<>]+))$`, 'i').exec(t);
   return datafastSnippet(t)?.[key] ?? alone?.slice(1).find(Boolean)?.trim() ?? t;
 }
+/** Cabin's script, which reports (by beacon and XHR) to its collector. It finds the site by the hostname it runs on. */
+export const CABIN_SCRIPT = 'https://scripts.withcabin.com/hello.js';
+const CABIN_REPORTS = 'https://ping.withcabin.com';
 /** Where the Pinterest Tag's script is served from: a loader for the tag's own code (/ct/lib/main.<hash>.js) beside it. */
 export const PINTEREST_SCRIPT = 'https://s.pinimg.com/ct/core.js';
 /** Where the Pinterest Tag reports its events, and where its code asks after the visitor's address (a6). */
@@ -1951,6 +1958,34 @@ export const INTEGRATIONS: readonly Integration[] = [
     event: () => '(name, url) => window.datafast?.(datafastGoalName(name), { url })'
   },
   {
+    id: 'cabin',
+    name: 'Cabin Analytics',
+    category: 'cookieless',
+    rank: 12,
+    terms: ['analytics', 'stats', 'tracking', 'events', 'cookieless', 'privacy', 'GDPR', 'withcabin'],
+    summary: 'Privacy-first visit counts and events, with nothing to set up here.',
+    links: { service: 'https://withcabin.com/', setting: 'https://docs.withcabin.com/install' },
+    setup:
+      'Add the site’s domain in Cabin too: it counts each visit under the domain it is made on. Forms sent and counted links show only on a Cabin plan that includes custom events.',
+    // It has no setting: Cabin knows the site by its hostname.
+    fields: [],
+    tags: () => `<script async defer src="${CABIN_SCRIPT}"></script>`,
+    origins: [new URL(CABIN_SCRIPT).origin, CABIN_REPORTS],
+    // An event of Cabin's is a name alone, so the form's name goes in it: https://docs.withcabin.com/events. Its call
+    // sends a beacon before it returns, and exists only once its script has run.
+    formEvent: () => ({
+      ready: 'window.cabin?.event',
+      send: `(form) => window.cabin.event(${JSON.stringify(`${FORM_EVENT_NAME}: `)} + form)`
+    }),
+    event: () => '(name) => window.cabin?.event(name)',
+    // Its own switch for leaving a page out (window.disableCabin), which its script deletes as it reads it: held, so
+    // no later page or time on page is reported. Its events do not ask it, so they go nowhere too.
+    consent: () => ({
+      denied: `if (!window.disableCabin) Object.defineProperty(window, 'disableCabin', { get: () => true });
+\t\t\tif (window.cabin) window.cabin.event = async () => {};`
+    })
+  },
+  {
     id: 'pinterestTag',
     name: 'Pinterest Tag',
     category: 'advertising',
@@ -2229,10 +2264,10 @@ export function integrationProblem(site: Pick<SiteDoc, 'integrations'>, id: Inte
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return 'Its settings are not a set of settings.';
   // A setting it does not have (a misspelt "hots") may have been meant for one it does: none is guessed at.
   const unknown = unknownSetting(id, settings);
-  if (unknown !== null)
-    return `“${unknown}” is not one of its settings (${integration(id)
-      .fields.map((f) => f.key)
-      .join(', ')}).`;
+  if (unknown !== null) {
+    const keys = integration(id).fields.map((f) => f.key);
+    return keys.length ? `“${unknown}” is not one of its settings (${keys.join(', ')}).` : `It has no settings, so “${unknown}” cannot be used: remove it and add it again.`;
+  }
   for (const field of integration(id).fields) {
     const value = (settings as Record<string, unknown>)[field.key];
     if (value !== undefined && typeof value !== 'string') return `${field.label}: it is not text.`;

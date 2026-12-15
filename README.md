@@ -184,7 +184,7 @@ Click **Share**, start a live session and send the invite link. It's made for wa
 | **Motion**           | Entrances, headings revealed word by word, gentle parallax and cross-fades between pages, all respecting reduced motion.                 |
 | **Images and fonts** | AVIF and WebP copies on import, crop and rotate, replace everywhere, a font library, and your own fonts converted to WOFF2.              |
 | **Languages**        | Pages and collections linked to their translations, right-to-left text, a language switcher and `hreflang`.                              |
-| **Analytics**        | Seventeen services, from Plausible and Fathom to Google Analytics and the TikTok Pixel, with an optional consent banner.                 |
+| **Analytics**        | Eighteen services, from Plausible and Fathom to Google Analytics and the TikTok Pixel, with an optional consent banner.                 |
 | **Site settings**    | Business details for contact sections and structured data, site search, redirects, password-protected sites, and your own `<head>` code. |
 | **Client review**    | Chosen pages captured at desktop and phone widths into one HTML file a client can open without SiteOrigin Studio.                        |
 | **Everyday tools**   | A command menu (Cmd/Ctrl+K), find and replace across the site, spelling suggestions, and Notes & tasks with a queue for the AI.          |

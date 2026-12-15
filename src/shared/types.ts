@@ -2304,6 +2304,8 @@ export interface SiteIntegrations {
   plausible?: { site: string; host?: string; script?: string; collector?: string };
   /** Simple Analytics, counting each visit under its own hostname, or under `hostname` when the author gives one. */
   simpleAnalytics?: { hostname?: string };
+  /** Cabin Analytics, which has no setting: it counts each visit under its own hostname. */
+  cabin?: Record<string, never>;
   /** Pirsch, by the identification code from its dashboard. */
   pirsch?: { code: string };
   /**
