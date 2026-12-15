@@ -1184,6 +1184,9 @@ export class ProjectLifecycle {
   /** Of those, the ones whose server is still stopping: a new one forks only once every one has exited. */
   private warmStops = new Set<Promise<void>>();
 
+  /** The setup files each trust prompt was shown for, by folder (configHash): trusting allows those alone (#6371). */
+  private trustAsked = new Map<string, string>();
+
   /** Taken by an open of their project (takeWarm), until its preview takes the server over or they end. */
   private reserved = new Set<WarmRuntime>();
 
@@ -2237,6 +2240,8 @@ export class ProjectLifecycle {
         wasTrusted(dir).then((was): TrustRequest['reason'] => (was ? 'changed' : 'new')),
         trustSummary(dir)
       ]);
+      // Read after the summary, so files changed while it was read are not trusted on what it says.
+      this.trustAsked.set(dir, await configHash(dir));
       // Chosen with Find folder…, trust is asked for this very project, not whatever the folder holds by then (#6371).
       const found = replaces !== undefined && manifest.projectId ? { projectId: manifest.projectId } : {};
       return { ok: false, needsTrust: { dir, name: manifest.name, reason, summary, ...(page ? { page } : {}), ...found } };
@@ -2364,7 +2369,9 @@ export class ProjectLifecycle {
       this.context.send('projects:unpacking', null);
     }
     const unpacked = canonicalDir(dir);
-    return { ok: false, needsTrust: { dir: unpacked, name, reason: 'unpacked', summary: await trustSummary(unpacked) } };
+    const summary = await trustSummary(unpacked);
+    this.trustAsked.set(unpacked, await configHash(unpacked));
+    return { ok: false, needsTrust: { dir: unpacked, name, reason: 'unpacked', summary } };
   }
 
   /**
@@ -2593,6 +2600,10 @@ export class ProjectLifecycle {
           ok: false,
           message: `The project in "${dir}" was replaced by another one, so it was not opened. Choose its folder again.`
         };
+      // The folder asked about may also have become a link to another one, whose files were never shown.
+      const asked = this.trustAsked.get(opened);
+      if (asked !== undefined && (asked !== hash || dir !== opened))
+        return { ok: false, message: `The setup files in "${dir}" changed, so it was not opened. Open it again to review them.` };
       await trust(dir, hash);
       return await this.openTrusted(dir, { replaces: opts.replaces, page: opts.page, project: opts.projectId });
     } catch (e) {

@@ -63,6 +63,7 @@ const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 const { sha } = await import('../../src/main/project/fsutil');
 const { SCHEMA_VERSION } = await import('@shared/types');
+const { hashConfig } = await import('../../src/main/controller/shared');
 const settings = await import('../../src/main/settings');
 const { KeptDraftStore } = await import('../../src/main/kept-drafts');
 
@@ -275,6 +276,43 @@ describe('finding a moved project from its missing recent entry (#217)', () => {
     const asked = { replaces: old, separately: projectId(other) };
     expect(await c.open(other, asked)).toEqual({ ok: true });
     expect((await listed(root)).map((r) => r.dir)).toEqual([other]);
+  });
+
+  it('trusts only the setup files the prompt was shown for, and asks again for changed ones (#6371)', async () => {
+    const { old, moved, c } = await movedMillRoad();
+    const asked = { replaces: old, projectId: (await c.open(moved, { replaces: old })).needsTrust?.projectId };
+    writeFileSync(join(moved, 'vite.config.js'), 'export default { plugins: [] };');
+    expect(await c.trustAndOpen(moved, asked)).toEqual({ ok: false, message: expect.stringContaining('setup files') });
+    expect(c.session).toBeFalsy();
+    expect((await c.open(moved, { replaces: old })).needsTrust?.dir).toBe(moved);
+    expect(await c.trustAndOpen(moved, asked)).toEqual({ ok: true });
+  });
+
+  it('does not trust a folder the one asked about has become a link to', async () => {
+    const { root, moved, c } = await movedMillRoad();
+    const other = await makeProject(join(root, 'another-client'), 'mill-road', 'Mill Road');
+    expect((await c.open(moved)).needsTrust?.dir).toBe(moved);
+    renameSync(moved, join(root, 'aside'));
+    symlinkSync(other, moved, 'dir');
+    expect(await c.trustAndOpen(moved)).toEqual({ ok: false, message: expect.stringContaining('setup files') });
+    expect((await c.open(other)).needsTrust?.dir).toBe(other);
+  });
+
+  it('tells setup files apart whatever they hold, and a missing one from an empty one', () => {
+    const none = {
+      'package.json': null,
+      'package-lock.json': null,
+      'vite.config.js': null,
+      'vite.config.ts': null,
+      'svelte.config.js': null
+    };
+    const hashes = [
+      none,
+      { ...none, 'package.json': '' },
+      { ...none, 'vite.config.js': 'a\n--\nb' },
+      { ...none, 'vite.config.js': 'a', 'vite.config.ts': 'b\n--\n' }
+    ].map(hashConfig);
+    expect(new Set(hashes).size).toBe(hashes.length);
   });
 
   it('neither trusts nor opens another project put in the folder while the trust prompt is up (#6371)', async () => {
