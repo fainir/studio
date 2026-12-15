@@ -824,7 +824,8 @@ describe('documents in an open project', () => {
     });
     expect(readFileSync(join(dir, after.file)).equals(pdf('new edition'))).toBe(true);
     const page = readFileSync(join(dir, 'src/routes/+page.svelte'), 'utf8');
-    expect(page).toContain('Exhibitor Guide 2027.pdf');
+    // The link follows to the new file, and still opens it: no download attribute.
+    expect(page).toContain(after.file.replace(/^static/, ''));
     expect(page).not.toMatch(/\sdownload[=\s>]/);
     expect((await s.undo()).ok).toBe(true);
     expect(s.state.assets.assets[id]).toEqual(before);

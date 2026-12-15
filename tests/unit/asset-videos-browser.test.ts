@@ -381,7 +381,7 @@ describe.skipIf(!browserInstalled)('videos in Assets (#4642)', { timeout: 30_000
       await expect.poll(text).toContain('1 player and 1 link use the new file.');
       expect(await text()).toContain('Use another video in 1 player and 1 link');
       expect(await text()).toContain('This changes what plays and where its links go.');
-      expect(await kiln.locator('.doc-places .times').allTextContents()).toEqual(expect.arrayContaining(['Player', 'Download link']));
+      expect(await kiln.locator('.doc-places .times').allTextContents()).toEqual(expect.arrayContaining(['Player', 'Link']));
       if (process.env.ASSET_SHOT) await page.locator('.side-panel').screenshot({ path: process.env.ASSET_SHOT });
     } finally {
       await close();

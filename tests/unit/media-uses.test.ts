@@ -29,7 +29,7 @@ interface Words {
   keep(u: MediaUses, others: boolean, editable: boolean): string;
   inPlace(u: MediaUses, file: MediaUses): string;
 }
-let FILE_WORDS: { audio: Words; video: Words };
+let FILE_WORDS: { document: Words; audio: Words; video: Words };
 let placesOf: (state: ProjectState, assetId: string) => Place[];
 beforeAll(async () => {
   const load = (path: string) => import(/* @vite-ignore */ path);
