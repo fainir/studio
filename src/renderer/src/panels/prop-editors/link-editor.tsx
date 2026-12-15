@@ -297,8 +297,10 @@ export function LinkEditor({
   const destMissing = !pending && v.type === 'collection' && !indexes.some((x) => x.id === v.target);
   // An entry link whose entry is gone, or has no page of its own any more.
   const linkedEntry = v.type === 'entry' ? findEntry(state, v.target) : undefined;
-  // The headings and other places in its text that a link can go to (#6187).
-  const places = linkedEntry ? textPlaces(linkedEntry.entry.body) : [];
+  // The headings and other places in its text that a link can go to (#6187), and the sections of its page’s layout.
+  const layout = Object.values(linkedEntry?.collection.settings.template?.nodes ?? {});
+  const inLayout = layout.flatMap((n) => (n.anchor ? [{ id: n.anchor, words: '', heading: true }] : []));
+  const places = linkedEntry ? [...textPlaces(linkedEntry.entry.body), ...inLayout] : [];
   const placeMissing = !!linkedEntry && !!v.anchor && !places.some((p) => p.id === v.anchor);
   const chosenLinkable = !pending && v.type === 'entry' ? linkable.find((e) => e.id === v.target) : undefined;
   const entryMissing = !pending && v.type === 'entry' && !chosenLinkable;

@@ -46,7 +46,7 @@ export function normalizeRun(run: EditorialRun): EditorialRun {
   let place: string | undefined;
   for (const span of run) {
     let text = span.text;
-    place ??= span.id;
+    place = span.id ?? place;
     // How much of `text` fits in `limit`, never cutting between the halves of a character beyond the BMP.
     const fits = (limit: number) => {
       const cut = Math.min(text.length, limit);

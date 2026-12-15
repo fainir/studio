@@ -9,7 +9,7 @@
 import type { Collection, EntryDoc, LinkValue, ProjectState } from './types';
 import { isEntryBinding } from './types';
 import { archivePages } from './archives';
-import { collectionHasBody, isDraftEntry, isEntryPath, isSyncedCollection, siteEntries } from './collections';
+import { collectionHasBody, findEntry, isDraftEntry, isEntryPath, isSyncedCollection, siteEntries } from './collections';
 import { linkQuery, localPlaceId, MAX_LINK_QUERY, textPlaces } from './richtext';
 import { publicUrl, siteMount } from './public-url';
 
@@ -50,11 +50,7 @@ const decoded = (s: string): string => {
 };
 
 /** One part of a query however its letters are escaped, its name still apart from its value. */
-const queryPart = (q: string): string =>
-  q
-    .split('=')
-    .map((s) => encodeURIComponent(decoded(s)))
-    .join('=');
+const queryPart = (q: string): string => JSON.stringify([...new URLSearchParams(q)]);
 
 function webPlace(address: unknown): WebPlace | null {
   if (typeof address !== 'string' || !/^https?:\/\//i.test(address)) return null;
@@ -295,12 +291,13 @@ export function linksLeftBehind(state: ProjectState): Map<string, string[]> {
  */
 export function detachedFrom(state: ProjectState): (synced: EntryDoc, local: EntryDoc) => boolean {
   let at: Map<string, Article[]> | undefined;
+  const siteOf = (id: string) => webPlace(articleAddress(findEntry(state, id)?.entry ?? ({} as EntryDoc)))?.site;
   const wentHome = (link: LinkValue, now: object, own: string): boolean => {
     const place = webPlace(link.target);
     if (!place) return false;
     const claims = claimsOf((at ??= articleIndex(state, true).at), place);
     // Its article has another address since, or is gone: which entry it was can no longer be told.
-    if (!claims.length) return (now as LinkValue).type === 'entry';
+    if (!claims.length) return (now as LinkValue).type === 'entry' && place.site === siteOf(own);
     const named = placesNamed(place.fragment);
     const anchors = !named.length || /^top$/i.test(place.fragment) ? [undefined, ...named] : named;
     return claims.some((to) =>

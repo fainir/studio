@@ -340,7 +340,7 @@ export function cleanSpans(spans: RichSpan[]): RichSpan[] {
     const text = String(s.text ?? '')
       .replace(/\r\n/g, '\n')
       .replace(s.code ? /[ \t\r\f\n]+/g : /[ \t\r\f]+/g, ' ');
-    place ??= placeId(s);
+    place = placeId(s) ?? place;
     if (!text) continue;
     if (place === undefined || !/[^ \n]/.test(text)) mergeInto(runs, { ...s, id: undefined, text });
     else {

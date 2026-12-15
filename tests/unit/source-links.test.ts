@@ -179,6 +179,10 @@ describe('links to a source’s articles as its collection is detached', () => {
       target: 'en_storyb',
       query: '?preview=1'
     });
+    // However its letters are escaped, an “=” in its value included.
+    expect(brought(`${SITE}/?p=%31%32`, posts, { at: '/?p=11' })).toEqual({ type: 'entry', target: 'en_storyb' });
+    const coded: Post[] = [{ id: 'b', at: '/?post=YWJjZA==' }];
+    expect(brought(`${SITE}/?post=YWJjZA%3D%3D`, coded, { at: '/?post=x' })).toEqual({ type: 'entry', target: 'en_storyb' });
     // A parameter named “p=12” is no “p” of 12.
     expect(brought(`${SITE}/?p%3D12`, posts, { at: '/?p=11' })).toEqual(stays(`${SITE}/?p%3D12`));
     // Beside an article at the address alone, the one its query names is the one meant.
@@ -278,6 +282,11 @@ describe('links to a source’s articles as its collection is detached', () => {
       return out;
     };
     expect(syncedEntryChange(moved(detached), moved(s))).toBeNull();
+    // A link to another site was never one that came home.
+    const cites = synced({ news: [{ id: 'a', at: '/journal/a/', body: to('https://elsewhere.example/') }, b] });
+    const edited = apply(cites, detachOps(cites, 'news', true));
+    link(edited.collections.news.entries.en_storya).link = { type: 'entry', target: 'en_storyb' };
+    expect(syncedEntryChange(edited, cites)).toMatch(/would change the entries/);
     // Or taken the section.
     const since = structuredClone(s);
     since.collections.news.entries.en_storyb.body = [];

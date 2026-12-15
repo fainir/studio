@@ -66,6 +66,7 @@ describe('the places a source’s article has', () => {
       'fn1',
       'fn2'
     ]);
+    expect(ids(read('<table id="notes"><tr><td id="fn1">First note</td></tr></table>'))).toEqual(['fn1']);
     expect(ids(htmlRichText('<h2 id="a">A</h2><p id="b">B</p>'))).toEqual([]);
   });
 
@@ -111,6 +112,12 @@ describe('a place through each editor of the text', () => {
     expect(insertText(run, 4, 5, 'N')[0]).toEqual([{ text: 'See ' }, { text: 'Note one', id: 'n1' }, { text: ' here', em: true }]);
     expect(insertText(run, 4, 12, 'it')[0]).toEqual([{ text: 'See ' }, { text: 'it', id: 'n1' }, { text: ' here', em: true }]);
     expect(insertText(run, 4, 12, '')[0]).toEqual([{ text: 'See ' }, { text: ' here', em: true, id: 'n1' }]);
+    // One deleted beside another leaves the other its own.
+    const two = [
+      { text: 'one ', id: 'n1' },
+      { text: 'two', id: 'n2' }
+    ];
+    expect(insertText(two, 0, 4, '')[0]).toEqual([{ text: 'two', id: 'n2' }]);
     // Its words gone, it is the next words'.
     expect(normalizeRun([{ text: 'See ' }, { text: '', id: 'n1' }, { text: 'here' }])).toEqual([
       { text: 'See ' },
