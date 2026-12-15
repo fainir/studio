@@ -20,6 +20,7 @@ import { HISTORY_LIMIT } from '@shared/api';
 import type { AssetRecord } from '@shared/types';
 import { LOCK_STALE_MS, ProjectLockedError, ProjectSession } from '../../src/main/project/session';
 import { sha, toJson } from '../../src/main/project/fsutil';
+import { createExclusive } from '../../src/main/project/project-lock';
 import { instancesOf } from '@engine/tree';
 import { denyAccess } from './deny-access';
 import { makeInstance } from '@engine/install';
@@ -1401,6 +1402,60 @@ describe('project lock', () => {
     open.push(...winners);
     expect(winners).toHaveLength(1);
     expect(readdirSync(join(dir, '.siteorigin')).filter((f) => f.startsWith('lock.json.'))).toEqual([]);
+  });
+
+  it('passes over an empty claim a crash left within one unlock, after a restart (#6473)', async () => {
+    const { dir, s } = await make();
+    await s.close();
+    writeFileSync(lockFile(dir), JSON.stringify({ pid: 2 ** 22 + 4321, host: hostname(), instance: 'crashed', token: 'dddd' }));
+    // The owner stopped between creating its claim and writing it: nothing says whose it was.
+    writeFileSync(`${lockFile(dir)}.dddd.claim.1`, '');
+    // This app has never seen that claim (a restart forgets what it saw), and its clock runs on while the unlock waits.
+    let t = performance.now();
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => (t += 20));
+    const unlocked = await reopen(dir, 'fresh', { force: 'dddd' });
+    clock.mockRestore();
+    expect(unlocked.readOnly).toBeNull();
+    expect((await unlocked.apply({ operations: [{ type: 'site.update', name: 'Back to editing' }] }, { label: 'x' })).ok).toBe(true);
+    expect(readdirSync(join(dir, '.siteorigin')).filter((f) => f.startsWith('lock.json.'))).toEqual([]);
+  });
+
+  it('never passes over an empty claim in an ordinary open, which leaves it to an unlock', async () => {
+    const { dir, s } = await make();
+    await s.close();
+    writeFileSync(lockFile(dir), JSON.stringify({ pid: 2 ** 22 + 4321, host: hostname(), instance: 'crashed', token: 'eeee' }));
+    writeFileSync(`${lockFile(dir)}.eeee.claim.1`, '');
+    let t = performance.now();
+    vi.spyOn(performance, 'now').mockImplementation(() => (t += 20));
+    const shown = await ProjectSession.open(dir, 'me').catch((e) => e);
+    expect(shown).toBeInstanceOf(ProjectLockedError);
+    expect((shown as ProjectLockedError).owner.token).toBe('eeee');
+    expect(readFileSync(`${lockFile(dir)}.eeee.claim.1`, 'utf8')).toBe('');
+  });
+
+  it('makes a lock or claim whole, so no one finds it empty while it is being made (#6473)', async () => {
+    const { dir, s } = await make();
+    await s.close();
+    const claim = `${lockFile(dir)}.ffff.claim.1`;
+    const link = fsp.link.bind(fsp);
+    // Up to the moment it is linked in, the name holds nothing, and what is linked in is already written.
+    vi.spyOn(fsp, 'link').mockImplementationOnce(async (from, to) => {
+      expect(existsSync(claim)).toBe(false);
+      expect(readFileSync(from, 'utf8')).toBe('{"holder":"a"}');
+      return link(from, to);
+    });
+    expect(await createExclusive(claim, '{"holder":"a"}')).toBe(true);
+    expect(readFileSync(claim, 'utf8')).toBe('{"holder":"a"}');
+    expect(await createExclusive(claim, '{"holder":"b"}')).toBe(false);
+    expect(readFileSync(claim, 'utf8')).toBe('{"holder":"a"}');
+    // A filesystem without hard links: created exclusively, then written, as before.
+    vi.spyOn(fsp, 'link').mockRejectedValue(Object.assign(new Error('not supported'), { code: 'ENOTSUP' }));
+    const next = `${lockFile(dir)}.ffff.claim.2`;
+    expect(await createExclusive(next, '{"holder":"c"}')).toBe(true);
+    expect(await createExclusive(next, '{"holder":"d"}')).toBe(false);
+    expect(readFileSync(next, 'utf8')).toBe('{"holder":"c"}');
+    // Nothing of the making is left beside them.
+    expect(readdirSync(join(dir, '.siteorigin')).filter((f) => f.endsWith('.new'))).toEqual([]);
   });
 
   it('moves its lock time only from the heartbeat, which a long read never holds up', async () => {

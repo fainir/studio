@@ -102,7 +102,35 @@ export async function readLock(path: string): Promise<LockSeen | null> {
 
 export const sameLock = (a: LockSeen | null, b: LockSeen) => !!a && a.text === b.text && a.mtimeMs === b.mtimeMs;
 
+/** What fs.link fails with where the filesystem has no hard links (FAT and exFAT drives, some network shares). */
+const NO_HARD_LINKS = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EMLINK']);
+
+/**
+ * Create `path` holding `body`, only if nothing is there yet. The file appears whole (#6473): `body` is written to a
+ * file of its own beside it, which is then linked in under the name, and a link fails when the name is taken. So a
+ * lock or claim is never seen empty because its maker is part way through making it, and one found empty was left by
+ * a maker that stopped (or a filesystem without hard links, where it is created exclusively and then written).
+ */
 export async function createExclusive(path: string, body: string): Promise<boolean> {
+  const whole = `${path}.${randomBytes(4).toString('hex')}.new`;
+  let linked: boolean | null = null;
+  try {
+    await fs.writeFile(whole, body, { flag: 'wx' });
+    linked = await fs.link(whole, path).then(
+      () => true,
+      (e: NodeJS.ErrnoException) => {
+        if (e.code === 'EEXIST') return false;
+        if (NO_HARD_LINKS.has(e.code ?? '')) return null;
+        throw e;
+      }
+    );
+  } finally {
+    await fs.rm(whole, { force: true }).catch(() => undefined);
+  }
+  return linked ?? createUnlinked(path, body);
+}
+
+async function createUnlinked(path: string, body: string): Promise<boolean> {
   let handle: Awaited<ReturnType<typeof fs.open>>;
   try {
     handle = await fs.open(path, 'wx');
@@ -201,8 +229,8 @@ export async function removeIfUnchanged(path: string, seen: LockSeen): Promise<b
  * once it is judged dead it is passed over by exclusively creating the next number, so two claimants can never both
  * win, and each claimant only ever removes its own file. `holder` is the claimant's own lock token. Waits up to
  * `waitMs` for a live claim. A claim is dead once its process is provably gone, once it has not changed for the stale
- * period, or (`ownerGone`, an unlock) once a claim the owner of that generation left has sat unchanged for longer
- * than any command takes.
+ * period, or (`ownerGone`, an unlock) once a claim the owner of that generation left, or one that names no one, has sat
+ * unchanged for longer than any command takes.
  */
 export async function claimLock(
   lockPath: string,
@@ -228,9 +256,11 @@ export async function claimLock(
       else {
         const l = parseLock(seen.text) as (LockFile & { holder?: unknown }) | null;
         const quiet = unchangedFor(path, seen);
+        // A claim that says nothing (empty or torn) was left by a maker that stopped part way: createExclusive makes
+        // each one whole. An unlock passes over it as over the owner's own; anyone else waits the stale period (#6473).
         const dead =
           (l?.host === hostname() && !processAlive(l.pid)) ||
-          (opts.ownerGone && l?.holder === generation && quiet > OWNER_CLAIM_GRACE_MS) ||
+          (opts.ownerGone && (!l || l.holder === generation) && quiet > OWNER_CLAIM_GRACE_MS) ||
           quiet > LOCK_STALE_MS;
         if (!dead) next = 0;
       }
