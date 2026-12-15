@@ -22,12 +22,13 @@ export function damagedReply(askedIn: string | undefined, reopen?: (dir: string)
 
 /**
  * Open a project restored from a saved version (#3837) where the request that found it damaged has no opener of its own
- * to hand (an unlock, a trust prompt), for the missing Recent projects entry `replaces` if any. One that still can't be
+ * to hand (an unlock, a trust prompt), for the missing Recent projects entry `replaces` if any
+ * (`separately`: another project than that entry's, which the author chose to open, #6371). One that still can't be
  * opened is said as any other open says it, and the editor it was asked over takes input again.
  */
-export function reopenRepaired(dir: string, replaces?: string): void {
-  const sayDamaged = damagedReply(getState().snapshot?.workspaceKey, (d) => reopenRepaired(d, replaces));
-  void api.projects.open(dir, replaces === undefined ? undefined : { replaces }).then(
+export function reopenRepaired(dir: string, replaces?: string, separately?: string): void {
+  const sayDamaged = damagedReply(getState().snapshot?.workspaceKey, (d) => reopenRepaired(d, replaces, separately));
+  void api.projects.open(dir, replaces === undefined ? undefined : { replaces, separately }).then(
     (r) => {
       if (r.ok) return;
       endEditingHold();

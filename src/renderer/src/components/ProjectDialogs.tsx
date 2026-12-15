@@ -15,6 +15,7 @@ import {
   TriangleAlert
 } from 'lucide-react';
 import type {
+  DifferentProject,
   Downloading,
   DuplicateProjectResult,
   ProgressEvent,
@@ -146,9 +147,16 @@ const TRUST_REASON: Record<TrustRequest['reason'], string> = {
 /**
  * Ask before running a project's own website tools; Trust and open records the trust, then opens it. What trusting
  * allows comes first, with the safe choice beside it, then exactly which project, then why it is asked now.
- * `project.replaces`: the missing recent entry the project was chosen for, which it takes over once open (#217).
+ * `project.replaces`: the missing recent entry the project was chosen for, which it takes over once open (#217);
+ * `project.separately`: its ID, when it is another project the author chose to open all the same (#6371).
  */
-export function TrustProjectModal({ project, onClose }: { project: TrustRequest & { replaces?: string }; onClose: () => void }) {
+export function TrustProjectModal({
+  project,
+  onClose
+}: {
+  project: TrustRequest & { replaces?: string; separately?: string };
+  onClose: () => void;
+}) {
   const [since, setSince] = useState<number | null>(null);
   const trusting = since !== null;
   const elapsed = useElapsed(since);
@@ -189,7 +197,7 @@ export function TrustProjectModal({ project, onClose }: { project: TrustRequest 
                 setSince(Date.now());
                 memoryRelease.forgone();
                 // Trusted by now, a project restored from a saved version opens straight away (#3837).
-                const sayDamaged = damagedReply(askedIn, (dir) => reopenRepaired(dir, project.replaces));
+                const sayDamaged = damagedReply(askedIn, (dir) => reopenRepaired(dir, project.replaces, project.separately));
                 try {
                   // A siteorigin:// link's page (#4578) is shown once the project is open, as without the prompt.
                   const opts = {
@@ -241,6 +249,72 @@ export function TrustProjectModal({ project, onClose }: { project: TrustRequest 
           {TRUST_REASON[project.reason] && `${TRUST_REASON[project.reason]} `}If you trust it, SiteOrigin Studio won’t ask again for this
           folder unless its setup files change.
         </p>
+      </div>
+    </Modal>
+  );
+}
+
+/**
+ * The project chosen with Find folder… is not the one looked for (#6371). Nothing has been opened: each is named with its
+ * folder, since two clients' projects can share a name and a folder name, and the search goes on unless the author
+ * chooses to open this one, beside the missing entry.
+ */
+export function DifferentProjectModal({
+  found,
+  onLookAgain,
+  onOpen,
+  onClose
+}: {
+  found: DifferentProject;
+  onLookAgain: () => void;
+  onOpen: () => void;
+  onClose: () => void;
+}) {
+  const { looking } = found;
+  return (
+    <Modal
+      title="This is a different project"
+      describedBy="different-said"
+      icon={<TriangleAlert />}
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn" onClick={onOpen}>
+            Open this project
+          </button>
+          <button className="btn btn-primary" data-autofocus onClick={onLookAgain}>
+            Keep looking…
+          </button>
+        </>
+      }
+    >
+      <div className="trust-body different-body">
+        <p id="different-said">
+          {found.name === looking.name
+            ? `The folder you chose holds another project that is also called ${found.name}. It is not the one you are looking for, so it was not opened.`
+            : `The folder you chose holds ${found.name}, not ${looking.name}, so it was not opened.`}
+        </p>
+        <section className="trust-project" aria-labelledby="different-looking">
+          <h3 id="different-looking">Looking for</h3>
+          <div className="trust-name">{looking.name}</div>
+          <span className="sr-only">Last in this folder:</span>
+          <PathReadout path={looking.dir} className="trust-path" />
+        </section>
+        <section className="trust-project" aria-labelledby="different-chosen">
+          <h3 id="different-chosen">You chose</h3>
+          <div className="trust-name">{found.name}</div>
+          <span className="sr-only">Project folder:</span>
+          <PathReadout path={found.dir} className="trust-path" />
+        </section>
+        {/* Another project put in the missing one's own old folder takes its place on the list, which is by folder. */}
+        {found.dir !== looking.dir && (
+          <p className="trust-why">
+            If you open this project, the {looking.name} you are looking for stays in Recent projects, so you can find its folder later.
+          </p>
+        )}
       </div>
     </Modal>
   );

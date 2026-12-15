@@ -573,7 +573,7 @@ export const IPC = {
   'projects:open': ch(
     'projects.open',
     opt(str),
-    opt(shape({ folder: opt(bool), replaces: opt(str), dropped: opt(bool), recent: opt(bool), page: opt(str) }))
+    opt(shape({ folder: opt(bool), replaces: opt(str), separately: opt(str), dropped: opt(bool), recent: opt(bool), page: opt(str) }))
   ),
   'projects:chooseWordPress': ch('projects.chooseWordPress'),
   'projects:chooseWebsiteFolder': ch('projects.chooseWebsiteFolder'),

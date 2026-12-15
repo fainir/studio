@@ -2754,10 +2754,11 @@ function registerIpc() {
   };
   handle('projects:open', (dir?: unknown, opts?: unknown) => {
     if (dir != null && typeof dir !== 'string') return { ok: false, message: 'Could not open the project: no folder or file was named.' };
-    const o = opts as { folder?: unknown; dropped?: unknown; recent?: unknown } | null | undefined;
+    const o = opts as { folder?: unknown; separately?: unknown; dropped?: unknown; recent?: unknown } | null | undefined;
     return controller.open(dir ?? undefined, {
       folder: o?.folder === true,
       replaces: replacing(opts),
+      separately: typeof o?.separately === 'string' && o.separately ? o.separately : undefined,
       dropped: o?.dropped === true,
       recent: o?.recent === true,
       page: linkPage(opts)

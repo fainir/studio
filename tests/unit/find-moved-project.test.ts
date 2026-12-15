@@ -212,14 +212,58 @@ describe('finding a moved project from its missing recent entry (#217)', () => {
     expect(saved(root).map((r) => r.dir)).toEqual([moved]);
   });
 
-  it('keeps the missing entry when another project of the same name, in a folder of the same name, is chosen', async () => {
+  it('says another project of the same name, in a folder of the same name, is not the one looked for, and opens nothing until asked to (#6371)', async () => {
     const { root, old, moved, c } = await movedMillRoad();
     const other = await makeProject(join(root, 'another-client'), 'mill-road', 'Mill Road');
     expect(projectId(other)).not.toBe(projectId(moved));
+    const different = {
+      ok: false,
+      message: `The project in "${other}" is not the Mill Road you were looking for, so it was not opened.`,
+      different: { dir: other, name: 'Mill Road', projectId: projectId(other), looking: { dir: old, name: 'Mill Road' } }
+    };
+    // Before it is trusted, and once it is: the report's other project had been opened before.
     pick(other);
-    const asked = await c.open(undefined, { folder: true, replaces: old });
+    expect(await c.open(undefined, { folder: true, replaces: old })).toEqual(different);
+    expect(c.session).toBeFalsy();
+    expect((await c.trustAndOpen(other)).ok).toBe(true);
+    await c.close();
+    const before = saved(root);
+    pick(other);
+    expect(await c.open(undefined, { folder: true, replaces: old })).toEqual(different);
+    expect(c.session).toBeFalsy();
+    expect(saved(root)).toEqual(before);
+
+    // Agreed to for one project, it is asked again for any other in that folder.
+    expect(await c.open(other, { replaces: old, separately: projectId(moved) + 'x' })).toEqual(different);
+    expect(c.session).toBeFalsy();
+    // Looking again finds the moved folder.
+    pick(moved);
+    expect((await c.open(undefined, { folder: true, replaces: old })).needsTrust?.dir).toBe(moved);
+
+    // Opened all the same, it is listed beside the entry it was not.
+    expect(await c.open(other, { replaces: old, separately: projectId(other) })).toEqual({ ok: true });
+    expect(c.session?.dir).toBe(other);
+    expect((await listed(root)).map((r) => [r.dir, r.missing])).toEqual([
+      [other, false],
+      [old, true]
+    ]);
+  });
+
+  it('asks before opening a project with another name too, but not for an entry listed without an ID', async () => {
+    const { root, old, c } = await movedMillRoad();
+    const other = await makeProject(join(root, 'another-client'), 'harbour-lane', 'Harbour Lane');
+    expect((await c.open(other, { replaces: old })).different).toMatchObject({ name: 'Harbour Lane', looking: { name: 'Mill Road' } });
+    // Nothing tells whether it is the one looked for: it goes on to trust, as before.
+    const entry = (await settings.loadSettings()).recents.find((r) => r.dir === old)!;
+    delete entry.projectId;
+    expect((await c.open(other, { replaces: old })).needsTrust?.dir).toBe(other);
+  });
+
+  it('keeps the missing entry when the other project chosen for it is trusted and opened', async () => {
+    const { root, old, c } = await movedMillRoad();
+    const other = await makeProject(join(root, 'another-client'), 'mill-road', 'Mill Road');
+    const asked = await c.open(other, { replaces: old, separately: projectId(other) });
     expect(asked.needsTrust?.dir).toBe(other);
-    // It opens as any project does, listed beside the entry it was not.
     expect(await c.trustAndOpen(other, { replaces: old })).toEqual({ ok: true });
     expect(c.session?.dir).toBe(other);
     expect((await listed(root)).map((r) => [r.dir, r.missing])).toEqual([

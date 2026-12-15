@@ -817,7 +817,7 @@ export function projectNotFound(dir: string): string {
  */
 export async function readManifestSummary(
   dir: string
-): Promise<{ ok: true; name: string } | { ok: false; message: string; damaged?: DamagedFile }> {
+): Promise<{ ok: true; name: string; projectId?: string } | { ok: false; message: string; damaged?: DamagedFile }> {
   const where = `${MANIFEST_FILE} in "${dir}"`;
   let text: string | null;
   try {
@@ -855,9 +855,30 @@ export async function readManifestSummary(
     };
   }
   // What the author calls it: its own name (#4144) when it has one, as Recent projects shows it.
-  const { name, workingCopyName: own } = parsed as { name?: unknown; workingCopyName?: unknown };
-  if (typeof own === 'string' && own.trim()) return { ok: true, name: own.trim() };
-  return { ok: true, name: typeof name === 'string' && name.trim() ? name : basename(dir) };
+  const { name, workingCopyName: own, projectId } = parsed as { name?: unknown; workingCopyName?: unknown; projectId?: unknown };
+  const id = typeof projectId === 'string' && projectId ? { projectId } : {};
+  if (typeof own === 'string' && own.trim()) return { ok: true, name: own.trim(), ...id };
+  return { ok: true, name: typeof name === 'string' && name.trim() ? name : basename(dir), ...id };
+}
+
+/**
+ * What choosing the project in `dir` for the missing recent entry `replaces` is answered with when it is another project
+ * (#6371), by their IDs, whatever they are called; null when it is the one looked for, another copy of it, or the one
+ * the author has agreed to open all the same (`separately`, its ID). Nor is it said of an entry listed without an ID, or
+ * of a manifest that can't be read, which opening goes on to explain.
+ */
+async function differentProject(dir: string, replaces: string, separately: string | undefined): Promise<OpenResult | null> {
+  const sought = (await loadSettings()).recents.find((r) => r.dir === replaces);
+  if (typeof sought?.projectId !== 'string' || !sought.projectId) return null;
+  const chosen = await readManifestSummary(dir);
+  if (!chosen.ok || chosen.projectId === undefined) return null;
+  if (chosen.projectId === sought.projectId || chosen.projectId === separately) return null;
+  trace('open', `not the project looked for, last in ${replaces}: asking before opening it`);
+  return {
+    ok: false,
+    message: `The project in "${dir}" is not the ${sought.name} you were looking for, so it was not opened.`,
+    different: { dir, name: chosen.name, projectId: chosen.projectId, looking: { dir: replaces, name: sought.name } }
+  };
 }
 
 /** New project options as the editor window sent them, each of the right kind (without sample images, none are added). */
@@ -2076,10 +2097,11 @@ export class ProjectLifecycle {
    * Open a project folder, or a project ZIP file (#263). With no path, the author chooses one (`folder`: a folder).
    * `replaces` is the missing recent entry the author is finding this project for (#217): see addRecent. `page`: the
    * address of the page a siteorigin:// link asked to show (#4578), carried through a trust prompt.
+   * `separately`: the ID of another project than that entry's, which the author was told of and opens all the same (#6371).
    */
   open(
     dirArg?: string,
-    opts: { folder?: boolean; replaces?: string; dropped?: boolean; recent?: boolean; page?: string } = {}
+    opts: { folder?: boolean; replaces?: string; separately?: string; dropped?: boolean; recent?: boolean; page?: string } = {}
   ): Promise<OpenResult> {
     return timed(
       'controller.open',
@@ -2090,7 +2112,7 @@ export class ProjectLifecycle {
 
   private async openNow(
     dirArg: string | undefined,
-    opts: { folder?: boolean; replaces?: string; dropped?: boolean; recent?: boolean; page?: string }
+    opts: { folder?: boolean; replaces?: string; separately?: string; dropped?: boolean; recent?: boolean; page?: string }
   ): Promise<OpenResult> {
     // Called off from the start, so a window that goes while its picker is up never gets a ZIP file unpacked for it.
     const abort = new AbortController();
@@ -2113,7 +2135,8 @@ export class ProjectLifecycle {
         warm,
         opts.dropped === true,
         opts.recent === true,
-        opts.page
+        opts.page,
+        opts.separately
       );
     } catch (e) {
       return { ok: false, message: openFailure(e, dirArg) ?? `Could not open the project: ${(e as Error).message}` };
@@ -2132,7 +2155,8 @@ export class ProjectLifecycle {
     warm?: WarmRuntime | null,
     dropped = false,
     recent = false,
-    page?: string
+    page?: string,
+    separately?: string
   ): Promise<OpenResult> {
     let dir = dirArg;
     if (!dir) {
@@ -2192,6 +2216,10 @@ export class ProjectLifecycle {
     // Before anything of the project is read: its configuration is, next.
     const offloaded = await this.downloadOffloaded(dir, abort);
     if (offloaded) return offloaded;
+    // Another project than the one looked for (two clients' of one name, say) is said before it is trusted or opened.
+    const different = replaces === undefined ? null : await differentProject(dir, replaces, separately);
+    if (abort.signal.aborted) return { ok: false };
+    if (different) return different;
     if (!(await isTrusted(dir, await configHash(dir)))) {
       // The trust prompt names the project, so a manifest that cannot be read (a truncated copy, say) stops here.
       const manifest = await readManifestSummary(dir);

@@ -1080,7 +1080,7 @@ export class Controller {
 
   open(
     dirArg?: string,
-    opts: { folder?: boolean; replaces?: string; dropped?: boolean; recent?: boolean; page?: string } = {}
+    opts: { folder?: boolean; replaces?: string; separately?: string; dropped?: boolean; recent?: boolean; page?: string } = {}
   ): Promise<OpenResult> {
     return this.lifecycle.open(dirArg, opts);
   }
