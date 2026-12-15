@@ -622,6 +622,16 @@ export const RICHTEXT_SVELTE = `<script>
 		}
 		return out;
 	}
+	/** Neighbouring spans with the same link are one link, however they are marked. */
+	function linkRuns(spans) {
+		const out = [];
+		for (const s of spans ?? []) {
+			const last = out.at(-1);
+			if (last?.link && s.link && JSON.stringify(last.link) === JSON.stringify(s.link)) last.spans.push(s);
+			else out.push({ link: s.link, spans: [s] });
+		}
+		return out;
+	}
 	const items = $derived(list ? toItems(value ?? paragraphs, list === 'check' ? 'check' : 'ul') : null);
 	const blocks = $derived(items ? [] : nest(toBlocks(value ?? paragraphs)));
 	const LIST_CLASS = { ul: 'so-rich--bullet', check: 'so-rich--check', ol: 'so-rich--number' };
@@ -635,7 +645,8 @@ export const RICHTEXT_SVELTE = `<script>
 {#snippet code(s)}{#if s.code}<code>{@render lines(s.text)}</code>{:else}{@render lines(s.text)}{/if}{/snippet}
 {#snippet marked(s)}{#if s.strong && s.em}<strong><em>{@render code(s)}</em></strong>{:else if s.strong}<strong>{@render code(s)}</strong>{:else if s.em}<em>{@render code(s)}</em>{:else}{@render code(s)}{/if}{/snippet}
 {#snippet tree(node)}{#if node.type === 'ol'}<ol class={LIST_CLASS.ol} start={node.start}>{#each node.items as item, j (j)}<li>{@render inline(item.spans)}{#each item.children as child, k (k)}{@render tree(child)}{/each}</li>{/each}</ol>{:else}<ul class={LIST_CLASS[node.type]}>{#each node.items as item, j (j)}<li>{@render inline(item.spans)}{#each item.children as child, k (k)}{@render tree(child)}{/each}</li>{/each}</ul>{/if}{/snippet}
-{#snippet inline(spans)}{#each spans as s, i (i)}{#if s.link}<SoLink link={s.link} appearance="link">{@render marked(s)}</SoLink>{:else}{@render marked(s)}{/if}{/each}{#if String(spans?.at(-1)?.text ?? '').endsWith('\\n')}<br />{/if}{/snippet}
+{#snippet words(run)}{#each run as s, j (j)}{@render marked(s)}{/each}{/snippet}
+{#snippet inline(spans)}{#each linkRuns(spans) as r, i (i)}{#if r.link}<SoLink link={r.link} appearance="link">{@render words(r.spans)}</SoLink>{:else}{@render words(r.spans)}{/if}{/each}{#if String(spans?.at(-1)?.text ?? '').endsWith('\\n')}<br />{/if}{/snippet}
 
 {#if items}
 	<ul class={['so-rich', 'so-rich--' + list, className]} {...rest}>

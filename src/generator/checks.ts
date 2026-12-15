@@ -43,6 +43,7 @@ import {
   type Condition
 } from '@shared/types';
 import {
+  linkRuns,
   isRichBlock,
   richTextToPlain,
   sameRichText,
@@ -4924,8 +4925,13 @@ const isLinkValue = (v: unknown): v is LinkValue =>
 /** The links in a rich text value, in order. */
 function richLinks(value: unknown): RichSpan[] {
   const out: RichSpan[] = [];
-  for (const b of toRichText(value)) for (const list of spanRuns(b)) for (const sp of list) if (sp.link) out.push(sp);
+  for (const b of toRichText(value)) for (const list of spanRuns(b)) out.push(...wholeLinks(list));
   return out;
+}
+
+/** Each link among `spans`, once, with all its words: bold or italic on some of them leaves it one link. */
+function wholeLinks(spans: RichSpan[]): RichSpan[] {
+  return linkRuns(spans).flatMap(({ link, spans: run }) => (link ? [{ text: run.map((s) => s.text).join(''), link }] : []));
 }
 
 /**
@@ -4943,8 +4949,8 @@ function tableLinks(v: unknown): Array<{ span: RichSpan; rowId: string; columnId
   for (const r of Array.isArray(t.rows) ? t.rows : [])
     if (entry(r) && typeof r.id === 'string')
       for (const c of columns)
-        for (const span of cellSpans(entry(r.cells) && Object.hasOwn(r.cells, c.id) ? r.cells[c.id] : []))
-          if (span.link && isLinkValue(span.link)) out.push({ span, rowId: r.id as string, columnId: c.id });
+        for (const span of wholeLinks(cellSpans(entry(r.cells) && Object.hasOwn(r.cells, c.id) ? r.cells[c.id] : [])))
+          if (isLinkValue(span.link)) out.push({ span, rowId: r.id as string, columnId: c.id });
   return out;
 }
 
@@ -5688,7 +5694,7 @@ const publishedEntries = (state: ProjectState) => siteEntries(state).filter((e) 
 function entryTextLinks(body: unknown): Array<{ link: LinkValue; label: string }> {
   const out: Array<{ link: LinkValue; label: string }> = [];
   const spans = (list: unknown) => {
-    for (const s of Array.isArray(list) ? (list as RichSpan[]) : []) {
+    for (const s of Array.isArray(list) ? wholeLinks(list as RichSpan[]) : []) {
       const label = typeof s?.text === 'string' ? s.text.trim() : '';
       if (label && s.link && typeof s.link.type === 'string' && typeof s.link.target === 'string') out.push({ link: s.link, label });
     }

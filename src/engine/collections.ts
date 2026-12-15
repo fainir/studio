@@ -3497,8 +3497,7 @@ function wordsLinkedTo(value: unknown, id: string): string[] {
       const linked = span?.link?.type === 'page' && span.link.target === id;
       // Two links side by side, to different sections say, are two.
       if (linked && link !== (link = JSON.stringify(span.link))) end();
-      // A space between two parts of a link is stored on its own, without the link.
-      if (span && typeof span.text === 'string' && (linked || (words && !span.link && !span.text.trim()))) words += span.text;
+      if (span && typeof span.text === 'string' && linked) words += span.text;
       else {
         end();
         walk(x);

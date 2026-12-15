@@ -234,12 +234,25 @@ export function withoutArticleForms(blocks: RichText, { keepSectionHeadings = fa
 // Canonical spans
 // ---------------------------------------------------------------------------
 
+// The same link, as every run inside one anchor has, is never written out to be compared: its address may be long.
+const sameLink = (a: unknown, b: unknown) => a === b || JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/**
+ * Spans in runs of one link each: neighbours with the same link are one link, however they are marked, so it is written
+ * as one. Spans with no link are each a run of their own.
+ */
+export function linkRuns<S extends { link?: unknown }>(spans: S[]): Array<{ link: S['link']; spans: S[] }> {
+  const out: Array<{ link: S['link']; spans: S[] }> = [];
+  for (const s of spans) {
+    const last = out[out.length - 1];
+    if (last?.link && s.link && sameLink(last.link, s.link)) last.spans.push(s);
+    else out.push({ link: s.link, spans: [s] });
+  }
+  return out;
+}
+
 const sameMarks = (a: RichSpan, b: RichSpan) =>
-  !!a.strong === !!b.strong &&
-  !!a.em === !!b.em &&
-  !!a.code === !!b.code &&
-  // The same link, as every run inside one anchor has, is never written out to be compared: its address may be long.
-  (a.link === b.link || JSON.stringify(a.link ?? null) === JSON.stringify(b.link ?? null));
+  !!a.strong === !!b.strong && !!a.em === !!b.em && !!a.code === !!b.code && sameLink(a.link, b.link);
 
 function span(text: string, from: Partial<RichSpan> = {}): RichSpan {
   const out: RichSpan = { text };
@@ -252,7 +265,7 @@ function span(text: string, from: Partial<RichSpan> = {}): RichSpan {
 
 /**
  * One canonical run of spans: whitespace collapsed the way a page shows it, spaces and line breaks moved outside
- * marks and links, neighbours with the same marks merged, and nothing empty. Equal content always has equal spans.
+ * marks, and outside a link at its two ends (those between its words stay its own, so it stays one link), neighbours with the same marks merged, and nothing empty. Equal content always has equal spans.
  *
  * A line feed is a line break inside the block (Shift+Enter; `<br>` on the page). Breaks are kept where they are,
  * at the start and end of a block too, so the page shows exactly the lines the writer typed; spaces next to one are
@@ -274,10 +287,10 @@ export function cleanSpans(spans: RichSpan[]): RichSpan[] {
       .replace(s.code ? /[ \t\r\f\n]+/g : /[ \t\r\f]+/g, ' ');
     if (text) mergeInto(runs, { ...s, text });
   }
-  const merged: RichSpan[] = [];
+  const pieces: RichSpan[] = [];
   for (const r of runs) {
     if (!r.strong && !r.em && !r.code && !r.link) {
-      mergeInto(merged, r);
+      pieces.push(r);
       continue;
     }
     // The spaces and breaks at either end, found with one scan from each end (a run of breaks stays linear).
@@ -286,10 +299,18 @@ export function cleanSpans(spans: RichSpan[]): RichSpan[] {
     let b = t.length;
     while (a < b && (t[a] === ' ' || t[a] === '\n')) a++;
     while (b > a && (t[b - 1] === ' ' || t[b - 1] === '\n')) b--;
-    if (a) mergeInto(merged, { text: t.slice(0, a) });
-    if (b > a) mergeInto(merged, span(t.slice(a, b), r));
-    if (b < t.length) mergeInto(merged, { text: t.slice(b) });
+    if (a) pieces.push(span(t.slice(0, a), { link: r.link }));
+    if (b > a) pieces.push(span(t.slice(a, b), r));
+    if (b < t.length) pieces.push(span(t.slice(b), { link: r.link }));
   }
+  const blank = (s: RichSpan) => /^[ \n]*$/.test(s.text);
+  for (const { link, spans: run } of linkRuns(pieces)) {
+    if (!link) continue;
+    for (let i = 0; i < run.length && blank(run[i]); i++) delete run[i].link;
+    for (let i = run.length - 1; i >= 0 && blank(run[i]); i--) delete run[i].link;
+  }
+  const merged: RichSpan[] = [];
+  for (const p of pieces) mergeInto(merged, p);
   if (!merged.some((s) => /[^ \n]/.test(s.text))) return [];
   // A space is never doubled across a mark boundary or kept beside a break, and a run neither starts nor ends with one.
   for (let i = 0; i < merged.length; i++) {
@@ -1332,16 +1353,23 @@ function codeToMarkdown(text: string, cell: boolean): string {
 export const targetToMarkdown = (target: string) => (/[()\s]/.test(target) ? `<${target}>` : target);
 
 function spansToMarkdown(spans: RichSpan[], pages: RichPages, cell = false): string {
-  const marked = (s: RichSpan | undefined) => !!s && !s.link && !!(s.strong || s.em);
-  return spans
-    .map((s, i) => {
-      const mark = s.strong && s.em ? '***' : s.strong ? '**' : s.em ? '*' : '';
-      const body = `${mark}${s.code ? codeToMarkdown(s.text, cell) : escapeInline(s.text, cell)}${mark}`;
-      // In a table's cell `\|` is a pipe, so marked runs that touch there are written with nothing between them.
-      const gap = !cell && marked(s) && marked(spans[i - 1]) ? SEPARATOR : '';
-      if (!s.link) return gap + body;
-      const target = linkToTarget(s.link, pages);
-      return `[${body}](${targetToMarkdown(target)}${linkTitle(s.link.newTab, linkRels(s.link), linkCount(s.link))})`;
+  const marked = (s: RichSpan | undefined) => !!s && !!(s.strong || s.em);
+  const written = spans.map((s, i) => {
+    const mark = s.strong && s.em ? '***' : s.strong ? '**' : s.em ? '*' : '';
+    const body = `${mark}${s.code ? codeToMarkdown(s.text, cell) : escapeInline(s.text, cell)}${mark}`;
+    // In a table's cell `\|` is a pipe, so marked runs that touch there are written with nothing between them.
+    const prev = spans[i - 1];
+    // Marked runs of one link touch inside its words, as unlinked ones do.
+    const gap = !cell && marked(s) && marked(prev) && sameLink(s.link, prev.link) ? SEPARATOR : '';
+    return gap + body;
+  });
+  let i = 0;
+  return linkRuns(spans)
+    .map(({ link, spans: run }) => {
+      const body = written.slice(i, (i += run.length)).join('');
+      if (!link) return body;
+      const target = linkToTarget(link, pages);
+      return `[${body}](${targetToMarkdown(target)}${linkTitle(link.newTab, linkRels(link), linkCount(link))})`;
     })
     .join('');
 }
