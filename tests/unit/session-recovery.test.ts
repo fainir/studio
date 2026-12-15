@@ -20,7 +20,7 @@ import { HISTORY_LIMIT } from '@shared/api';
 import type { AssetRecord } from '@shared/types';
 import { LOCK_STALE_MS, ProjectLockedError, ProjectSession } from '../../src/main/project/session';
 import { sha, toJson } from '../../src/main/project/fsutil';
-import { createExclusive } from '../../src/main/project/project-lock';
+import { claimLock } from '../../src/main/project/project-lock';
 import { instancesOf } from '@engine/tree';
 import { denyAccess } from './deny-access';
 import { makeInstance } from '@engine/install';
@@ -1433,29 +1433,57 @@ describe('project lock', () => {
     expect(readFileSync(`${lockFile(dir)}.eeee.claim.1`, 'utf8')).toBe('');
   });
 
-  it('makes a lock or claim whole, so no one finds it empty while it is being made (#6473)', async () => {
-    const { dir, s } = await make();
-    await s.close();
-    const claim = `${lockFile(dir)}.ffff.claim.1`;
-    const link = fsp.link.bind(fsp);
-    // Up to the moment it is linked in, the name holds nothing, and what is linked in is already written.
-    vi.spyOn(fsp, 'link').mockImplementationOnce(async (from, to) => {
-      expect(existsSync(claim)).toBe(false);
-      expect(readFileSync(from, 'utf8')).toBe('{"holder":"a"}');
-      return link(from, to);
+  describe('a claim that names no one (#6473)', () => {
+    const live = (holder: string) => JSON.stringify({ pid: process.pid, host: hostname(), holder });
+    /** This process's clock, running on `step` each time it is read. */
+    const running = (step = 100) => {
+      let t = performance.now();
+      vi.spyOn(performance, 'now').mockImplementation(() => (t += step));
+    };
+    /** Run `then` once, as the claim at `name` is made (between its creation and its being written). */
+    const asMade = (name: string, then: () => void) => {
+      const open = fsp.open.bind(fsp);
+      vi.spyOn(fsp, 'open').mockImplementation(async (path, flags, mode) => {
+        const handle = await open(path, flags, mode);
+        if (String(path).endsWith(name)) then();
+        return handle;
+      });
+    };
+
+    it('is passed over by an unlock only once it has stayed empty for the grace, and never by an ordinary claim', async () => {
+      const { dir, s } = await make();
+      await s.close();
+      writeFileSync(`${lockFile(dir)}.gggg.claim.1`, '');
+      // Just made, it may be a writer about to fill it in: not even an unlock passes over it at once.
+      expect(await claimLock(lockFile(dir), 'gggg', { holder: 'me', ownerGone: true })).toBeNull();
+      running(400);
+      // An ordinary claim waits the whole stale period, however long it is willing to wait short of that.
+      expect(await claimLock(lockFile(dir), 'gggg', { holder: 'me', waitMs: 60_000 })).toBeNull();
+      expect(readdirSync(join(dir, '.siteorigin')).filter((f) => f.startsWith('lock.json.'))).toEqual(['lock.json.gggg.claim.1']);
+      expect(await claimLock(lockFile(dir), 'gggg', { holder: 'me', ownerGone: true, waitMs: 8000 })).toBe(`${lockFile(dir)}.gggg.claim.2`);
     });
-    expect(await createExclusive(claim, '{"holder":"a"}')).toBe(true);
-    expect(readFileSync(claim, 'utf8')).toBe('{"holder":"a"}');
-    expect(await createExclusive(claim, '{"holder":"b"}')).toBe(false);
-    expect(readFileSync(claim, 'utf8')).toBe('{"holder":"a"}');
-    // A filesystem without hard links: created exclusively, then written, as before.
-    vi.spyOn(fsp, 'link').mockRejectedValue(Object.assign(new Error('not supported'), { code: 'ENOTSUP' }));
-    const next = `${lockFile(dir)}.ffff.claim.2`;
-    expect(await createExclusive(next, '{"holder":"c"}')).toBe(true);
-    expect(await createExclusive(next, '{"holder":"d"}')).toBe(false);
-    expect(readFileSync(next, 'utf8')).toBe('{"holder":"c"}');
-    // Nothing of the making is left beside them.
-    expect(readdirSync(join(dir, '.siteorigin')).filter((f) => f.endsWith('.new'))).toEqual([]);
+
+    it('is given up by a writer that was only slow, when an unlock passed over it before it wrote', async () => {
+      const { dir, s } = await make();
+      await s.close();
+      // The writer stalls between creating its claim and writing it, and an unlock makes the next one meanwhile.
+      asMade('.hhhh.claim.1', () => writeFileSync(`${lockFile(dir)}.hhhh.claim.2`, live('taker')));
+      expect(await claimLock(lockFile(dir), 'hhhh', { holder: 'hhhh' })).toBeNull();
+      expect(readdirSync(join(dir, '.siteorigin')).filter((f) => f.startsWith('lock.json.'))).toEqual(['lock.json.hhhh.claim.2']);
+    });
+
+    it('stops an unlock that passed over it when its writer fills it in meanwhile', async () => {
+      const { dir, s } = await make();
+      await s.close();
+      const slow = `${lockFile(dir)}.iiii.claim.1`;
+      writeFileSync(slow, '');
+      running();
+      // The writer wakes and writes its claim as the unlock makes the next one.
+      asMade('.iiii.claim.2', () => writeFileSync(slow, live('iiii')));
+      expect(await claimLock(lockFile(dir), 'iiii', { holder: 'taker', ownerGone: true, waitMs: 5500 })).toBeNull();
+      expect(readdirSync(join(dir, '.siteorigin')).filter((f) => f.startsWith('lock.json.'))).toEqual(['lock.json.iiii.claim.1']);
+      expect(readFileSync(slow, 'utf8')).toBe(live('iiii'));
+    });
   });
 
   it('moves its lock time only from the heartbeat, which a long read never holds up', async () => {

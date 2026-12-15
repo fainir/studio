@@ -102,44 +102,7 @@ export async function readLock(path: string): Promise<LockSeen | null> {
 
 export const sameLock = (a: LockSeen | null, b: LockSeen) => !!a && a.text === b.text && a.mtimeMs === b.mtimeMs;
 
-/** What fs.link fails with where the filesystem has no hard links (FAT and exFAT drives, some network shares). */
-const NO_HARD_LINKS = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EMLINK']);
-
-/**
- * Create `path` holding `body`, only if nothing is there yet. The file appears whole (#6473): `body` is written to a
- * file of its own beside it, which is then linked in under the name, and a link fails when the name is taken. So a
- * lock or claim is never seen empty because its maker is part way through making it, and one found empty was left by
- * a maker that stopped (or a filesystem without hard links, where it is created exclusively and then written).
- */
 export async function createExclusive(path: string, body: string): Promise<boolean> {
-  // Taken already: nothing is made beside it, so a folder an app only looks into (read-only) is left as it was.
-  if (
-    await fs.lstat(path).then(
-      () => true,
-      () => false
-    )
-  )
-    return false;
-  const whole = `${path}.${randomBytes(4).toString('hex')}.new`;
-  // A name another maker drew is theirs, left alone: draw again.
-  if (!(await createUnlinked(whole, body))) return createExclusive(path, body);
-  let linked: boolean | null = null;
-  try {
-    linked = await fs.link(whole, path).then(
-      () => true,
-      (e: NodeJS.ErrnoException) => {
-        if (e.code === 'EEXIST') return false;
-        if (NO_HARD_LINKS.has(e.code ?? '')) return null;
-        throw e;
-      }
-    );
-  } finally {
-    await fs.rm(whole, { force: true }).catch(() => undefined);
-  }
-  return linked ?? createUnlinked(path, body);
-}
-
-async function createUnlinked(path: string, body: string): Promise<boolean> {
   let handle: Awaited<ReturnType<typeof fs.open>>;
   try {
     handle = await fs.open(path, 'wx');
@@ -257,6 +220,7 @@ export async function claimLock(
       .filter((n) => Number.isInteger(n) && n > 0);
     const top = taken.length ? Math.max(...taken) : 0;
     let next = top + 1;
+    let passed: { path: string; seen: LockSeen } | null = null;
     if (top) {
       const path = join(dir, `${prefix}${top}`);
       const seen = await readLock(path).catch(() => null);
@@ -265,16 +229,30 @@ export async function claimLock(
       else {
         const l = parseLock(seen.text) as (LockFile & { holder?: unknown }) | null;
         const quiet = unchangedFor(path, seen);
-        // A claim that says nothing (empty or torn) was left by a maker that stopped part way: createExclusive makes
-        // each one whole. An unlock passes over it as over the owner's own; anyone else waits the stale period (#6473).
+        // A claim that says nothing (empty or torn) names no one: its maker stopped between creating and writing it,
+        // or is only slow, which the checks after making a claim catch. An unlock passes over it as over the owner's
+        // own; anyone else waits the stale period (#6473).
         const dead =
           (l?.host === hostname() && !processAlive(l.pid)) ||
           (opts.ownerGone && (!l || l.holder === generation) && quiet > OWNER_CLAIM_GRACE_MS) ||
           quiet > LOCK_STALE_MS;
         if (!dead) next = 0;
+        else passed = { path, seen };
       }
     }
-    if (next && (await createExclusive(join(dir, `${prefix}${next}`), body))) return join(dir, `${prefix}${next}`);
+    const mine = join(dir, `${prefix}${next}`);
+    if (next && (await createExclusive(mine, body))) {
+      // Checked both ways, so a claim judged dead that was only slow (stopped between creating and writing it) and its
+      // successor never both go on (#6473): a claimant whose claim has been passed over since gives it up, and one that
+      // passed over a claim gives up its own when that claim has changed since it was judged.
+      const names = await fs.readdir(dir).catch(() => null);
+      const higher = !names || names.some((f) => f.startsWith(prefix) && Number(f.slice(prefix.length)) > next);
+      // The claim passed over: gone is let go of by its maker; one that cannot be read is not known to be unchanged.
+      const after = passed ? await readLock(passed.path).catch(() => undefined) : null;
+      const moved = !!passed && (after === undefined || (after !== null && !sameLock(after, passed.seen)));
+      if (!higher && !moved) return mine;
+      await fs.rm(mine, { force: true }).catch(() => undefined);
+    }
     if (performance.now() >= until) return null;
     await new Promise((r) => setTimeout(r, 15));
   }
