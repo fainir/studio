@@ -692,9 +692,10 @@ describe('unpacking a project into a new folder', () => {
         if (claims++ === 0) writeFileSync(join(dir, 'theirs.txt'), 'mine');
         const name = basename(dir);
         return {
+          // Waited for, once the project is in place.
           landed: async () => {
-            events.push(`landed ${name}`);
-            expect(existsSync(join(dir, 'siteorigin.project.json'))).toBe(true);
+            await new Promise((r) => setTimeout(r, 5));
+            events.push(`landed ${name} ${existsSync(join(dir, 'siteorigin.project.json'))}`);
             throw new Error('landed failed');
           },
           undo: async () => {
@@ -705,7 +706,7 @@ describe('unpacking a project into a new folder', () => {
     });
     // A failure settling it never undoes the move, and the folder someone else took is undone after.
     expect(dest).toBe(join(parent, 'cafe-2'));
-    expect(events).toEqual(['landed cafe-2', 'undone cafe']);
+    expect(events).toEqual(['landed cafe-2 true', 'undone cafe']);
     expect(readdirSync(dest).sort()).toEqual(['claim-0', 'claim-1', 'siteorigin.project.json']);
     // Never landed: never settled as landed.
     events.length = 0;

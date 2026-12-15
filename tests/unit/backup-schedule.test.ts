@@ -847,6 +847,21 @@ describe('automatic backups', () => {
     expect((e as NodeJS.ErrnoException).code).toBeUndefined();
   });
 
+  it('put back what was set aside when the copy can’t be marked, said as the folder’s own (#6533)', async () => {
+    const t = setUp();
+    await t.backups.attach(t.session, 'o1');
+    await t.backups.setFolder('o1', t.folder);
+    const before = await t.record();
+    expect(before).not.toBeNull();
+    // The unpacked copy's folder can't take its mark: a file where its folder would be.
+    const staged = join(temp(), 'staged');
+    writeFileSync(staged, '');
+    const e = await t.backups.forgetFolder(t.project, staged).catch((x: unknown) => x);
+    expect((e as NodeJS.ErrnoException).code).toBe('ENOTDIR');
+    expect(await t.record()).toEqual(before);
+    expect(JSON.parse(readFileSync(t.storeFile, 'utf8')).claims).toBeUndefined();
+  });
+
   it('remove older backups only once the newest one’s folder could be synced', async () => {
     const t = setUp();
     await t.backups.attach(t.session, 'o1');

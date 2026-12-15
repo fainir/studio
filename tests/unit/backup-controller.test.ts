@@ -675,6 +675,10 @@ describe('automatic backups of the open project', () => {
       'stopped just before the move': () => {
         const onDisk = readFileSync(file);
         const open = readdirSync(parent).find((n) => n.startsWith('.siteorigin-open-'))!;
+        // Set aside on disk, under the claim the copy is marked with.
+        const claims = Object.keys(JSON.parse(onDisk.toString()).claims);
+        expect(claims).toHaveLength(1);
+        expect(readdirSync(join(parent, open, '.siteorigin'))).toEqual([`unpacked-${claims[0]}`]);
         const held = join(temp('held'), open);
         cpSync(join(parent, open), held, { recursive: true });
         return {
@@ -744,13 +748,18 @@ describe('automatic backups of the open project', () => {
     };
     expect((await c.open(zip)).needsTrust?.dir).toBe(project);
     env.move = null;
+    // The claim then on disk is the one the copy is marked with.
+    const claims = Object.keys(JSON.parse(onDisk!.toString()).claims);
+    expect(claims).toHaveLength(1);
+    expect(readdirSync(held)).toEqual([`unpacked-${claims[0]}`]);
     const next = await restart(c);
     writeFileSync(file, onDisk!);
     rmSync(join(project, '.siteorigin'), { recursive: true, force: true });
     cpSync(held, join(project, '.siteorigin'), { recursive: true });
     expect((await next.trustAndOpen(project)).ok).toBe(true);
     expect((await backupKnown(next)).automatic).toBeNull();
-    expect(JSON.parse(readFileSync(file, 'utf8')).projects).toEqual({});
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ projects: {} });
+    expect(existsSync(join(project, '.siteorigin', `unpacked-${claims[0]}`))).toBe(false);
     expect(readdirSync(folder)).toEqual(backups);
   });
 

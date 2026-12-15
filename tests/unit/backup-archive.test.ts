@@ -1405,8 +1405,11 @@ describe('the records of every project’s backups', () => {
     await stopped(false);
     expect(await new BackupStore(() => file).get(key)).toBeNull();
     expect(written().projects).toEqual({});
-    // The project put back: its records are its own again, the one that can't be used as it was.
+    // The empty folder claimed for the copy says nothing of where the copy went.
     mkdirSync(dir);
+    expect(await new BackupStore(() => file).get(key)).toBeNull();
+    // The project put back: its records are its own again, the one that can't be used as it was.
+    writeFileSync(join(dir, 'siteorigin.project.json'), '{}');
     expect(await new BackupStore(() => file).get(key)).toEqual(record);
     expect(written()).toEqual({ projects: { [key]: record, [odd]: newer } });
     rmSync(dir, { recursive: true });
@@ -1428,28 +1431,43 @@ describe('the records of every project’s backups', () => {
     expect(await new BackupStore(() => file).move(key, backupKey('p123', elsewhere))).toBe(false);
     expect(written()).toEqual({ projects: {} });
     rmSync(elsewhere, { recursive: true });
-    // The project itself found there, with no mark: its records go with it.
+    // Found in a folder that says nothing: nothing moves, and the folder can be found again.
     writeFileSync(file, JSON.stringify({ projects: { [key]: record } }));
     await stopped(false);
     mkdirSync(elsewhere);
+    await expect(new BackupStore(() => file).move(key, backupKey('p123', elsewhere))).rejects.toThrow();
+    // The project itself found there, with no mark: its records go with it.
+    writeFileSync(join(elsewhere, 'siteorigin.project.json'), '{}');
     expect(await new BackupStore(() => file).move(key, backupKey('p123', elsewhere))).toBe(true);
     expect(written()).toEqual({ projects: { [backupKey('p123', elsewhere)]: record } });
     rmSync(elsewhere, { recursive: true });
 
-    // Unpacked into the folder again: the claim left is taken into the new one, and goes as it does.
+    // Unpacked into the folder again: a claim left there stays as it is unless the new copy lands.
     writeFileSync(file, JSON.stringify({ projects: { [key]: record } }));
-    await stopped(false);
+    const left = await stopped(false);
     const store = new BackupStore(() => file);
     mkdirSync(dir);
     const again = (await store.setAside(dir))!;
-    // Never settled from the folder while its copy is on the way, whatever is there now.
+    expect(again).toMatch(/^[a-f0-9]{32}$/);
+    expect(written().claims).toEqual({ [left]: { dir, projects: { [key]: record } }, [again]: { dir, projects: {} } });
+    // Never settled from the folder while a copy is on the way, whatever is there now.
+    writeFileSync(join(dir, 'theirs.txt'), '');
     expect(await store.get(key)).toBeNull();
-    expect(written().claims).toEqual({ [again]: { dir, projects: { [key]: record } } });
+    rmSync(join(dir, 'theirs.txt'));
     await store.putBack(again);
-    expect(written()).toEqual({ projects: { [key]: record } });
+    expect(written()).toEqual({ projects: {}, claims: { [left]: { dir, projects: { [key]: record } } } });
     const third = (await store.setAside(dir))!;
     await store.landed(third, dir);
     expect(written()).toEqual({ projects: {} });
+    rmSync(dir, { recursive: true });
+
+    // A claim's key that is no token this app made is never part of a path, and never lost.
+    const foreign = { dir, projects: { [key]: record } };
+    writeFileSync(file, JSON.stringify({ projects: {}, claims: { '../../outside': foreign } }));
+    mkdirSync(dir);
+    writeFileSync(join(dir, 'siteorigin.project.json'), '{}');
+    expect(await new BackupStore(() => file).update(key, (r) => r)).toBeNull();
+    expect(written()).toEqual({ projects: {}, claims: { '../../outside': foreign } });
     rmSync(dir, { recursive: true });
 
     // Landed, but the disk refuses to drop the claim: the mark stays, so the next app run drops it.
