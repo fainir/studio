@@ -1540,7 +1540,7 @@ export function collectionUpdate(
     if (held.length)
       fail(
         `${held.length} link${held.length === 1 ? '' : 's'} go${held.length === 1 ? 'es' : ''} to the ${name} index: ${everyLink(state, held)}. Point ${held.length === 1 ? 'it' : 'them'} elsewhere before turning the index off.`,
-        { references: held.length }
+        { references: held.length, linksTo: c.settings.route }
       );
   }
   if (pages.detail && route === undefined) fail(`The ${name} collection needs an address for its pages, such as "/${c.settings.id}/".`);
@@ -1985,7 +1985,7 @@ export function collectionRemove(
     throw new EngineError(
       'VALIDATION_FAILED',
       `${n} link${n === 1 ? '' : 's'} outside the ${c.settings.name} collection point${n === 1 ? 's' : ''} to ${toIndex.length ? 'its list or its entries' : 'its entries'}: ${everyLink(state, outside)}. Point ${n === 1 ? 'it' : 'them'} elsewhere first.`,
-      { references: n }
+      { references: n, linksTo: c.settings.route }
     );
   }
   // Its versions in other languages, and its entries', are no longer translations of it.

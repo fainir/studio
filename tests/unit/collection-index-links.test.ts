@@ -20,7 +20,8 @@ import { linkFromTarget, linkToTarget, richTextToMarkdown } from '@shared/richte
 import { blocksFromDom } from '@shared/richtext-tree';
 import { inlineLinkProblem } from '../../src/renderer/src/lib/link-problems';
 import { articleLinks } from '../../src/renderer/src/lib/article-links';
-import { describeLink } from '@shared/find-content';
+import { describeLink, findContent } from '@shared/find-content';
+import { serializeResult } from '@agent/result';
 import { starterCollectionOps } from '@shared/content';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
@@ -208,6 +209,34 @@ describe('links to a collection index', () => {
     expect(() => applyOperations(s, [{ type: 'collection.remove', collectionId: 'posts' }])).toThrow(
       `1 link outside the Posts collection points to its list or its entries: “${label}” in Header. Point it elsewhere first.`
     );
+  });
+
+  it('tells the assistant how to reach every link when a refusal is too long for one result', () => {
+    const posts = Array.from({ length: 500 }, (_, i): EditOperation => ({
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: `en_many${i}`,
+      title: `A rather long title for post number ${i}`,
+      body: ['See [all posts](collection:posts).']
+    }));
+    const s = run(blog(), ...posts);
+    let refused: { message: string; details?: unknown } | undefined;
+    try {
+      applyOperations(s, [{ type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: false } }]);
+    } catch (e) {
+      refused = e as { message: string; details?: unknown };
+    }
+    const said = JSON.parse(
+      serializeResult({
+        ok: false,
+        revision: 1,
+        error: { code: 'INVALID_ARGUMENT', recoverable: true, message: refused!.message, details: refused!.details }
+      })
+    );
+    expect(said.leftOut).toContain('error.message');
+    expect(said.note).toContain('search_site_content for "/blog/"');
+    // The search it names finds every one of them.
+    expect(findContent(s, '/blog/').filter((m) => m.kind === 'link')).toHaveLength(500);
   });
 
   it('refuses pasting a copied link to a collection that has gone since', () => {
