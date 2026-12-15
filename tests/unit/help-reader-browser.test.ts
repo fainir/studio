@@ -289,9 +289,9 @@ describe.skipIf(!browserInstalled)('the Studio Help reader', { timeout: 30_000 }
     // Each guide's own row opens it from the start, which it shows but doesn't say: its name is the guide's.
     expect(await help().locator('.help-topics > li > a .help-topic-cue').allInnerTexts()).toEqual(Array(3).fill('Read from the start'));
     expect(
-      await help()
-        .getByRole('link')
-        .evaluateAll((links) => links.map((a) => a.textContent?.replace('Read from the start', '')))
+      await page.evaluate<string[]>(
+        '[...document.querySelectorAll(".help-body a[href]")].map((a) => { const c = a.cloneNode(true); c.querySelectorAll("[aria-hidden=true]").forEach((x) => x.remove()); return c.textContent; })'
+      )
     ).toEqual(['First topic', 'The far part', 'The last part', 'Second topic', 'A part', 'The end', 'Third topic', 'Wide words']);
     // Nothing is behind the topics, so no way back is drawn.
     expect(await help().getByRole('button').count()).toBe(1);
