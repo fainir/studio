@@ -2595,10 +2595,10 @@ describe('another theme’s code section with a heading level the outline cannot
    * A contact form of another theme: Foundation's under another pack, with its own markup, so nothing here can read
    * which level its code renders its heading at, whatever level its placement chooses.
    */
-  function otherForm(props: Record<string, unknown>, componentId = 'contact.form') {
+  function otherForm(props: Record<string, unknown>, componentId = 'contact.form', around: Array<Partial<TextNode> & { id: string }> = []) {
     const s = fresh();
     const contact = pageAt(s, '/contact/');
-    withHeadings(s, contact.id, []);
+    withHeadings(s, contact.id, around);
     const foundation = getTheme('foundation').components.find((c) => c.componentId === componentId)!;
     const id = `other.${componentId}`;
     s.components[id] = {
@@ -2612,6 +2612,7 @@ describe('another theme’s code section with a heading level the outline cannot
         type: 'node.insert',
         owner: { kind: 'page', id: contact.id },
         definitionId: id,
+        index: around.length ? 1 : undefined,
         props: { heading: 'Tea first, then the camera', ...props }
       }
     ]);
@@ -2631,8 +2632,22 @@ describe('another theme’s code section with a heading level the outline cannot
     for (const headingLevel of ['h2', 'h3']) {
       const { s, pageId } = otherForm({ headingLevel });
       expect(rows(s, pageId)).toEqual([]);
-      expect(pageOutline(s, pageId).review.missingTitle).toBe(false);
+      expect(pageOutline(s, pageId)).toMatchObject({ uninspected: true, review: { missingTitle: false } });
     }
+  });
+
+  it('finds no skipped level across it', () => {
+    // The page's title, the form (whose own Heading 2 is not read here), then a Heading 3 below it.
+    const { s, pageId } = otherForm({ headingLevel: 'h2' }, 'contact.form', [
+      { id: 'n_title', tag: 'h1', text: 'Contact' },
+      { id: 'n_after', tag: 'h3', text: 'Where to find us' }
+    ]);
+    expect(rows(s, pageId)).toEqual([
+      [1, 'Contact'],
+      [3, 'Where to find us']
+    ]);
+    expect(pageOutline(s, pageId).review.skips).toEqual([]);
+    expect(headingWarnings(s)).toEqual([]);
   });
 
   it('keeps the exact level of Foundation’s own form', () => {
