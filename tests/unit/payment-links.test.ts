@@ -110,6 +110,15 @@ describe('which addresses are checkout links', () => {
     ['polar', `HTTPS://BUY.POLAR.SH/${POLAR_SECRET}/`],
     // A link made before Polar's secrets took a checksum: URL-safe base64, `-` and `_` included.
     ['polar', 'https://buy.polar.sh/polar_cl_q-7Hn_2LxVb9KpR4tYc-8WmE1sDf_6GjZa3NuQo0Ti5'],
+    // Patreon's checkout of one tier: its current address, the older join form and the legacy pledge link.
+    ['patreon', 'https://www.patreon.com/checkout/riversidestudio?rid=10010522'],
+    ['patreon', 'https://patreon.com/checkout/1750261?rid=935796'],
+    // Tier 0 is a pledge of the visitor's own amount.
+    ['patreon', 'https://www.patreon.com/checkout/riversidestudio?rid=0'],
+    ['patreon', 'https://www.patreon.com/checkout/Riverside_Studio/?utm_source=site&rid=935796'],
+    ['patreon', 'https://www.patreon.com/join/riversidestudio/checkout?rid=8934&redirect_uri=%2Fposts'],
+    ['patreon', 'https://www.patreon.com/bePatron?u=4256395&rid=935796'],
+    ['patreon', 'https://www.patreon.com/bePatron?c=1750261&rid=935796'],
     ['stripe', 'HTTPS://BUY.STRIPE.COM/9AQ5mN1gH2']
   ])('a %s checkout: %s', (provider, address) => {
     expect(checkPaymentLink(address)).toEqual({ status: 'ok', provider });
@@ -232,10 +241,38 @@ describe('which addresses are checkout links', () => {
     `https://buy.polar.sh//${POLAR_SECRET}`,
     `https://api.polar.sh/v1//checkout-links/${POLAR_SECRET}/redirect`,
     `https://api.polar.sh/v1/checkout-links/${POLAR_SECRET}/details`,
-    `https://api.polar.sh.evil.io/v1/checkout-links/${POLAR_SECRET}/redirect`
+    `https://api.polar.sh.evil.io/v1/checkout-links/${POLAR_SECRET}/redirect`,
+    // Patreon's own pages, a creator's pages and tier list, and a post: none of them enters a checkout.
+    'https://www.patreon.com/',
+    'https://www.patreon.com/login',
+    'https://www.patreon.com/riversidestudio',
+    'https://www.patreon.com/c/riversidestudio',
+    'https://www.patreon.com/cw/riversidestudio/membership',
+    'https://www.patreon.com/riversidestudio/membership',
+    'https://www.patreon.com/riversidestudio?rid=935796',
+    'https://www.patreon.com/join/riversidestudio',
+    'https://www.patreon.com/join/riversidestudio?rid=935796',
+    'https://www.patreon.com/posts/spring-field-notes-12345678',
+    // A checkout naming no tier or no creator, or an ID that is none.
+    'https://www.patreon.com/checkout',
+    'https://www.patreon.com/checkout?rid=935796',
+    'https://www.patreon.com/checkout/riversidestudio',
+    'https://www.patreon.com/checkout/riversidestudio?rid=',
+    'https://www.patreon.com/checkout/riversidestudio?rid=gold',
+    'https://www.patreon.com/checkout/riversidestudio/extra?rid=935796',
+    'https://www.patreon.com/checkout//riversidestudio?rid=935796',
+    'https://www.patreon.com/join/riversidestudio/checkout',
+    'https://www.patreon.com/bePatron?u=4256395',
+    'https://www.patreon.com/bePatron?rid=935796',
+    'https://www.patreon.com/bePatron?u=riversidestudio&rid=935796',
+    'https://www.patreon.com/bePatron?u=4256395&c=1750261&rid=935796',
+    'https://www.patreon.com/checkout/riversidestudio?rid=935796&rid=10010522',
+    'https://www.patreon.com.evil.io/checkout/riversidestudio?rid=935796',
+    'https://patreon-checkout.com/checkout/riversidestudio?rid=935796',
+    'https://shop.patreon.com/checkout/riversidestudio?rid=935796'
   ])('refuses an address that is no provider’s checkout: %s', (address) => {
     expect(checkPaymentLink(address)).toEqual({ status: 'unsupported' });
-    expect(paymentLinkProblem(address)).toMatch(/Stripe, PayPal, Square, Gumroad, Polar, Ko-fi or Buy Me a Coffee/);
+    expect(paymentLinkProblem(address)).toMatch(/Stripe, PayPal, Square, Gumroad, Polar, Patreon, Ko-fi or Buy Me a Coffee/);
   });
 
   it.each([
@@ -262,17 +299,29 @@ describe('which addresses are checkout links', () => {
     ['polar', 'https://buy.polar.sh/polar_cl_YOUR_LINK_ID'],
     ['polar', 'https://buy.polar.sh/polar_cl_{client_secret}'],
     ['polar', 'https://buy.polar.sh/{client_secret}'],
-    ['polar', 'https://sandbox-api.polar.sh/v1/checkout-links/<client_secret>/redirect']
+    ['polar', 'https://sandbox-api.polar.sh/v1/checkout-links/<client_secret>/redirect'],
+    ['patreon', 'https://www.patreon.com/checkout/yourname?rid=935796'],
+    ['patreon', 'https://www.patreon.com/checkout/CREATOR_NAME?rid=0'],
+    ['patreon', 'https://www.patreon.com/checkout/riversidestudio?rid=TIER_ID'],
+    ['patreon', 'https://www.patreon.com/checkout/riversidestudio?rid=YOUR_TIER_ID'],
+    ['patreon', 'https://www.patreon.com/checkout/riversidestudio?rid={tier_id}'],
+    ['patreon', 'https://www.patreon.com/checkout/<campaign_id>?rid=<tier_id>'],
+    ['patreon', 'https://www.patreon.com/checkout/campaign_id?rid=tier_id'],
+    ['patreon', 'https://www.patreon.com/join/yourpage/checkout?rid=xxxx'],
+    ['patreon', 'https://www.patreon.com/bePatron?u=USER_ID&rid=935796'],
+    ['patreon', 'https://www.patreon.com/bePatron?c=1750261&rid=000']
   ])('flags a %s stand-in: %s', (provider, address) => {
     expect(checkPaymentLink(address)).toEqual({ status: 'placeholder', provider });
   });
 
-  it.each(['http://ko-fi.com/riversidestudio', 'http://bmc.link/riversidestudio', '//buymeacoffee.com/riversidestudio'])(
-    'refuses a creator page that isn’t https: %s',
-    (address) => {
-      expect(checkPaymentLink(address)).toEqual({ status: 'unsafe' });
-    }
-  );
+  it.each([
+    'http://ko-fi.com/riversidestudio',
+    'http://bmc.link/riversidestudio',
+    '//buymeacoffee.com/riversidestudio',
+    'http://www.patreon.com/checkout/riversidestudio?rid=935796'
+  ])('refuses a creator page that isn’t https: %s', (address) => {
+    expect(checkPaymentLink(address)).toEqual({ status: 'unsafe' });
+  });
 
   it('names the supported providers in the link schema an edit is written against', () => {
     const schema = JSON.stringify(z.toJSONSchema(OPERATION_SCHEMAS['component.upsert'], { unrepresentable: 'any', io: 'input' }));
