@@ -592,7 +592,7 @@ export class PostsImport {
   ): Promise<ContentImportResult> {
     const r = await this.reviewContentImportNow(opening, target, source, requestId);
     // A project made from a WordPress site that then can't be read may be deleted again (#4106); one read since may not.
-    if ('path' in source && (r.ok || r.message)) this.peers.lifecycle.wordpressStartRead(opening, source.path, !r.ok);
+    if ('path' in source && (r.ok || r.message)) this.peers.creation.wordpressStartRead(opening, source.path, !r.ok);
     return r;
   }
 
@@ -1478,7 +1478,7 @@ export class PostsImport {
         ...(again?.convertFields && Object.keys(again.convertFields).length ? { convertFields: again.convertFields } : {}),
         ...(choices.linkFields?.length ? { linkFields: choices.linkFields } : {}),
         ...(choices.settings ? { settings: choices.settings } : {}),
-        starting: this.peers.lifecycle.starterSettings(file),
+        starting: this.peers.creation.starterSettings(file),
         ...(choices.content === false ? { content: false } : {}),
         ...(choices.translations === false ? { translations: false } : {}),
         ...(choices.editions === false ? { editions: false } : {}),
@@ -1535,11 +1535,11 @@ export class PostsImport {
         };
       };
       const cleans = (p: PostImportPlan, way: PostImportExisting) => {
-        if (kind !== 'wordpress' || !this.peers.lifecycle.isWordPressStart(file) || (!p.pages.length && !p.posts.length)) return undefined;
+        if (kind !== 'wordpress' || !this.peers.creation.isWordPressStart(file) || (!p.pages.length && !p.posts.length)) return undefined;
         const options = {
           offered: (p.starterPages ?? []).map((o) => o.key.slice(o.key.indexOf('>') + 1)),
           menus: p.menus ?? [],
-          starterDescription: this.peers.lifecycle.starterDescription(file)
+          starterDescription: this.peers.creation.starterDescription(file)
         };
         return (after: ProjectState) => {
           const offer = starterContent(s.state, after, options);
@@ -2425,7 +2425,7 @@ export class PostsImport {
             message: `The posts were not imported: ${(r.error?.message ?? 'they could not be added.').replace(/^Operation \d+ \([\w.]+\): /, '')}`
           };
         }
-        this.peers.lifecycle.wordpressStartImported();
+        this.peers.creation.wordpressStartImported();
         // Whether the blog's link joined the header menu, when one was asked for.
         const made = r.results?.[operations.findIndex((o) => o.type === 'collection.create')];
         // It joins the menu of the site's own language, which is the one to ask whether a WordPress menu replaced (#6312).

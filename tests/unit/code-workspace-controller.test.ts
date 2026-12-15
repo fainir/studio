@@ -169,8 +169,7 @@ describe('the code workspace in the controller', () => {
 
   it('asks code intelligence nothing while the website tools are set up, and gives no answer begun before they were (#4627)', async () => {
     const { c, dir, opening } = await opened({ 'src/lib/util.ts': 'export const a = 1;\n' });
-    const lifecycle = (c as unknown as { lifecycle: { toolsWork: { running: number; begun: number }; changingTools(): () => void } })
-      .lifecycle;
+    const tools = (c as unknown as { tools: { toolsWork: { running: number; begun: number }; changingTools(): () => void } }).tools;
     const ok: CodeIntelReply = { ok: true, answer: { kind: 'diagnostics', diagnostics: [] } };
     let during: (() => void) | null = null;
     let stops = 0;
@@ -185,16 +184,16 @@ describe('the code workspace in the controller', () => {
     };
     const q: CodeIntelQuery = { kind: 'diagnostics', file: 'src/lib/util.ts' };
     // Being set up: what code intelligence was answering is stopped, and nothing is asked.
-    const done = lifecycle.changingTools();
+    const done = tools.changingTools();
     expect(stops).toBe(1);
     expect(await c.codeIntel(opening, q)).toMatchObject({ ok: false, reason: 'unavailable', message: expect.stringMatching(/set up/) });
     expect(asked).toHaveLength(0);
     // Done: asked, with the setup it follows, so the worker builds again after each.
     done();
     expect(await c.codeIntel(opening, q)).toEqual(ok);
-    expect(asked.at(-1)!.project).toEqual({ dir, tools: lifecycle.toolsWork.begun });
+    expect(asked.at(-1)!.project).toEqual({ dir, tools: tools.toolsWork.begun });
     // Begun (and done) again while the question was being answered: what was read meanwhile is not given.
-    during = () => lifecycle.changingTools()();
+    during = () => tools.changingTools()();
     expect(await c.codeIntel(opening, q)).toMatchObject({ ok: false, reason: 'unavailable', message: expect.stringMatching(/set up/) });
     during = null;
     // The order is when the editor asked, counted before anything is checked.

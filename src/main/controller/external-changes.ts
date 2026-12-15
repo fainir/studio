@@ -188,7 +188,7 @@ export class ExternalChanges {
           message: e.message
         }));
         if (!r.ok) owed = true;
-        if (!r.ok && r.message && r.message !== 'Busy') this.context.send('runtime:status', this.peers.lifecycle.runtimeStatus());
+        if (!r.ok && r.message && r.message !== 'Busy') this.context.send('runtime:status', this.peers.runtime.runtimeStatus());
       }
       // Looked at whatever became of the documents' look: generated files are the app's to compare, never to read in.
       // An AI request asked for meanwhile has the project first; what was named waits for the look after it.

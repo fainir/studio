@@ -225,7 +225,7 @@ async function project(at: number, on = true, later = false, edit?: (state: Proj
 async function open(dir: string) {
   const c = new Controller(() => null);
   c.send = () => undefined;
-  partOf(c, 'lifecycle').startRuntime = async () => undefined;
+  partOf(c, 'runtime').startRuntime = async () => undefined;
   controllers.push(c);
   const git = inProcessGit();
   c.repository = (root) => git.repository(root);

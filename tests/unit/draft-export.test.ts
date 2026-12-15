@@ -105,7 +105,7 @@ async function open(dir: string) {
   const c = new Controller(() => null);
   c.send = () => undefined;
   // The preview runtime is not under test here.
-  partOf(c, 'lifecycle').startRuntime = async () => undefined;
+  partOf(c, 'runtime').startRuntime = async () => undefined;
   controllers.push(c);
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
   await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());

@@ -706,9 +706,9 @@ describe('New project whose editor opens before its website tools are set up (#3
       // The preview's first start waits, so the install is still the new project's, not yet taken by a start.
       let go!: () => void;
       const waiting = new Promise<void>((r) => (go = r));
-      const lifecycle = partOf<{ startRuntime: () => Promise<void> }>(c, 'lifecycle');
-      const start = lifecycle.startRuntime.bind(lifecycle);
-      vi.spyOn(lifecycle, 'startRuntime').mockImplementationOnce(() => waiting.then(start));
+      const runtime = partOf<{ startRuntime: () => Promise<void> }>(c, 'runtime');
+      const start = runtime.startRuntime.bind(runtime);
+      vi.spyOn(runtime, 'startRuntime').mockImplementationOnce(() => waiting.then(start));
       // Closing waits for the install to be stopped and its stage removed.
       let removed = false;
       deps.discard = async () => {

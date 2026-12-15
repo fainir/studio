@@ -779,7 +779,7 @@ export class ProjectSession extends EventEmitter {
   private untouched = new Set<string>();
   /**
    * How many of those there are now: a preview server that may have read their old variants is not told they changed
-   * (one started while the project opened is then not taken over, ProjectLifecycle.prepareRuntime).
+   * (one started while the project opened is then not taken over, EarlyPreviews.prepareRuntime).
    */
   get untouchedCount(): number {
     return this.untouched.size;
@@ -1063,8 +1063,8 @@ export class ProjectSession extends EventEmitter {
    * Open a project for editing. `preview.prepare` is called once its lock is held and anything a crash interrupted is
    * recovered, and `preview.start` once its documents are read and found sound, just before its generated files are
    * published: what runs the preview may check it meanwhile and start it then, while the publication goes on
-   * (src/main/controller/lifecycle.ts, checkRuntime and prepareRuntime). An opening that fails after `prepare` waits for
-   * `preview.stop` before it lets the lock go.
+   * (src/main/controller/early-previews.ts, checkRuntime and prepareRuntime). An opening that fails after `prepare`
+   * waits for `preview.stop` before it lets the lock go.
    */
   static open(dir: string, instanceId: string, opts: OpenOptions = {}): Promise<ProjectSession> {
     return timed(
