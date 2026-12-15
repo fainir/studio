@@ -3,7 +3,7 @@
  * whoever owns the component: a theme's code, written to a generated file, as well as a project component's own
  * source, and the copy of a contact form that declares its WebMCP tool. The editable project keeps every one.
  */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -321,6 +321,27 @@ describe('a section made unique, in an exported project opened again', () => {
     expect((await open(out)).snapshot()!.state.components[id].source).toBe(source);
   });
 
+  it('are handed on by an export of a copy whose file could not be written when it was opened', async () => {
+    const { out, id, file, source, exported } = await handedOver();
+    // A file with more than one name is never replaced (atomicWrite).
+    linkSync(join(out, file), join(temp('other'), 'same.svelte'));
+    const copy = await open(out);
+    expect(copy.snapshot()!.state.components[id].source).toBe(exported);
+    expect(existsSync(join(out, HELD))).toBe(true);
+    const again = join(temp('out'), 'again');
+    expect((await copy.exportSourceTo(again)).ok).toBe(true);
+    expect((await open(again)).snapshot()!.state.components[id].source).toBe(source);
+  });
+
+  it('leaves a copy of the held file out of a published-only export', async () => {
+    const { c, dir, source, file } = await handedOver();
+    const stray = 'siteorigin/code-markers (1).json';
+    writeFileSync(join(dir, stray), JSON.stringify({ schemaVersion: 1, sources: { [file]: source } }));
+    const again = join(temp('out'), 'again');
+    expect((await c.exportSourceTo(again, 'folder', undefined, { publishedOnly: true })).ok).toBe(true);
+    expect(existsSync(join(again, stray))).toBe(false);
+  });
+
   it('opens whatever the held file says, and puts back only the exported code with its markers', async () => {
     const { out, id, file, source, exported } = await handedOver();
     const held = JSON.parse(readFileSync(join(out, HELD), 'utf8')) as { schemaVersion: number; sources: Record<string, unknown> };
@@ -329,6 +350,7 @@ describe('a section made unique, in an exported project opened again', () => {
       'not json',
       'null',
       JSON.stringify({ ...held, sources: null }),
+      JSON.stringify({ ...held, schemaVersion: held.schemaVersion + 1 }),
       JSON.stringify({ ...held, sources: { [file]: 3 } }),
       JSON.stringify({ ...held, sources: { [file]: `${source}<p>Other code</p>`, '../outside.svelte': source } })
     ]) {

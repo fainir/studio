@@ -1366,7 +1366,7 @@ export class ExportCoordinator {
       if (!clean) await holdDraftAssets(folder, [...draftOnly, ...sources]);
       // The project's own code goes out without the editor's markers: they are held beside the documents, for the copy's
       // first opening to put back, so text typed over on the canvas here can be there too (#6503).
-      await holdCodeMarkers(folder, snap.state, handed);
+      await holdCodeMarkers(folder, snap.state, handed, s.dir);
       // Whoever receives it keeps it as it was delivered (#2405).
       await markHandover(folder);
       // Written once everything has looked over the copy: what was asked for goes out as the snapshot holds it.

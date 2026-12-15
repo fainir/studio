@@ -33,21 +33,31 @@ const sameCode = (a: string, b: string) => a.replace(/\r\n/g, '\n') === b.replac
 
 /**
  * Hold the marked code of each project component of `handed` (the project the staged copy `dir` hands over) whose
- * file there had its markers taken out. `state` is the project exported, whose components carry them. Nothing is
- * written when none did.
+ * file there had its markers taken out. `state` is the project exported, whose components carry them, or whose own
+ * folder `project` still holds them (an opening could not put them back). Nothing is written when none did.
  */
-export async function holdCodeMarkers(dir: string, state: ProjectState, handed: ProjectState): Promise<void> {
+export async function holdCodeMarkers(dir: string, state: ProjectState, handed: ProjectState, project: string): Promise<void> {
+  const waiting = heldSources((await readHeld(project)) ?? '');
   const sources: Array<[string, string]> = [];
   for (const { id, sourcePath } of ownCode(handed)) {
-    const marked = state.components[id]?.source;
-    if (marked === undefined) continue;
-    const clean = await withoutCodeMarkers(marked);
+    const own = state.components[id]?.source;
+    if (own === undefined) continue;
+    const clean = await withoutCodeMarkers(own);
+    const kept = own === clean && Object.hasOwn(waiting, sourcePath) ? waiting[sourcePath] : undefined;
+    const marked = typeof kept === 'string' && (await withoutCodeMarkers(kept)) === clean ? kept : own;
     if (clean === marked || (await readIfExists(safeJoin(dir, sourcePath))) !== clean) continue;
     sources.push([sourcePath, marked]);
   }
   if (!sources.length) return;
   const held: HeldCode = { schemaVersion: SCHEMA_VERSION, sources: Object.fromEntries(sources.sort(([a], [b]) => (a < b ? -1 : 1))) };
   await fs.writeFile(safeJoin(dir, CODE_MARKERS_FILE), toJson(held));
+}
+
+/** The held file's text, or null when the project at `dir` has no such file of its own: never read through a link, nor from a pipe. */
+async function readHeld(dir: string): Promise<string | null> {
+  if (await linkOnTheWay(dir, CODE_MARKERS_FILE)) return null;
+  const file = safeJoin(dir, CODE_MARKERS_FILE);
+  return (await fs.lstat(file).catch(() => null))?.isFile() ? readIfExists(file) : null;
 }
 
 /** What the held file says, or none of it when it is not one this app wrote. */
@@ -80,9 +90,7 @@ export async function restoreCodeMarkers(
   pending: ReadonlySet<string> = new Set()
 ): Promise<RestoredCode> {
   const none = { state, changed: [] };
-  if (await linkOnTheWay(dir, CODE_MARKERS_FILE)) return none;
-  const file = safeJoin(dir, CODE_MARKERS_FILE);
-  const text = await readIfExists(file);
+  const text = await readHeld(dir);
   if (text === null) return none;
   const held = heldSources(text);
   const components = { ...state.components };
@@ -91,12 +99,12 @@ export async function restoreCodeMarkers(
   let waiting = false;
   for (const def of ownCode(state)) {
     const kept = Object.hasOwn(held, def.sourcePath) ? held[def.sourcePath] : undefined;
-    if (typeof kept !== 'string' || sameCode(kept, def.source)) continue;
+    if (typeof kept !== 'string' || sameCode(kept, def.source) || (await linkOnTheWay(dir, def.sourcePath))) continue;
     if (pending.has(def.sourcePath)) {
       waiting = true;
       continue;
     }
-    if (!sameCode(await withoutCodeMarkers(kept), def.source) || (await linkOnTheWay(dir, def.sourcePath))) {
+    if (!sameCode(await withoutCodeMarkers(kept), def.source)) {
       changed.push(def.name);
       continue;
     }
@@ -117,7 +125,7 @@ export async function restoreCodeMarkers(
     components[def.id] = { ...def, source: marked };
     restored = true;
   }
-  if (!waiting) await fs.rm(file, { force: true }).catch(() => undefined);
+  if (!waiting) await fs.rm(safeJoin(dir, CODE_MARKERS_FILE), { force: true }).catch(() => undefined);
   return { state: restored ? { ...state, components } : state, changed };
 }
 
