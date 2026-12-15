@@ -2580,7 +2580,7 @@ export function entryUpdate(
 }
 
 /** Record the WordPress post, Markdown file or Webflow CMS item an entry was imported from. */
-function setImported(entry: EntryDoc, imported: EntryImport) {
+function setImported(entry: EntryDoc, imported: Exclude<EntryImport, { kind: 'source' }>) {
   if (entryImportProblem(imported))
     fail(
       `“${entry.title}”: where it was imported from is not a WordPress site and post ID, a folder and a Markdown file in it, or a Webflow collection and item.`
