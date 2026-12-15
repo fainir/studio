@@ -22,7 +22,7 @@ export const SIZES: Size[] = [...SCREEN_SIZES];
 export type Layer = { styles?: ResponsiveStyles; tier: number; weaker?: ResponsiveStyles[]; partId?: string | null };
 
 export const partOf = (def: ComponentDefinition | undefined, nodeId: string) =>
-  def ? Object.entries(def.parts ?? {}).find(([, p]) => p.nodeId === nodeId)?.[0] : undefined;
+  def ? Object.entries(def.parts ?? {}).find(([, p]) => p?.nodeId === nodeId)?.[0] : undefined;
 export const defOf = (state: ProjectState, n: InstanceNode) =>
   Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
 export const present = (list: Array<ResponsiveStyles | undefined>) => list.filter((x): x is ResponsiveStyles => !!x);
@@ -69,7 +69,7 @@ export function visibilityStyles(state: ProjectState, n: GraphNode, partId?: str
   const pid = partId ?? 'root';
   // A hand-edited definition may declare no parts at all.
   const declared = !!def?.parts && Object.hasOwn(def.parts, pid);
-  const nodeId = declared ? def!.parts[pid].nodeId : pid === 'root' ? def?.tree?.rootIds[0] : undefined;
+  const nodeId = declared ? def!.parts[pid]?.nodeId : pid === 'root' ? def?.tree?.rootIds[0] : undefined;
   if (def && nodeId) return placedStyles(def, n, nodeId);
   return def && (pid === 'root' || declared) ? [{ styles: n.overrides?.[pid], tier: 2, partId: pid }] : [];
 }
@@ -159,8 +159,9 @@ export function neverShows(state: ProjectState, n: GraphNode): boolean {
   const layers = visibilityStyles(state, n);
   if (visibilityOf(layers).hiddenAt.length < SIZES.length) return false;
   return !layers.some(
-    (l, i) =>
+    (l) =>
       CONTAINER_SCOPES.some((c) => rangeDisplay(l.styles?.[c]) === 'shown') &&
-      SIZES.some((size) => layers.slice(i).every((later) => decide([later], size)?.shown !== false))
+      // Only its own hide or a stronger one's beats it: container rules come after the screen sizes'.
+      SIZES.some((size) => layers.every((by) => (by !== l && by.tier <= l.tier) || decide([by], size)?.shown !== false))
   );
 }

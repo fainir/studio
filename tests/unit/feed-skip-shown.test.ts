@@ -206,11 +206,26 @@ describe('a posts list under a Featured post (#5748)', () => {
     const design = { ...def, parts: { root: { nodeId: 'n_root' } }, tree: { rootIds: ['n_root'], nodes: { n_root: root } } };
     const byDesign = { ...s, components: { ...s.components, [def.id]: design as unknown as ComponentDefinition } };
     expect(entriesShownAbove(byDesign, tree, ids[1])).toEqual([]);
+    lead.overrides = { root: { 'cq-wide': { padding: '1rem' } as never } };
+    expect(entriesShownAbove(byDesign, tree, ids[1])).toEqual([]);
     lead.overrides = { root: { 'cq-wide': { layout: { kind: 'stack' } } as never } };
     expect(entriesShownAbove(byDesign, tree, ids[1])).toEqual(['en_kiln']);
     // A hide of the placement's own holds at every container width, whatever it arranges there.
     lead.overrides.root.base = { hidden: true };
     expect(entriesShownAbove(byDesign, tree, ids[1])).toEqual([]);
+    // Two options as strong as each other: the earlier one's container rule comes after the later one's hide.
+    const option = (styles: Record<string, unknown>) => ({
+      label: 'A',
+      default: 'a',
+      options: { a: { label: 'A', styles: { n_root: styles } } }
+    });
+    const variantAxes = { one: option({ 'cq-wide': { layout: { kind: 'stack' } } }), two: option({ base: { hidden: true } }) };
+    const byOption = { ...s, components: { ...s.components, [def.id]: { ...design, variantAxes } as unknown as ComponentDefinition } };
+    delete lead.overrides;
+    expect(entriesShownAbove(byOption, tree, ids[1])).toEqual(['en_kiln']);
+    // A hand-edited part that is no part at all is read as none.
+    const broken = { ...s, components: { ...s.components, [def.id]: { ...def, parts: { root: null } } as unknown as ComponentDefinition } };
+    expect(entriesShownAbove(broken, s.pages[id], ids[1])).toEqual(['en_kiln']);
   });
 
   it('leaves out nothing for a lead inside a hidden container (#6485)', () => {
