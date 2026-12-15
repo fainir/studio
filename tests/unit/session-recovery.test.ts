@@ -947,6 +947,38 @@ describe('an interrupted AI change whose checkpoint cannot be read as the projec
     expect(existsSync(join(dir, MARKER))).toBe(false);
   });
 
+  // The app only ever writes its record whole, so one read short (or empty) is a read that failed, never no run (#6529).
+  for (const [kind, cut] of [
+    ['cut short', (t: string) => t.slice(0, 40)],
+    ['empty', () => '']
+  ] as const)
+    it(`keeps a run whose record reads back ${kind} as unfinished, never discarding it`, async () => {
+      const { dir, home } = await crashedRun();
+      const whole = readFileSync(join(dir, MARKER), 'utf8');
+      writeFileSync(join(dir, MARKER), cut(whole));
+      const again = await reopen(dir);
+      // The record is left as it is, the run is not taken for finished, and nothing more is saved meanwhile.
+      expect(existsSync(join(dir, MARKER))).toBe(true);
+      expect(read(dir, SITE).name).toBe('Draft name');
+      expect(again.saveUnfinished).toBe(true);
+      expect(again.recoveryNotes.join(' ')).toMatch(/could not be read/);
+      expect((await again.undo()).ok).toBe(false);
+      expect(again.state.pages[home].seo.description).toBe('Mine');
+      // A Retry while it still reads short says so, and leaves the record for one that can read it.
+      const retried = await again.retrySave();
+      expect(retried.ok).toBe(false);
+      expect(retried.ok === false && retried.message).toMatch(/could not be read/);
+      expect(existsSync(join(dir, MARKER))).toBe(true);
+      expect(read(dir, SITE).name).toBe('Draft name');
+      // Read whole, it rolls the run back.
+      writeFileSync(join(dir, MARKER), whole);
+      expect((await again.retrySave()).ok).toBe(true);
+      expect(again.saveUnfinished).toBe(false);
+      expect(read(dir, SITE).name).toBe('Persist');
+      expect(existsSync(join(dir, MARKER))).toBe(false);
+      expect(again.state.pages[home].seo.description).toBe('Mine');
+    });
+
   it('changes none of its files until every one can be rolled back, so its documents stay in step', async () => {
     const { dir, s } = await make();
     await s.beginRun('run_page');
