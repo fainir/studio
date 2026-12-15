@@ -409,6 +409,30 @@ describe('editing a Sanity source’s drafts', () => {
     expect(published()).toBe(0);
   });
 
+  it('takes an Unpublish whose answer was lost as made only when the document reads as unpublished (#6231)', async () => {
+    const o = await savedToEdit();
+    env.records = [{ externalId: 'post-1', title: 'One' }];
+    expect(await o.c.syncSource('posts', o.c.openingKey!)).toMatchObject({ ok: true, created: 1 });
+    env.draft = () => ({
+      ok: true,
+      draft: { kind: 'list', rows: [{ id: 'post-1', title: 'One', published: true, draft: true }], total: 1 }
+    });
+    await o.c.sanityDraft('posts', { kind: 'list' }, o.c.openingKey!);
+    env.records = [];
+    const unpublish = (reread: object) => {
+      env.draft = (m) => (m.action?.kind === 'unpublish' ? { crash: true } : { ok: true, draft: { kind: 'read', document: reread } });
+      return o.c.sanityDraft('posts', { kind: 'unpublish', id: 'post-1', base: { published: 'p1', draft: 'd1' } }, o.c.openingKey!);
+    };
+    const entry = () => Object.values(o.c.session!.state.collections.posts.entries)[0];
+    expect(await unpublish(doc())).toMatchObject({ ok: false, code: 'crashed', synced: { ok: false } });
+    expect(entry().draft).toBe(false);
+    expect(await unpublish({ ...doc(), revisions: { published: null, draft: 'd1' }, published: null })).toMatchObject({
+      code: 'crashed',
+      synced: { ok: true }
+    });
+    expect(entry().draft).toBe(true);
+  });
+
   it('passes on Publish’s refusal detail by detail', async () => {
     const o = await savedToEdit();
     env.draft = () => ({

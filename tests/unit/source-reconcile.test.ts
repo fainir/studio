@@ -104,6 +104,8 @@ describe('a sync that finds no records (#6231)', () => {
     });
     // Deleted, a draft goes with the rest.
     expect(held(sync(project('remove'), four).next, [])).toMatchObject({ removal: 'remove', entries: 4, published: 3 });
+    // Even when drafts are all there is: deleted, they are gone for good.
+    expect(held(sync(project('remove'), [four[3]]).next, [])).toMatchObject({ removal: 'remove', entries: 1, published: 0 });
   });
 
   it('asks nothing of a first sync, of entries kept or already drafts, or while the source sends any record at all', () => {

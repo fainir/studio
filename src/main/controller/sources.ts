@@ -692,13 +692,13 @@ export class SourceCoordinator {
     };
     /**
      * The collection synced after Publish or Unpublish (or one that may have been made), so the website follows: only
-     * while the source is still the one the change was made with.
+     * while the source is still the one the change was made with. `down`: the document is known to be unpublished.
      */
-    const follow = async (): Promise<{ ok: true } | { ok: false; message: string } | undefined> => {
+    const follow = async (down: boolean): Promise<{ ok: true } | { ok: false; message: string } | undefined> => {
       if (!current()) return undefined;
       // A sync that throws is still only the sync's failure: the change was made either way.
       // The one document the author just took down is expected to go (#6231); every other entry is not.
-      const gone = request.kind === 'unpublish' ? { gone: request.id } : {};
+      const gone = down && request.kind === 'unpublish' ? { gone: request.id } : {};
       const r = await this.syncBound(sourceId, opening, { binding, ...gone }).catch(() => null);
       if (!r) return { ok: false, message: 'The collection could not be synced. Sync it from its menu.' };
       return r.ok ? { ok: true } : { ok: false, message: redactSecrets(r.message, guarded) };
@@ -787,7 +787,7 @@ export class SourceCoordinator {
           };
           if (!syncs) return clean(done, { ...done, document: null });
           // Published or unpublished in Sanity: the collection follows it now, whether or not the dialog is still open.
-          const synced = await follow();
+          const synced = await follow(true);
           const out = synced ? { ...done, synced } : done;
           return clean(out, { ...out, document: null });
         }
@@ -811,7 +811,7 @@ export class SourceCoordinator {
       const lost = code === 'unknown' || code === 'timeout' || code === 'crashed';
       if (writes && (code === 'conflict' || lost) && 'id' in request) {
         const document = await reread(request.id);
-        const synced = syncs && lost ? await follow() : undefined;
+        const synced = syncs && lost ? await follow(document?.published === null) : undefined;
         const out = { ok: false as const, code, message, ...(synced ? { synced } : {}) };
         return clean({ ...out, document }, { ...out, document: null });
       }

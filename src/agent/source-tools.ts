@@ -926,24 +926,27 @@ async function syncSourceNow(args: SyncSourceArgs, host: ToolHost): Promise<Tool
   if ('error' in found) return found.error;
   const { source } = found;
   const before = host.revision();
+  // The source sent nothing, and its entries would all go (#6231): the author's to allow, never the model's. Declined
+  // once in this request, the source is not read again in it: whatever it sent next could take them all the same.
+  const declined = declinedIn.get(host) ?? new Set<string>();
+  declinedIn.set(host, declined);
+  const key = JSON.stringify(['withdraw', source.id]);
+  const kept = () =>
+    toolError(
+      'SCOPE_MISMATCH',
+      `The source ${source.id} sent no records, and the author did not allow its entries to go. Nothing was changed: tell them the entries are as the last sync that succeeded left them, and to check the source. Never sync it again in this request.`,
+      { details: { sourceId: source.id, code: 'no-records' }, recoverable: false }
+    );
+  if (declined.has(key)) return kept();
   let r = await host.sources!.sync!(source.id);
   const withdrawal = !r.ok ? r.withdrawal : undefined;
   if (withdrawal) {
-    // The source sent nothing, and its entries would all go (#6231): the author's to allow, never the model's. Declined
-    // once in this request, it is not put to them again.
-    const declined = declinedIn.get(host) ?? new Set<string>();
-    declinedIn.set(host, declined);
-    const key = JSON.stringify(['withdraw', source.id]);
     const q = sourceWithdrawalQuestion(source.name, state.collections[source.collectionId].settings.name, withdrawal);
-    const answer = host.confirm && !declined.has(key) ? await host.confirm(q.text, q.choices, q.detail) : undefined;
+    const answer = host.confirm ? await host.confirm(q.text, q.choices, q.detail) : undefined;
     if (answer !== undefined && (answer === q.allow || TYPED_YES.test(answer))) r = await host.sources!.sync!(source.id, withdrawal.token);
     else {
       declined.add(key);
-      return toolError(
-        'SCOPE_MISMATCH',
-        `The source ${source.id} sent no records, and the author did not allow its entries to go. Nothing was changed: tell them the entries are as the last sync that succeeded left them, and to check the source. Never sync it again in this request.`,
-        { details: { sourceId: source.id, code: 'no-records' }, recoverable: false }
-      );
+      return kept();
     }
   }
   if (!r.ok)

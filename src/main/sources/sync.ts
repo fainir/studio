@@ -802,7 +802,8 @@ async function syncWithSpool(
   // Asked whether anything changed only while the project holds what the last sync made of the source.
   const basis = syncBasis(state, source, secrets);
   const cache = deps.cache?.basis === basis ? deps.cache : undefined;
-  const conditional = cache ? validators(cache) : undefined;
+  // Read whole to confirm a withdrawal (#6231): “not modified” would not say whether the records are back.
+  const conditional = cache && !deps.allow ? validators(cache) : undefined;
   let result;
   try {
     // An AI run's sync (#1964) fetches only pictures the records name, never an address a converter made up.

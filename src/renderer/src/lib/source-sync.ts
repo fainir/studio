@@ -5,7 +5,7 @@
  * project it was asked in.
  */
 import type { SourceDoc } from '@shared/types';
-import { everyOne, sourceFingerprint, syncCooldownMessage } from '@shared/sources';
+import { sourceFingerprint, syncCooldownMessage, withdrawnEntries } from '@shared/sources';
 import { useEffect, useState } from 'react';
 import type { SourceSyncResult, SourceWithdrawal } from '@shared/api';
 import {
@@ -77,14 +77,12 @@ export function withdrawalQuestion(
 ): Omit<ConfirmRequest, 'resolve' | 'id' | 'remember'> {
   const deletes = w.removal === 'remove';
   const one = w.entries === 1;
-  // Made drafts, only those published now go: an entry already a draft stays as it is.
-  const all = deletes ? everyOne(w.entries, 'entry', 'entries') : everyOne(w.entries, 'published entry', 'published entries');
   const more = w.entries - w.titles.length;
   const titles = [...w.titles.map((t) => `“${t}”`), ...(more > 0 ? [`${more} more`] : [])];
   const named = titles.length > 1 ? `${titles.slice(0, -1).join(', ')} and ${titles.at(-1)}` : titles[0];
-  const live = w.published === w.entries ? (one ? 'It is' : 'They are') : `${w.published} of them ${w.published === 1 ? 'is' : 'are'}`;
+  const live = w.published === w.entries ? (one ? 'It is' : 'They are') : `Of these, ${w.published} ${w.published === 1 ? 'is' : 'are'}`;
   return {
-    title: deletes ? `Delete ${all}?` : `Take ${all} offline?`,
+    title: deletes ? `Delete ${withdrawnEntries(w)}?` : `Take ${withdrawnEntries(w)} offline?`,
     body: `“${name}” answered, but sent no records. Nothing has changed yet.`,
     subject: collection,
     tone: deletes ? 'danger' : 'caution',
@@ -92,9 +90,7 @@ export function withdrawalQuestion(
     details: [
       {
         kind: 'lose',
-        text: deletes
-          ? `Deletes ${named}.${w.published ? ` ${live} published now, and ${w.published === 1 ? 'leaves' : 'leave'} the website when you next publish it.` : ''}`
-          : `Makes ${named} ${one ? 'a draft, which leaves' : 'drafts, which leave'} the website when you next publish it.`
+        text: `${deletes ? `Deletes ${named}` : `Turns ${named} into ${one ? 'a draft' : 'drafts'}`}.${w.published ? ` ${live} published now, and ${w.published === 1 ? 'leaves' : 'leave'} the website when you next publish it.` : ''}`
       },
       { kind: 'risk', text: 'A changed filter or a problem at the source can look like this. If so, keep them and sync again later.' },
       {

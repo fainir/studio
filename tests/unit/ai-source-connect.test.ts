@@ -847,7 +847,8 @@ describe('syncing from chat a source that sends no records (#6231)', () => {
     await p.approvals.approve(p.s.state.manifest.projectId, p.s.state.sources!.team);
     expect(await syncSource(p.deps(), 'team')).toMatchObject({ ok: true, created: 2 });
     people = [];
-    return { p, drafts: () => Object.values(p.s.state.collections.team.entries).filter((e) => e.draft).length };
+    const send = (next: typeof PEOPLE) => (people = next);
+    return { p, api, send, drafts: () => Object.values(p.s.state.collections.team.entries).filter((e) => e.draft).length };
   };
   const ask = (id: string) => () => [call(id, 'sync_external_source', { sourceId: 'team' })];
 
@@ -865,17 +866,21 @@ describe('syncing from chat a source that sends no records (#6231)', () => {
     expect(drafts()).toBe(2);
   });
 
-  it('changes nothing when they are kept, and does not ask again in that request', async () => {
-    const { p, drafts } = await synced();
+  it('changes nothing when they are kept, and reads the source no more in that request', async () => {
+    const { p, api, send, drafts } = await synced();
     const revision = p.s.revision;
+    const read = api.seen.length;
     let result: Record<string, any> = {};
+    // One record of someone else's by then, which would take both entries with no question to ask.
+    const other = [{ uuid: 'u-cy', headline: 'Cy Ito', job: 'Planner' }];
     const out = await run(
       p,
       'Sync the Team feed now',
-      [ask('c1'), (req) => ((result = lastResult(req)), ask('c2')()), () => finish('Kept.')],
+      [ask('c1'), (req) => ((result = lastResult(req)), send(other), ask('c2')()), () => finish('Kept.')],
       'allow'
     );
     expect(out.questions).toHaveLength(1);
+    expect(api.seen).toHaveLength(read + 1);
     expect(result).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH', details: { code: 'no-records' } } });
     expect(p.s.revision).toBe(revision);
     expect(drafts()).toBe(0);

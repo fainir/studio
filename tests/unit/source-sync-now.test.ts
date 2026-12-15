@@ -236,7 +236,7 @@ describe('a source that sent no records (#6231)', () => {
     expect(drafts.body).toBe('“Team API” answered, but sent no records. Nothing has changed yet.');
     expect(drafts.confirmLabel).toBe('Make them drafts');
     expect(drafts.details!.map((d) => d.text)).toEqual([
-      'Makes “Ana”, “Bo”, “Cy” and 2 more drafts, which leave the website when you next publish it.',
+      'Turns “Ana”, “Bo”, “Cy” and 2 more into drafts. They are published now, and leave the website when you next publish it.',
       'A changed filter or a problem at the source can look like this. If so, keep them and sync again later.',
       'Undo doesn’t take back a sync. They come back if the source sends their records again.'
     ]);
@@ -249,8 +249,12 @@ describe('a source that sent no records (#6231)', () => {
     });
     expect(deletes).toMatchObject({ title: 'Delete both entries?', tone: 'danger', confirmLabel: 'Delete entries' });
     expect(deletes.details![0].text).toBe(
-      'Deletes “Ana” and “Bo”. 1 of them is published now, and leaves the website when you next publish it.'
+      'Deletes “Ana” and “Bo”. Of these, 1 is published now, and leaves the website when you next publish it.'
     );
+    // Scheduled for later, it is not on the website yet.
+    const scheduled = sync.withdrawalQuestion('Team API', 'Team', { ...withdrawal, entries: 1, titles: ['Ana'], published: 0 });
+    expect(scheduled.title).toBe('Take the only published or scheduled entry offline?');
+    expect(scheduled.details![0].text).toBe('Turns “Ana” into a draft.');
     const one = sync.withdrawalQuestion('Team API', 'Team', {
       ...withdrawal,
       removal: 'remove',

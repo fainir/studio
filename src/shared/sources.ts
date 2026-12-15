@@ -1148,15 +1148,17 @@ export const SOURCE_SYNC_FAILURES: Readonly<Record<string, string>> = {
   failed: 'The source could not be read.'
 };
 
-/** Every one of `n` things, in words: “the only entry”, “both entries”, “all 5 entries”. */
-export const everyOne = (n: number, one: string, many: string): string =>
-  n === 1 ? `the only ${one}` : n === 2 ? `both ${many}` : `all ${n} ${many}`;
+/** The entries a withdrawal takes, in words: “all 5 entries” deleted; made drafts, only those published or scheduled go. */
+export function withdrawnEntries(w: Pick<SourceWithdrawal, 'removal' | 'entries' | 'published'>): string {
+  const kind = w.removal === 'remove' ? '' : w.published === w.entries ? 'published ' : 'published or scheduled ';
+  return w.entries === 1 ? `the only ${kind}entry` : `${w.entries === 2 ? 'both' : `all ${w.entries}`} ${kind}entries`;
+}
 
 /** What a sync that found no records would do (#6231), in words: “make all 5 published entries of Posts drafts”. */
-export function withdrawalText(w: Pick<SourceWithdrawal, 'removal' | 'entries'>, collection: string): string {
+export function withdrawalText(w: Pick<SourceWithdrawal, 'removal' | 'entries' | 'published'>, collection: string): string {
   return w.removal === 'remove'
-    ? `delete ${everyOne(w.entries, 'entry', 'entries')} of ${collection}`
-    : `make ${everyOne(w.entries, 'published entry', 'published entries')} of ${collection} ${w.entries === 1 ? 'a draft' : 'drafts'}`;
+    ? `delete ${withdrawnEntries(w)} of ${collection}`
+    : `make ${withdrawnEntries(w)} of ${collection} ${w.entries === 1 ? 'a draft' : 'drafts'}`;
 }
 
 /** Why a sync that found no records changed nothing (#6231), for whoever is not asked about it. */
