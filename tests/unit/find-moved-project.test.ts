@@ -277,6 +277,16 @@ describe('finding a moved project from its missing recent entry (#217)', () => {
     expect((await listed(root)).map((r) => r.dir)).toEqual([other]);
   });
 
+  it('trusts only the setup files the prompt was shown for, and asks again for changed ones (#6371)', async () => {
+    const { old, moved, c } = await movedMillRoad();
+    const asked = { replaces: old, projectId: (await c.open(moved, { replaces: old })).needsTrust?.projectId };
+    writeFileSync(join(moved, 'vite.config.js'), 'export default { plugins: [] };');
+    expect(await c.trustAndOpen(moved, asked)).toEqual({ ok: false, message: expect.stringContaining('setup files') });
+    expect(c.session).toBeFalsy();
+    expect((await c.open(moved, { replaces: old })).needsTrust?.dir).toBe(moved);
+    expect(await c.trustAndOpen(moved, asked)).toEqual({ ok: true });
+  });
+
   it('neither trusts nor opens another project put in the folder while the trust prompt is up (#6371)', async () => {
     const { root, old, moved, c } = await movedMillRoad();
     const id = (await c.open(moved, { replaces: old })).needsTrust?.projectId;

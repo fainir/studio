@@ -1184,6 +1184,9 @@ export class ProjectLifecycle {
   /** Of those, the ones whose server is still stopping: a new one forks only once every one has exited. */
   private warmStops = new Set<Promise<void>>();
 
+  /** The setup files each trust prompt was shown for, by folder (configHash): trusting allows those alone (#6371). */
+  private trustAsked = new Map<string, string>();
+
   /** Taken by an open of their project (takeWarm), until its preview takes the server over or they end. */
   private reserved = new Set<WarmRuntime>();
 
@@ -2226,7 +2229,9 @@ export class ProjectLifecycle {
     const different = replaces === undefined ? null : await differentProject(dir, replaces, separately);
     if (abort.signal.aborted) return { ok: false };
     if (different) return different;
-    if (!(await isTrusted(dir, await configHash(dir)))) {
+    const setup = await configHash(dir);
+    if (!(await isTrusted(dir, setup))) {
+      this.trustAsked.set(dir, setup);
       // The trust prompt names the project, so a manifest that cannot be read (a truncated copy, say) stops here.
       const manifest = await readManifestSummary(dir);
       trace('open', `not trusted: ${manifest.ok ? 'asking to trust it' : manifest.message}`);
@@ -2324,6 +2329,7 @@ export class ProjectLifecycle {
       beforePublish: async (dir, staged) => {
         const at = canonicalDir(dir);
         await untrust(at);
+        this.trustAsked.delete(at);
         // Nor do the backups recorded for a project once in a folder by that name: this copy has none yet (#6439). They
         // go back should the copy not land there (a full disk, a cancel): that project may return to the folder (#6472),
         // even after the app stops before it knows (#6533).
@@ -2593,6 +2599,8 @@ export class ProjectLifecycle {
           ok: false,
           message: `The project in "${dir}" was replaced by another one, so it was not opened. Choose its folder again.`
         };
+      if ((this.trustAsked.get(dir) ?? hash) !== hash)
+        return { ok: false, message: `The setup files in "${dir}" changed, so it was not opened. Open it again to review them.` };
       await trust(dir, hash);
       return await this.openTrusted(dir, { replaces: opts.replaces, page: opts.page, project: opts.projectId });
     } catch (e) {
