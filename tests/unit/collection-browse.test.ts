@@ -630,14 +630,14 @@ describe('the matching code', () => {
 
   it('keeps a shared view of a renamed term, and says when a link names what the index no longer offers (#6418)', async () => {
     const h = await helper();
-    const rename = (state: ProjectState, termId: string, label: string) =>
-      run(state, { type: 'collection.renameTerm', collectionId: 'homes', taxonomyId: 'region', termId, label } as EditOperation);
+    const rename = (state: ProjectState, termId: string, label: string, newTermId?: string) =>
+      run(state, { type: 'collection.renameTerm', collectionId: 'homes', taxonomyId: 'region', termId, label, newTermId } as EditOperation);
     const shared = '?ref=notes&browse.terms.region=north&browse.field.status=sale&browse.sort=field.price%3Aasc';
     const view = { ...none, choices: { 'terms.region': ['north'], 'field.status': ['sale'] }, sort: 'field.price:asc' };
     expect(h.sharedCriteria(controls, shared)).toEqual(view);
     expect(h.sharedUnavailable(controls, shared)).toBe(false);
     const before = ids(h, view);
-    expect(before).toEqual(['en_cafe', 'en_cliff']);
+    expect(before).toEqual(['en_cliff', 'en_cafe', 'en_dune']);
     const matching = (state: ProjectState) => {
       const now = browseControls(state, 'homes');
       return { view: h.sharedCriteria(now, shared), unavailable: h.sharedUnavailable(now, shared), now };
@@ -664,7 +664,7 @@ describe('the matching code', () => {
       'terms.region': ['upper-coast']
     });
     // Renamed back, the ID it has again is its own, not a former one.
-    const back = rename(once, 'northern-shore', 'North Coast');
+    const back = rename(once, 'northern-shore', 'North Coast', 'north');
     expect(back.collections.homes.settings.taxonomies.region.terms.north.formerIds).toEqual(['northern-shore']);
     expect(matching(back)).toMatchObject({ view, unavailable: false });
     // A term given the old ID afterwards is what the ID names now.
