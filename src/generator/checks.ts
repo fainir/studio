@@ -69,6 +69,7 @@ import { archivePages, hasArchiveLayout } from '@shared/archives';
 import {
   ENTRY_QUERY_PROPS,
   entryQuery,
+  entriesLackPages,
   feedCollection,
   feedRows,
   listedEntries,
@@ -1846,6 +1847,22 @@ const PICTURE_SECTIONS: ReadonlySet<string> = new Set(['media.gallery', 'media.c
 const PICTURE_ROWS: Readonly<Record<string, { node: string; field: string }>> = { 'logos.strip': { node: 'md-logo', field: 'logo' } };
 
 /**
+ * What fills a feed whose collection has entries ready but no pages for them, which every entry feed needs (#6499), for
+ * a finding about its section being empty; undefined when that is not why, or the collection is read from elsewhere.
+ */
+function pagesOffFix(
+  state: ProjectState,
+  def: ComponentDefinition,
+  props: Record<string, unknown>,
+  entry?: { collectionId: string; entryId: string }
+): string | undefined {
+  if (isBinding(props.collection)) return undefined;
+  const collection = feedCollection(state, entryQuery(def.properties, props), entry ? { entry } : {});
+  if (!collection || !entriesLackPages(collection)) return undefined;
+  return `The entries in ${collection.settings.name} have no pages of their own, and it shows only entries that have one: turn on “A page for each entry” in Collection settings, show them in a section whose list shows a collection instead`;
+}
+
+/**
  * What brings back a feed's pinned entry that cannot show (see pinState), for a finding about its section being empty;
  * undefined when it pins none, or one that shows.
  */
@@ -1858,6 +1875,9 @@ function pinFix(
   const query = entryQuery(def.properties, props);
   const why = pinState(state, query, entry ? { entry } : {});
   if (why === 'none' || why === 'shown') return undefined;
+  // Without entry pages no other pin can show either, nor the automatic choice.
+  const pagesOff = why === 'elsewhere' ? undefined : pagesOffFix(state, def, props, entry);
+  if (pagesOff) return pagesOff;
   const found = query.entry ? findEntry(state, query.entry)?.entry : undefined;
   const pinned = found?.title ? `Its pinned entry, “${found.title}”,` : 'Its pinned entry';
   if (why === 'scheduled') {
@@ -1897,8 +1917,8 @@ function listFix(
   if (n.listSources && Object.hasOwn(n.listSources, prop))
     return { what: 'entries', fix: 'Add entries to the collection it shows, or show another one' };
   const def = schema.feed === 'entries' ? state.components[n.definitionId] : undefined;
-  const pinned = def ? pinFix(state, def, n.props, entry) : undefined;
-  if (pinned) return { what, fix: pinned };
+  const unshown = def ? (pinFix(state, def, n.props, entry) ?? pagesOffFix(state, def, n.props, entry)) : undefined;
+  if (unshown) return { what, fix: unshown };
   // Every entry it could show is one a section above it lists, which it leaves out (#5748).
   if (def && tree && Object.hasOwn(tree.nodes, n.id) && tree.nodes[n.id] === n) {
     const query = entryQuery(def.properties, n.props);

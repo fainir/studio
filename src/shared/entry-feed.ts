@@ -24,12 +24,13 @@ import type {
 } from './types';
 import { isBinding, slotChildren } from './types';
 import {
-  POSTS_COLLECTION_ID,
   collectionKind,
   compareSameDayEntries,
   entryTitleKey,
   findEntry,
+  hasDetailPages,
   isDraftEntry,
+  POSTS_COLLECTION_ID,
   siteEntries,
   termNameKey
 } from './collections';
@@ -271,6 +272,14 @@ export function publishedEntries(state: ProjectState, collection: Collection): E
   return siteEntries(state)
     .filter((e) => e.collection.settings.id === collection.settings?.id && !isDraftEntry(e.entry))
     .map((e) => e.entry);
+}
+
+/**
+ * Whether `collection` has entries ready for the website that no entry feed can show, because its entries have no pages
+ * of their own ("A page for each entry" is off, #6499). A list connected to the collection still shows them.
+ */
+export function entriesLackPages(collection: Collection): boolean {
+  return !hasDetailPages(collection.settings) && Object.values(collection.entries ?? {}).some((e) => !!e && !isDraftEntry(e));
 }
 
 /**

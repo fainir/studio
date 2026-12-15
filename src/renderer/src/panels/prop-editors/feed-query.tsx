@@ -2,7 +2,7 @@ import type { PropSchema, ProjectState } from '@shared/types';
 import { useStore } from '../../store';
 import { contentMode } from '../../lib/content-mode';
 import { Field } from '../../components/ui';
-import { type EntryQuery, feedCollection, publishedEntries, pinState, pinnedAlone, termsNamed } from '@shared/entry-feed';
+import { type EntryQuery, entriesLackPages, feedCollection, publishedEntries, pinState, pinnedAlone, termsNamed } from '@shared/entry-feed';
 import { entryTitleCounts, entryPickerLabel, findEntry, isScheduledEntry } from '@shared/collections';
 import { scheduledMoment } from '@shared/dates';
 import { sampleQuery } from '@shared/model';
@@ -94,19 +94,21 @@ export function FeedQueryField({
     hint =
       pin === 'shown'
         ? 'Shown in place of the automatic choice, whatever the category and tag.'
-        : alone && (pin === 'here' || pin === 'scheduled')
-          ? `Scheduled for ${due}, but no other entry will have a page to show it on by then, and its own page leaves it out.`
-          : pin === 'here'
-            ? due
-              ? `Left out on its own page. The layout’s other entries’ pages show it from the first publish after ${due}.`
-              : 'Left out on its own page; shown on the layout’s other entries’ pages.'
-            : pin === 'scheduled'
-              ? `Scheduled for ${due}. The first publish after that includes it. The section is empty until that publish${locked ? '.' : ': to fill it sooner, choose another, or Automatic.'}`
-              : current
-                ? `It cannot show here, so the section is empty${locked ? '.' : ': choose another, or Automatic.'}`
-                : collection && !listed.length
-                  ? `Nothing in ${collection.settings.name} is published yet.`
-                  : undefined;
+        : collection && pin !== 'elsewhere' && entriesLackPages(collection)
+          ? `The entries in ${collection.settings.name} have no pages of their own, so none can show here.`
+          : alone && (pin === 'here' || pin === 'scheduled')
+            ? `Scheduled for ${due}, but no other entry will have a page to show it on by then, and its own page leaves it out.`
+            : pin === 'here'
+              ? due
+                ? `Left out on its own page. The layout’s other entries’ pages show it from the first publish after ${due}.`
+                : 'Left out on its own page; shown on the layout’s other entries’ pages.'
+              : pin === 'scheduled'
+                ? `Scheduled for ${due}. The first publish after that includes it. The section is empty until that publish${locked ? '.' : ': to fill it sooner, choose another, or Automatic.'}`
+                : current
+                  ? `It cannot show here, so the section is empty${locked ? '.' : ': choose another, or Automatic.'}`
+                  : collection && !listed.length
+                    ? `Nothing in ${collection.settings.name} is published yet.`
+                    : undefined;
   } else {
     // With no collection (none at all, or one that is not there) there is nothing to filter: the list above says so
     // and offers the fix.
