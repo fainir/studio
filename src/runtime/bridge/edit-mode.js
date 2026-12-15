@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 
 import { bridge } from './state.js';
-import { chainFrom, eventTarget, pinChain, pointedAt, sameDesc, send, textBindAt } from './dom.js';
+import { chainFrom, commandHeld, eventTarget, pinChain, pointedAt, sameDesc, send, textBindAt } from './dom.js';
 import { scheduleRects } from './rects.js';
 import { toggleOverlayShown } from './overlays.js';
 import { declineHidden } from './hidden-reveal.js';
@@ -311,7 +311,7 @@ export function installEditMode() {
     'keydown',
     (e) => {
       if (bridge.editing) return;
-      // Cmd+K and Ctrl+K open the editor's command menu in Preview as in Edit, so the page's own use of them away from a
+      // Cmd+K on a Mac and Ctrl+K elsewhere open the editor's command menu in Preview as in Edit, so the page's own use of them away from a
       // field (the header's search link) never acts on the same press. Text being edited, and a field the page's own code
       // handles them in, keep them (Cmd+K adds a link there).
       const field =
@@ -319,7 +319,7 @@ export function installEditMode() {
         e.target instanceof HTMLTextAreaElement ||
         e.target instanceof HTMLSelectElement ||
         (e.target instanceof HTMLElement && e.target.isContentEditable);
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === 'k' || e.key === 'K') && !field) e.stopPropagation();
+      if (commandHeld(e) && !e.altKey && !e.shiftKey && (e.key === 'k' || e.key === 'K') && !field) e.stopPropagation();
       if (bridge.mode !== 'edit') return;
       // Cursor chat's `/` (#4646): while the editor shares the pointer and it is on the page, a real press away from the
       // page's own fields, menus and dialogs is the editor's. The page never acts on it, and the editor is told, which
@@ -346,7 +346,7 @@ export function installEditMode() {
       // Forward editor shortcuts so they work while the preview has focus. Delete and Backspace are left to the page: they
       // are never the editor's from here (#1361), and a field the page's own code made (in a shadow root, whose key reaches
       // this listener from its host) keeps deleting what was typed in it.
-      if (e.metaKey || e.ctrlKey || e.key === 'Escape') {
+      if (commandHeld(e) || e.key === 'Escape') {
         if (!(
           e.target instanceof HTMLInputElement ||
           e.target instanceof HTMLTextAreaElement ||

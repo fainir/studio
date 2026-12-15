@@ -132,6 +132,7 @@ import {
 } from '../store';
 import { focusWritingShown } from '../lib/focus-writing';
 import { holdingWriterPlace } from '../lib/writer-place';
+import { commandHeld } from './canvas/shortcut-text';
 import { Tooltip, untruncated } from '../components/Tooltip';
 import {
   AutosaveFields,
@@ -2481,7 +2482,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (isImeComposing(e)) return;
     retypeKey(e.key);
-    const mod = e.metaKey || e.ctrlKey;
+    const mod = commandHeld(e);
+    // A Mac's Control keys are the text's own (end of line, delete to it), left to the browser.
+    if (!mod && (e.metaKey || e.ctrlKey)) return;
     const k = e.key.toLowerCase();
     // Undo and Redo are the project's: each saved change of the text is a step, kept with the project.
     if (mod && !e.altKey && (k === 'z' || k === 'y')) {

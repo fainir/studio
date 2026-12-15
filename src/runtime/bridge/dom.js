@@ -3,8 +3,13 @@
 // editor, and the room an empty page keeps for its first section
 // ---------------------------------------------------------------------------
 
+import { hasCommandModifier } from '../../shared/shortcuts';
 import { bridge, parentWin, PROTOCOL, sessionId } from './state.js';
 import { shownPath } from './navigation.js';
+
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
+/** Whether a key press holds this computer's command modifier: Command on a Mac, whose Control keys edit text. */
+export const commandHeld = (e) => hasCommandModifier({ meta: e.metaKey, ctrl: e.ctrlKey }, MAC);
 
 /** Tells the editor `type`, handing it `transfer` (a port) with it. */
 export function send(type, payload = {}, transfer = []) {

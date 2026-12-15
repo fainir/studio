@@ -271,7 +271,7 @@ describe.skipIf(!browserInstalled)('Undo pressed while the post writer saves (#4
     await tabled();
     expect(await so('shown')).toBe('Insert table');
     const edits = await so<number>('edits');
-    await page.keyboard.press('ControlOrMeta+z');
+    await page.keyboard.press('Meta+z');
     await expect.poll(tables).toBe(0);
     await page.waitForTimeout(150);
     expect(await undos()).toBe(0);
@@ -302,13 +302,13 @@ describe.skipIf(!browserInstalled)('Undo pressed while the post writer saves (#4
     await tabled();
     await so('changeSite');
     expect(await so('shown')).toBe(null);
-    await page.keyboard.press('ControlOrMeta+z');
+    await page.keyboard.press('Meta+z');
     await expect.poll(undos).toBe(1);
     expect(await tables()).toBe(1);
     // That Undo shows: the table is the newest change again, and the next Undo takes it.
     await so('step');
     await expect.poll(() => so('shown')).toBe('Insert table');
-    await page.keyboard.press('ControlOrMeta+z');
+    await page.keyboard.press('Meta+z');
     await expect.poll(tables).toBe(0);
     await page.waitForTimeout(150);
     expect(await undos()).toBe(1);
@@ -325,7 +325,7 @@ describe.skipIf(!browserInstalled)('Undo pressed while the post writer saves (#4
     await expect.poll(undos).toBe(2);
     await so('step');
     await expect.poll(() => so('shown')).toBe('Insert table');
-    await page.keyboard.press('ControlOrMeta+z');
+    await page.keyboard.press('Meta+z');
     await expect.poll(tables).toBe(0);
     await page.waitForTimeout(150);
     expect(await undos()).toBe(2);
@@ -337,7 +337,7 @@ describe.skipIf(!browserInstalled)('Undo pressed while the post writer saves (#4
     expect(await so('shown')).toBe(null);
     await expect.poll(() => so('blocks')).toBe('p,table(Price||)');
     await expect.poll(() => so<boolean>('drafted')).toBe(false);
-    await page.keyboard.press('ControlOrMeta+z');
+    await page.keyboard.press('Meta+z');
     await expect.poll(undos).toBe(1);
     expect(await tables()).toBe(1);
   });

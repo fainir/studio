@@ -14,6 +14,7 @@ import {
 import { CircleAlert, CircleCheck, Code, FileCode2, FileText, Lock, PackagePlus, Sparkles } from 'lucide-react';
 import { applyOps, api, markDraft, setState, useStore, confirmDialog, warningsToast, clearWarningsToast, toast } from '../store';
 import { CODE_DRAFT } from '../lib/pending';
+import { ariaKeys, commandHeld } from './canvas/shortcut-text';
 import { Field, Modal, Spinner, Tabs } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { insert, insertPlan } from '../lib/actions';
@@ -259,11 +260,11 @@ const keepDialogOnFieldEscape = (e: KeyboardEvent<HTMLDivElement>) => {
   if (e.key === 'Escape' && (e.target as HTMLElement).matches('input, textarea')) e.stopPropagation();
 };
 const isSaveKey = (e: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'key'>) =>
-  (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's';
+  commandHeld(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's';
 const busyLabel = (status: string | null, writing = 'Saving…') => (status ? 'Checking…' : writing);
 /** Progress said with a real ellipsis, whatever the checker wrote. */
 const tidy = (status: string | null) => status?.replace(/\.{3}$/, '…') ?? null;
-export const SAVE_KEYS = 'Meta+S Control+S';
+export const SAVE_KEYS = ariaKeys('Meta+S');
 /**
  * Save as the tooltip's control. A component, not a bare `button`, so the tooltip leaves its native `disabled` alone:
  * the focus keeper reads it, and the busy face (aria-disabled, while a save runs) must not show for a save with nothing to

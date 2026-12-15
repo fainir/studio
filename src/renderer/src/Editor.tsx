@@ -212,7 +212,8 @@ import { watchWindowDrops } from './lib/window-drop';
 import { chosenIn, forgetHandedPath, takeHandedPaths } from './lib/folder-handoff';
 import { shortcutLabel } from './lib/shortcut-keys';
 import { askAiHint, isAskAiKey } from './lib/ask-ai-key';
-import { canvasCommandKey } from '@shared/shortcuts';
+import { canvasCommandKey, hasCommandModifier } from '@shared/shortcuts';
+import { commandHeld } from './panels/canvas/shortcut-text';
 import { canvasKeyFree, runCanvasCommand } from './lib/canvas-commands';
 import { openCursorChat } from './lib/live-cursor';
 import { cursorChatKeyFree, isCursorChatKey } from './lib/cursor-chat-keys';
@@ -288,9 +289,12 @@ const showSeoView = () => void openSeoView();
  * from a field and from Component Studio's board too. Edit with AI is matched on its own binding, and F6 by its own
  * listener; Settings' Cmd/Ctrl+, is the menu's accelerator there.
  */
-export function editorWideKey(k: { key: string; meta: boolean; ctrl: boolean; shift: boolean }): boolean {
+export function editorWideKey(k: { key: string; meta: boolean; ctrl: boolean; shift: boolean }, mac: boolean): boolean {
   const key = k.key.toLowerCase();
-  return (k.meta || k.ctrl) && (['k', 'e', 's', '\\', '|', '/'].includes(key) || (k.shift && (key === 'f' || key === 't' || key === 'b')));
+  return (
+    hasCommandModifier(k, mac) &&
+    (['k', 'e', 's', '\\', '|', '/'].includes(key) || (k.shift && (key === 'f' || key === 't' || key === 'b')))
+  );
 }
 
 function isTyping(e: KeyboardEvent) {
@@ -1259,7 +1263,7 @@ export function Editor() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const mod = e.metaKey || e.ctrlKey;
+      const mod = commandHeld(e);
       // An open dialog owns the keyboard; only Cmd/Ctrl+K (toggle the command menu) passes through.
       // An open dialog owns the keyboard. Cmd/Ctrl+K only toggles the command menu itself; it never
       // replaces another dialog (which could hold an unsaved draft).
@@ -1306,6 +1310,9 @@ export function Editor() {
         e.preventDefault();
         return;
       }
+      // Any other chord with Command or Control (a Mac's Control-E in a field) is no command of the editor's, and no bare
+      // key either: Control-Backspace never deletes the selection.
+      if (!mod && (e.metaKey || e.ctrlKey)) return;
       // Undo and Redo from a control without text history of its own (a select, a checkbox, the empty chat composer) undo
       // the project. Never a key an input method is composing with: that text is the field's.
       const history =
@@ -1316,7 +1323,7 @@ export function Editor() {
         e.keyCode !== 229 &&
         focusedSurface(e.target as HTMLElement) !== 'text';
       const askAi = isAskAiKey({ key: e.key, code: e.code, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey });
-      const editorWide = editorWideKey({ key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey });
+      const editorWide = editorWideKey({ key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey }, api.platform === 'darwin');
       // The panel shortcuts (Cmd/Ctrl+\ and Shift+Cmd/Ctrl+\) and Edit with AI type nothing, so they work from a field too.
       // Escape in a checkbox or other button-like input (or a closed select of the SEO view or Site settings, whose open
       // list keeps the key) is no typing: it leaves the SEO view or Site settings all the same. Held down, it acts once,
