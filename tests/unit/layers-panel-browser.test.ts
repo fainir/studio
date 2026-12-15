@@ -1163,7 +1163,7 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
         { parentId: null, index: end }
       ]);
       // Held over the closed section, it opens onto its empty Content slot.
-      expect(await aim(last, 0.5)).toMatchObject({ at: null, refused: SECTION_TOP });
+      expect(await aim(last, 0.4)).toMatchObject({ at: null, refused: SECTION_TOP });
       await expect.poll(() => row(last).getAttribute('aria-expanded'), { timeout: 3000 }).toBe('true');
       const content = page.locator(`.layers-tree [data-row="page:${home}:${last}:slot:content"]`);
       await content.waitFor();
