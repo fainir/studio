@@ -1519,8 +1519,15 @@ export function Canvas() {
             measureWaiters.current.set(requestId, (raw) => {
               measureWaiters.current.delete(requestId);
               clearTimeout(timer);
-              const values = computedValues(raw);
-              resolve(values && { values, revision: isRemoteShell(getState()) ? null : shownRevision.current });
+              const answer = raw as { values?: unknown; hovered?: unknown } | null;
+              const values = computedValues(answer?.values);
+              resolve(
+                values && {
+                  values,
+                  revision: isRemoteShell(getState()) ? null : shownRevision.current,
+                  hovered: answer?.hovered === true
+                }
+              );
             });
             postNow.current('measureComputed', { requestId, desc, names });
           })
