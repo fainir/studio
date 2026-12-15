@@ -17,7 +17,7 @@ import { run } from './fixtures/seo-site';
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://entry-date-time.test';
 const src = (path: string) => JSON.stringify(resolve('src', path));
-const STORE = resolve('src', 'renderer/src/store.ts');
+const STORE = resolve('src', 'renderer/src/store/drafts.ts');
 
 const ENTRY = [
   "import { createElement as h } from 'react';",
