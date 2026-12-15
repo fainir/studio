@@ -762,6 +762,13 @@ describe('contact details keep their link with the visible address or number', (
     const loose = cruet.replace('name="phone"', "name='phone'").replace('>{actionLabel}<', '>\n\t{actionLabel}\n<');
     expect(propLinkPairs(code(`<!-- {#snippet actionLink()} -->${loose}`))).toEqual(pair);
 
+    // Nor does a snippet of that name in a branch the link is not in; one later in its own block still stands in.
+    const named = '{#snippet actionLink()}<b>x</b>{/snippet}';
+    for (const other of [`{#if a}${named}{/if}${cruet}`, `{#if a}${named}{:else}${cruet}{/if}`, `${cruet}{#if a}${named}{/if}`])
+      expect(propLinkPairs(code(other)), other).toEqual(pair);
+    for (const own of [`{#if a}${cruet}${named}{/if}`, `{#if a}${named}{#if b}${cruet}{/if}{/if}`])
+      expect(propLinkPairs(code(own)), own).toEqual([]);
+
     // Placed on a page, the header warns while its words show one number and its link dials another, and not once they
     // agree, for a deliberate label, or for the same number written another way.
     for (const source of [cruet, purlin]) {

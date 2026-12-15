@@ -422,7 +422,7 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
       const made = (name: string) =>
         !props.has(name) ||
         new RegExp(`\\{@const\\s+[^=}]*?(?<![\\w$])${name.replace(/\$/g, '\\$')}(?![\\w$])`).test(source) ||
-        new RegExp(`\\{#snippet\\s+${name.replace(/\$/g, '\\$')}\\s*[(<]`).test(source.replace(/<!--[\s\S]*?-->/g, ''));
+        snippetSeen(source, name, at);
       // One inside a block still shares its words or destination with the links outside it, so it is kept to count.
       if (inBlock(source, at)) out.push({ list: PROPS, text: word[1], link: dest[1], blocked: true });
       else if (!made(word[1]) && !made(dest[1])) out.push({ list: PROPS, text: word[1], link: dest[1] });
@@ -615,6 +615,24 @@ function ownProps(source: string): Set<string> {
   if (ownPropsCache.size >= 64) ownPropsCache.delete(ownPropsCache.keys().next().value!);
   ownPropsCache.set(source, out);
   return out;
+}
+
+/**
+ * Whether the markup at `at` sees a snippet of this name: one declared, before or after it, in a block (or a branch of
+ * one) that is open there, or outside every block. One in another branch stands in for nothing here.
+ */
+function snippetSeen(source: string, name: string, at: number): boolean {
+  const markup = source.replace(/<(script|style)\b[\s\S]*?<\/\1>|<!--[\s\S]*?-->/g, (c) => ' '.repeat(c.length));
+  const open: number[] = [];
+  const declared: number[][] = [];
+  let here: number[] | undefined;
+  for (const m of markup.matchAll(/\{([#:/])([a-z]+)(?:\s+([\w$]+))?/g)) {
+    if (m.index > at) here ??= [...open];
+    if (m[2] === 'snippet' && m[1] === '#' && m[3] === name) declared.push([...open]);
+    if (m[1] !== '#') open.pop();
+    if (m[1] !== '/') open.push(m.index);
+  }
+  return declared.some((d) => d.every((block, i) => (here ?? open)[i] === block));
 }
 
 /**
