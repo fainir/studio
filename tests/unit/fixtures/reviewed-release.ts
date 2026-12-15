@@ -52,7 +52,9 @@ export function writeReviewedRelease(
   root: string,
   { id = 'broadsheet', version = '1.0.0', theme = 'broadsheet', declared }: { id?: string; version?: string; theme?: HeroTheme; declared?: Declared } = {}
 ): { dir: string; digest: string } {
-  return writeSignedRelease(root, id, version, (c) => (c.componentId === 'hero.split' ? realHero(theme, c, declared) : c));
+  const name = `${id[0].toUpperCase()}${id.slice(1)}`;
+  const change = (c: ComponentDefinition) => (c.componentId === 'hero.split' ? realHero(theme, c, declared) : c);
+  return writeSignedRelease(root, id, version, change, () => ({ name }));
 }
 
 /** A release folder loaded as the app loads one installed from its signed file, or, with `dev`, a development build of it. */

@@ -1,9 +1,12 @@
 // Make it my own in the editor (#3478): where it is offered, why it is held, and the request the chat sends for it.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatContext, ProjectSnapshot } from '@shared/api';
+import type { ThemePack } from '@catalogue/pack';
 import type { ComponentDefinition } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { catalogueComponent, listThemes } from '@catalogue/index';
+import { declare, realHero } from './fixtures/reviewed-release';
+import { definitionHash } from '@shared/definition-hash';
 
 vi.stubGlobal('window', { builder: { project: { saveLocalState: async () => undefined }, platform: 'darwin' } });
 
@@ -68,6 +71,39 @@ describe('Make it my own in the editor (#3478)', () => {
     expect(lib.rebuildOffer(shown(), hero)).toEqual({ problem: null });
     expect(lib.rebuildSaid(shown(), hero)).toBe('');
     expect(lib.rebuildOffer(shown({ role: 'collaborator' }), hero)).toEqual({ problem: null });
+  });
+
+  it('follows another theme’s own review of its section, and the release loaded for it (#6330)', async () => {
+    const catalogue = (await load('../../src/catalogue/index')) as { registerPacks: (packs: ThemePack[], kept?: ThemePack[]) => void };
+    /** Broadsheet as installed: Foundation's split hero with Broadsheet's own in its place. */
+    const broadsheet = (version: string, change: (c: ComponentDefinition) => ComponentDefinition): ThemePack => {
+      const own = { pack: 'broadsheet', packVersion: version, componentId: 'hero.split' };
+      const hero = change(realHero('broadsheet', { ...theme('hero.split'), id: 'broadsheet.hero.split', provenance: own }));
+      return {
+        ...listThemes()[0],
+        id: 'broadsheet',
+        name: 'Broadsheet',
+        version,
+        digest: definitionHash(hero),
+        source: 'user',
+        components: [hero]
+      };
+    };
+    const reviewed = broadsheet('1.0.0', (c) => declare(c, 'reviewed'));
+    const hero = reviewed.components[0];
+    // Before the theme is here, after it is, and once an update changes the section: the one definition, asked again.
+    expect(lib.rebuildSaid(shown(), hero)).toContain('hasn’t been checked');
+    catalogue.registerPacks([...listThemes(), reviewed]);
+    expect(lib.rebuildSaid(shown(), hero)).toBe('');
+    const edited = { ...hero, source: `${hero.source}\n` };
+    expect(lib.rebuildSaid(shown(), edited)).toContain('differs from the one in its theme’s release');
+    const update = broadsheet('2.0.0', (c) => ({ ...c, source: `${c.source}\n`, rebuildReview: hero.rebuildReview }));
+    catalogue.registerPacks([...listThemes(), update]);
+    expect(lib.rebuildSaid(shown(), hero)).toContain('differs from the one in its theme’s release');
+    expect(lib.rebuildSaid(shown(), update.components[0])).toContain('hasn’t been checked');
+    // Kept for the project that is on it, the older release still says what it said.
+    catalogue.registerPacks([...listThemes(), update], [reviewed]);
+    expect(lib.rebuildSaid(shown(), hero)).toBe('');
   });
 
   it('is not shown where the AI isn’t, nor for what isn’t a theme’s code', () => {

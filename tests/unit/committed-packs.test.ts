@@ -1,6 +1,7 @@
 // The theme releases built from siteorigin/studio-themes and committed here (#997): they load as the app loads
 // them at startup and are the releases the lock pins, so a change to the pack format or the schema that stops them
 // loading fails here, under test:changed too (vitest.config.ts selects the whole suite when a release or the lock changes).
+import { rebuildImplementation } from '@shared/rebuild-review';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -354,6 +355,21 @@ describe('the committed theme releases', () => {
     expect(problems[0]).toMatch(
       /^resources\/packs\/foundation: its code reads CSS variables the theme contract refuses\. .*\(foundation\.tabs\.showcase\) line \d+: --so-color-brnd is not a token of this theme\. Did you mean --so-color-brand\?/
     );
+  });
+
+  it('refuse a release with a section that changed since it was reviewed for Make it my own (#6330)', async () => {
+    const root = committedCopy();
+    repin(root, 'foundation', (m) => {
+      const def = m.components.find((c) => c.componentId === 'hero.split')!;
+      def.rebuildReview = { implementation: rebuildImplementation(def) };
+    });
+    expect(await committedReleaseProblems(root)).toEqual([]);
+    repin(root, 'foundation', (m) => {
+      m.components.find((c) => c.componentId === 'hero.split')!.copyFields = ['heading'];
+    });
+    expect(await committedReleaseProblems(root)).toEqual([
+      expect.stringMatching(/^resources\/packs\/foundation: foundation's hero\.split changed since its rebuildReview: read it again/)
+    ]);
   });
 
   it('refuse a release whose checked code is not the code its pack.json records for plain HTML (#3810, #4980)', async () => {

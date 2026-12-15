@@ -3404,18 +3404,20 @@ export const INTERACTIONS: Interaction[] = [
     area: 'components',
     intent:
       'Make a theme section my own: the AI rebuilds it as a design I can edit without Developer mode, with the change I ask for (#3478)',
-    start: 'Business site, Components › a theme section’s preview, or the Inspector of a placed theme section',
+    start: 'A site on any first-party theme, Components › a theme section’s preview, or the Inspector of a placed theme section',
     routes: ['item:Inspector:Make it my own…'],
     outcome:
-      'A managed design of the author’s own that records the theme section it was made from, kept only once it shows on its own at phone and desktop widths, with nothing placed on the site moved and the original left as it is; one Undo takes it back; its card compares it with the original, and Edit and try again reopens its dialog with the change asked for; a section a design can’t reproduce (the header and footer, store, form, block, feed, media player and the reviewed Foundation exceptions) is shown disabled with why, and refused before any model is asked; the original’s preview compares it with the new design side by side',
+      'A managed design of the author’s own that records the theme section it was made from, kept only once it shows on its own at phone and desktop widths, with nothing placed on the site moved and the original left as it is; one Undo takes it back; its card compares it with the original, and Edit and try again reopens its dialog with the change asked for; a section a design can’t reproduce (the header and footer, store, form, block, feed, media player, and one its own theme’s review refuses) is shown disabled with why, as is one no one has reviewed, one changed since, and one the project changed, and each is refused before any model is asked; the original’s preview compares it with the new design side by side',
     scenario: 'Business starter · fake model and isolated preview',
     proof: [
+      { test: 'tests/e2e/make-it-my-own.mjs', kind: 'driver', step: 'made the author’s own from its preview in Components' },
+      { test: 'tests/e2e/make-it-my-own.mjs', kind: 'driver', step: 'and again from the Inspector of the hero on the page' },
+      { test: 'tests/unit/rebuild-review.test.ts', kind: 'unit' },
       { test: 'tests/unit/agent.test.ts', kind: 'unit' },
       { test: 'tests/unit/theme-rebuild.test.ts', kind: 'unit' },
       { test: 'tests/unit/theme-rebuild-offer.test.ts', kind: 'unit' },
       { test: 'tests/unit/theme-rebuild-browser.test.ts', kind: 'unit' }
-    ],
-    gaps: [{ missing: 'No e2e script makes a theme section the author’s own or compares the two in the preview', owner: 'components' }]
+    ]
   },
   {
     id: 'components.switch-to-your-version',
