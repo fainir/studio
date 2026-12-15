@@ -1809,7 +1809,10 @@ function restore(...args) {
 	const top0 = args.length >= 2 ? Number(args[1]) : NaN;
 	const numeric = Number.isFinite(left0) && Number.isFinite(top0);
 	const behavior = !numeric && typeof args[0] === 'object' ? args[0]?.behavior : undefined;
-	if (held && numeric) native.call(window, { left: left0, top: top0, behavior: 'instant' });
+	if (held && numeric) {
+		asked = { left: left0, top: top0 };
+		native.call(window, { left: left0, top: top0, behavior: 'instant' });
+	}
 	else native.apply(window, args);
 	// Held, only a smooth scroll asked for is smooth; after the holds, only an instant one is instant.
 	const instant = held ? behavior !== 'smooth' : behavior === 'instant';
@@ -1856,6 +1859,8 @@ function briefly() {
 
 // How long after a Back or Forward to another page the position it could not reach yet is still waited for.
 const REACH_MS = 3000;
+// Where SvelteKit last asked the page to scroll while held: the position it restores, if it restores one.
+let asked = null;
 // Ends the wait for that position, while there is one.
 let reaching = null;
 
@@ -1867,47 +1872,37 @@ function stopReaching() {
 /**
  * Content that arrives after the page is put in place, such as a collection's expanded results loading again
  * (#6431), can leave the page shorter than the visitor left it, so SvelteKit's restore stops at its end. Once the page
- * has grown enough, the position kept for the entry is put back, unless the visitor has moved the page themselves,
- * another navigation has begun, or it has taken too long. Only a page that stopped at its end, short of the position,
- * waits: one whose restore was turned off, or that got there, is left as it is.
+ * has grown enough, the position is put back, unless the visitor has moved the page themselves, another navigation
+ * has begun, or it has taken too long. A page that got there, or stopped anywhere but its end, is left as it is.
  */
-function reach(target) {
+function reach({ left, top }) {
 	stopReaching();
-	const left = Number(target?.x) || 0;
-	const top = Number(target?.y) || 0;
 	const root = document.scrollingElement ?? document.documentElement;
 	const farthest = () => root.scrollHeight - root.clientHeight;
 	if (top <= scrollY + 1 || scrollY < farthest() - 1) return;
+	// Looked at each frame rather than through a ResizeObserver, which a page root of a fixed height would never tell.
 	let frame = 0;
 	const check = () => {
-		frame = 0;
-		if (farthest() < top - 1) return;
+		if (farthest() < top - 1) {
+			frame = requestAnimationFrame(check);
+			return;
+		}
 		stopReaching();
 		native.call(window, { left, top, behavior: 'instant' });
 	};
-	const soon = () => {
-		if (!frame) frame = requestAnimationFrame(check);
-	};
-	const observer = new ResizeObserver(soon);
-	observer.observe(document.documentElement);
-	observer.observe(document.body);
-	// The visitor's own scrolling; a scroll event alone may be the page's restore or its growth.
-	const moved = (event) => event.isTrusted && stopReaching();
-	const keys = (event) => /^(?:Arrow(?:Up|Down|Left|Right)|Page(?:Up|Down)|Home|End| )$/.test(event.key) && moved(event);
+	// The visitor's own move; a scroll event alone may be the page's restore or its growth.
+	const keys = (event) => /^(?:Arrow(?:Up|Down|Left|Right)|Page(?:Up|Down)|Home|End|Tab| )$/.test(event.key) && stopReaching();
 	const inputs = ['wheel', 'touchstart', 'pointerdown'];
-	for (const type of inputs) addEventListener(type, moved, { capture: true, passive: true });
+	for (const type of inputs) addEventListener(type, stopReaching, { capture: true, passive: true });
 	addEventListener('keydown', keys, true);
-	addEventListener('pagehide', stopReaching);
 	const timer = setTimeout(stopReaching, REACH_MS);
 	reaching = () => {
-		observer.disconnect();
 		cancelAnimationFrame(frame);
 		clearTimeout(timer);
-		for (const type of inputs) removeEventListener(type, moved, { capture: true });
+		for (const type of inputs) removeEventListener(type, stopReaching, { capture: true });
 		removeEventListener('keydown', keys, true);
-		removeEventListener('pagehide', stopReaching);
 	};
-	soon();
+	frame = requestAnimationFrame(check);
 }
 
 export function keepHistoryScroll() {
@@ -1922,10 +1917,8 @@ export function keepHistoryScroll() {
 		settle();
 		stopReaching();
 		if (navigation?.type !== 'popstate' || !navigation.complete) return;
-		// Read now: once the page is in place, SvelteKit sets it to where the page got to.
-		const kept = navigation.to?.scroll;
-		const target = kept ? { x: kept.x, y: kept.y } : null;
 		const release = hold();
+		asked = null;
 		const done = () => {
 			release();
 			if (navigating === done) navigating = null;
@@ -1934,9 +1927,9 @@ export function keepHistoryScroll() {
 		navigation.complete.then(
 			() => {
 				// Only while this is still the latest navigation and the layout is still here.
-				const current = navigating === done && native;
+				const current = navigating === done;
 				done();
-				if (current && target) reach(target);
+				if (current && asked) reach(asked);
 			},
 			done
 		);
@@ -1955,17 +1948,24 @@ export function keepHistoryScroll() {
 		const shown = (event) => {
 			if (event.persisted) briefly();
 		};
+		// A navigation still under way as the page is left never reaches for its position in a page shown again.
+		const hidden = () => {
+			stopReaching();
+			settle();
+		};
 		// A browser that cannot say when a scroll ends counts every scroll as under way.
 		const ends = 'onscrollend' in window;
 		const scrolled = () => (moving = true);
 		const ended = () => (moving = !ends);
 		window.addEventListener('popstate', popped);
 		window.addEventListener('pageshow', shown);
+		window.addEventListener('pagehide', hidden);
 		window.addEventListener('scroll', scrolled, { passive: true });
 		window.addEventListener('scrollend', ended);
 		return () => {
 			window.removeEventListener('popstate', popped);
 			window.removeEventListener('pageshow', shown);
+			window.removeEventListener('pagehide', hidden);
 			window.removeEventListener('scroll', scrolled);
 			window.removeEventListener('scrollend', ended);
 			cancelCorrection();
