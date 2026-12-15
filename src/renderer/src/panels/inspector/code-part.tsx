@@ -35,6 +35,7 @@ import { EntrySourceNote } from '../CollectionListControls';
 import { entryAt } from '../../lib/entry-source';
 import { detailNote, rowDetailPlace } from './detail-note';
 import { picturePlaces } from '../../lib/picture-places';
+import { FeedEntriesSection } from './feed-entries';
 import { CodeImportantNote, codeDefault, Header, LEVEL, Section, type Tokens } from './chrome';
 import { SelectionActions, useDeletePartItems } from './selection-actions';
 import {
@@ -327,6 +328,7 @@ export function CodePartInspector({
           <EntrySourceNote state={state} selection={selection} />
         </Section>
       )}
+      <FeedEntriesSection state={state} selection={selection} styled={allowed !== null} />
       {(contentProps.length > 0 || itemFields.length > 0 || listAction || inside.length > 0 || pictures.length > 0) && (
         <Section
           {...(imageProps.length || linkProps.length || itemFields.length || listAction || inside.length || pictures.length

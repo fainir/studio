@@ -7190,6 +7190,9 @@ export const INTERACTIONS: Interaction[] = [
     start: 'Business starter, a Team collection shown on Home by the Team grid',
     routes: [
       'item:context-menu:* *',
+      'item:feed-entry-items:* *',
+      'item:feed-entry-items:<data>',
+      'item:feed-entry-items:* an entry in *…',
       'inspector:Content › Open ‹collection›',
       'inspector:Content › Add ‹entry›',
       'inspector:Content › an entry the list shows',
@@ -7221,6 +7224,11 @@ export const INTERACTIONS: Interaction[] = [
         test: 'tests/e2e/collection-jumps.mjs',
         kind: 'e2e',
         step: 'a double-click on a card’s name types nothing there, and says where it is changed, with the way to it'
+      },
+      {
+        test: 'tests/e2e/collection-jumps.mjs',
+        kind: 'e2e',
+        step: 'a title picked in a post feed leads to each entry the section lists, and Back to the title'
       },
       { test: 'tests/unit/collection-jumps.test.ts', kind: 'unit' },
       { test: 'tests/unit/collection-jumps-offer.test.ts', kind: 'unit' },
