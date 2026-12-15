@@ -32,7 +32,7 @@ export function editReach(state: ProjectState, edit: { ref: ElementRef; code?: C
   const part = `Shared ${owner.id}.`;
   if (!pages && !collections.length)
     return { short: 'on no published page', compact: 'on no published page', full: `${part} No published page shows it.` };
-  const places = [...(pages ? [shellPageNames(state, owner.id, 5, nodeId).all] : []), ...collections.map((c) => collectionReachText(c))];
+  const places = [...(pages ? [shellPageNames(state, owner.id, 12, nodeId).text] : []), ...collections.map((c) => collectionReachText(c))];
   // Category, tag and author pages show it too.
   const filtered = archivePages(state).filter((a) => a.term || a.authorId);
   places.push(...collections.filter((c) => filtered.some((a) => a.collectionId === c.id)).map((c) => `the ${c.name} archive pages`));
