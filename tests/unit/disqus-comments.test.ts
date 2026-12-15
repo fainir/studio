@@ -10,6 +10,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { RUNTIME_DIR, generateProject } from '@generator/index';
 import { commentClientFile, commentConsentHosts, commentServices } from '@generator/comments';
+import { consentPolicies } from '@generator/privacy-consent';
 import { checkCollectionComments, commentAdapter, commentOrigins } from '@shared/comments';
 import { quietRequest } from '@shared/integrations';
 import { projectHandover } from '../../src/main/handover';
@@ -66,6 +67,17 @@ describe('Where Disqus loads from', () => {
     expect(commentConsentHosts(journal(on()))).toEqual([['disqus', ...[...ORIGINS, forum].sort()].join(' ')]);
     expect(commentConsentHosts(journal(on('other')))).not.toEqual(commentConsentHosts(journal(on())));
     expect(commentServices(journal(on()))).toMatchObject([{ provider: 'disqus', name: 'Disqus' }]);
+  });
+
+  it('asks about Marketing again when it arrives on a site with advertising, and says it carries ads', () => {
+    const ads = (s: ProjectState) =>
+      applyOperations(s, [
+        { type: 'site.update', privacyConsent: true, integrations: { googleAds: { conversionId: 'AW-123456789' } } } as EditOperation
+      ]).state;
+    expect(consentPolicies(ads(journal(on()))).marketing).not.toBe(consentPolicies(ads(journal(null))).marketing);
+    const pages = [...generateProject(ads(journal(on()))).values()].join('\n');
+    expect(pages).toContain('advertising={true}');
+    expect(pages).toContain('const MARKETING = true;');
   });
 
   it('is sent nothing by hidden windows, under any name of its domains', () => {
