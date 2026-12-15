@@ -663,9 +663,23 @@ export interface PostImportPlan {
   pageText: Record<string, unknown>;
   /**
    * The words of the gallery a page's pictures go in, left empty, the longest caption its pictures take (0: none) and
-   * the fewest pictures it shows, and whether one can open full size; null when the design has none (see pageGalleryProps).
+   * the fewest pictures it shows, whether one can open full size, and whether a gallery of one picture can be shaped to
+   * the place it has in the page (#6291); null when the design has none (see pageGalleryProps).
    */
-  pageGallery: { props: Record<string, unknown>; captions: number; min: number; opens: boolean } | null;
+  pageGallery: {
+    props: Record<string, unknown>;
+    captions: number;
+    min: number;
+    opens: boolean;
+    /** The styles the design lets a gallery of one picture take for its place in the page (see loneGalleryStyles). */
+    shapes?: LoneGalleryControls;
+  } | null;
+  /**
+   * How many of the galleries the import names (`n_wpgallery1` on) the project's pages already have: the galleries it
+   * puts on new pages are named on from there, one name each across every page, never another page's (#6291). A section's
+   * own styles are written for its name, so two pages' galleries of one name would show each other's.
+   */
+  galleriesBefore?: number;
   /** The pictures the posts show that were found, to import as library images. */
   media: SourceMedia[];
   /** Pictures the posts show that were not found, with why, by post (and its key), and where each may be downloaded from (#2131). */
@@ -4544,8 +4558,15 @@ export function planPostImport(
     ...(translations ? { translations } : {}),
     ...(editions ? { editions } : {}),
     pageText: textSection ?? {},
+    ...(galleriesHere(state) ? { galleriesBefore: galleriesHere(state) } : {}),
     pageGallery: gallerySection
-      ? { props: gallerySection.props, captions: gallerySection.captions, min: gallerySection.min, opens: gallerySection.opens }
+      ? {
+          props: gallerySection.props,
+          captions: gallerySection.captions,
+          min: gallerySection.min,
+          opens: gallerySection.opens,
+          ...(gallerySection.shapes ? { shapes: gallerySection.shapes } : {})
+        }
       : null,
     media: source.media.filter((m) => used.has(m.key)),
     missing,
@@ -6039,7 +6060,15 @@ function pageGalleryProps(
   if (min > max) return null;
   const { action, link } = images.fields;
   const actions = action?.type === 'enum' ? action.options.map((o) => o.value) : [];
+  // A gallery of one picture is shaped to its place in the page (see loneGalleryStyles) only where the design lets its
+  // grid's columns and its pictures' shape be set, as the Inspector does.
+  const parts = def ? (state.components[def.id] ?? def).parts : undefined;
+  const offers = (part: string, control: string) => !!parts?.[part]?.styleControls?.includes(control);
+  const shapes: LoneGalleryControls | null = offers('grid', 'columns')
+    ? { ...(offers('image', 'aspectRatio') ? { shape: true as const } : {}) }
+    : null;
   return {
+    ...(shapes ? { shapes } : {}),
     props: Object.fromEntries(
       ['eyebrow', 'heading', 'lead'].filter((k) => Object.hasOwn(props, k) && props[k].type === 'string').map((k) => [k, ''])
     ),
@@ -6061,8 +6090,16 @@ function pageGalleryProps(
  */
 interface WidgetPlacer {
   place: (w: SourceWidget, record: boolean) => Array<Omit<PlannedWidget, 'at'>> | null;
-  /** Updating page `here`: whether it still has the sections the import made of `w`, widget by widget in order. */
-  keep: (w: SourceWidget) => 'kept' | 'text' | 'over';
+  /**
+   * Updating page `here`: whether it still has the sections the import made of `w`, widget by widget in order, and the
+   * heading the first of them shows when it has.
+   */
+  keep: (w: SourceWidget) => { kept: 'kept' | 'text' | 'over'; heading?: string };
+  /**
+   * The most characters of the heading right above `w` the first section it fills takes as its own (#6291): a list of
+   * posts with no heading of its own, which then moves with its heading; 0 when it takes none.
+   */
+  heads: (w: SourceWidget) => number;
   /** Says in `notes` how many of their pictures were left out. */
   noted: (notes: string[]) => void;
 }
@@ -6155,20 +6192,29 @@ function widgetPlacer(
   // A page with no block-editor section had its layouts come as its text (#3874): they take none of its allowance.
   const blockSections = !!here?.rootIds.some((id) => /^n_wpgb\d+$/.test(id));
   // One past the most sections a page is given was left out then, and is again (see planPageText).
-  const keep = (w: SourceWidget): 'kept' | 'text' | 'over' => {
-    if (w.blocks && !blockSections) return 'text';
+  const keep = (w: SourceWidget): { kept: 'kept' | 'text' | 'over'; heading?: string } => {
+    if (w.blocks && !blockSections) return { kept: 'text' };
     const would = place(w, false);
-    if (!would) return 'text';
+    if (!would) return { kept: 'text' };
     // As many of its sections as the page had room for then (see planPageText).
     const fit = sectionsThatFit(would, MAX_PAGE_WIDGETS - made);
-    if (!fit) return 'over';
+    if (!fit) return { kept: 'over' };
     const from = numbered[w.blocks ? 'gb' : 'so'];
     const ids = would.slice(0, fit).map((_, i) => importedWidgetNodeId(from + i, !!w.blocks));
     made += fit;
     numbered[w.blocks ? 'gb' : 'so'] += fit;
-    return here && ids.some((id) => here.rootIds.includes(id) && Object.hasOwn(here.nodes, id)) ? 'kept' : 'text';
+    if (!here || !ids.some((id) => here.rootIds.includes(id) && Object.hasOwn(here.nodes, id))) return { kept: 'text' };
+    const first = here.nodes[ids[0]];
+    const heading = first?.kind === 'instance' ? first.props?.heading : undefined;
+    return { kept: 'kept', ...(typeof heading === 'string' ? { heading } : {}) };
   };
-  return { place, keep, noted };
+  const heads = (w: SourceWidget): number => {
+    const first = place(w, false)?.[0];
+    if (first?.componentId !== POSTS_COMPONENT_ID || first.props.heading !== '') return 0;
+    const heading = definition(first.componentId)?.properties.heading;
+    return heading?.type === 'string' ? (heading.maxLength ?? DEFAULT_TEXT_MAX) : 0;
+  };
+  return { place, keep, noted, heads };
 }
 
 /** A prop no widget fills, empty: never the design's sample words, picture or link. Undefined leaves the design's own. */
@@ -6402,7 +6448,9 @@ function planPageText(
   // one gallery.
   // A run of pictures may take the heading above them as its first gallery's (#3654).
   const runs: Array<
-    { pictures: ImageBlock[]; heading?: RichBlock } | { text: RichBlock[] } | { widgets: Array<Omit<PlannedWidget, 'at'>> }
+    | { pictures: ImageBlock[]; heading?: RichBlock }
+    | { text: RichBlock[] }
+    | { widgets: Array<Omit<PlannedWidget, 'at'>>; heads: number; shows?: string }
   > = [];
   /** Where the pictures kept go when clicked, as read (#5976): none on a page already here, whose pictures stay its own. */
   const asRead = new Map<LinkValue, LinkValue>();
@@ -6488,10 +6536,12 @@ function planPageText(
         // A section the import made that the page still has is left as it is, and still parts the text, as it did
         // when the page was made, so each text section takes its own text. One it doesn't have (the widget went into
         // the text then, or the author removed it) comes as text.
-        const kept = place ? place.keep(w) : 'text';
+        const { kept, heading } = place ? place.keep(w) : { kept: 'text' as const, heading: undefined };
         if (kept === 'kept') {
           leftAsIs++;
-          runs.push({ widgets: [] });
+          // Its heading taken from the text, as when the page was made, only when the section still shows those words:
+          // a heading new to the source, or one changed there, stays in the text, never lost.
+          runs.push({ widgets: [], heads: place!.heads(w), ...(heading !== undefined ? { shows: heading } : {}) });
         } else if (kept === 'over') overAgain += w.sections.length;
         else {
           if (w.posts) unlistedHere++;
@@ -6512,7 +6562,7 @@ function planPageText(
         w.fallback.forEach(flow);
       } else {
         if (w.posts) listsOf.set(filled, w.posts);
-        runs.push({ widgets: filled });
+        runs.push({ widgets: filled, heads: place!.heads(w) });
       }
     }
   };
@@ -6559,7 +6609,12 @@ function planPageText(
     return headingMax === null ? text : withHeadingIds(read, text);
   };
   const parts = runs.map(
-    (r): { pictures: ImageBlock[]; heading?: RichBlock[] } | { text: RichBlock[] } | { widgets: Array<Omit<PlannedWidget, 'at'>> } =>
+    (
+      r
+    ):
+      | { pictures: ImageBlock[]; heading?: RichBlock[] }
+      | { text: RichBlock[] }
+      | { widgets: Array<Omit<PlannedWidget, 'at'>>; heads: number; shows?: string } =>
       'pictures' in r
         ? { pictures: r.pictures, ...(r.heading ? { heading: textOf([r.heading]) } : {}) }
         : 'widgets' in r
@@ -6567,7 +6622,9 @@ function planPageText(
               widgets: relisted(
                 r.widgets,
                 r.widgets.map((w) => ({ ...w, props: relinkProps(w.props, relink) }))
-              )
+              ),
+              heads: r.heads,
+              ...(r.shows !== undefined ? { shows: r.shows } : {})
             }
           : {
               text: textOf(r.text).flatMap((b) => {
@@ -6637,7 +6694,37 @@ function planPageText(
   // Past the most galleries a page is given, its pictures are left out. The text either side of pictures left out goes
   // on as one.
   // A gallery's heading is its first's (#3654), its words alone; with no gallery, it goes on in the text.
-  const laid: Array<{ text: RichBlock[] } | { galleries: RichText[] } | { widgets: Array<Omit<PlannedWidget, 'at'>> }> = [];
+  const laid: Array<{ text: RichBlock[] } | { galleries: RichText[] } | { widgets: Array<Omit<PlannedWidget, 'at'>>; took?: RichBlock }> =
+    [];
+  /**
+   * A list of posts with the section heading right above it in the text as its own (#6291): the heading heads the list,
+   * which an author moves or removes with it, rather than a text section holding the heading alone above the list. Only
+   * a heading of plain words, as a section's heading holds: one with a link, bold or italic words, or an ID other links
+   * name stays in the text. Updating, the list the import made is left as it is: the heading goes from the text only
+   * when the list still shows those words. The heading taken is kept with the list (`took`), for the text again when
+   * the page has no room for the list.
+   */
+  const headedList = (
+    before: typeof laid,
+    r: { widgets: Array<Omit<PlannedWidget, 'at'>>; heads: number; shows?: string }
+  ): { widgets: Array<Omit<PlannedWidget, 'at'>>; took?: RichBlock } => {
+    const last = before[before.length - 1];
+    const top = last && 'text' in last ? last.text[last.text.length - 1] : undefined;
+    if (!r.heads || !top || top.type !== 'h2' || !('spans' in top) || headingId(top)) return { widgets: r.widgets };
+    if (top.spans.some((s) => Object.keys(s).some((k) => k !== 'text'))) return { widgets: r.widgets };
+    const words = top.spans
+      .map((s) => s.text)
+      .join('')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!words || words.length > r.heads) return { widgets: r.widgets };
+    if (!r.widgets.length && r.shows !== words) return { widgets: r.widgets };
+    (last as { text: RichBlock[] }).text.pop();
+    if (!(last as { text: RichBlock[] }).text.length) before.pop();
+    if (!r.widgets.length) return { widgets: r.widgets };
+    const [first, ...rest] = r.widgets;
+    return { widgets: relisted(r.widgets, [{ ...first, props: { ...first.props, heading: words } }, ...rest]), took: top };
+  };
   let placed = 0;
   let over = 0;
   let headingsShortened = 0;
@@ -6647,7 +6734,7 @@ function planPageText(
     else if (blocks.length) laid.push({ text: [...blocks] });
   };
   for (const [at, r] of parts.entries()) {
-    if ('widgets' in r) laid.push(r);
+    if ('widgets' in r) laid.push(headedList(laid, r));
     else if ('text' in r) toText(r.text);
     else {
       const fit = shares[at].slice(0, Math.max(0, MAX_PAGE_GALLERIES - placed));
@@ -6693,7 +6780,12 @@ function planPageText(
     gaps.push(gap);
     texts++;
   };
-  run: for (const r of laid) {
+  run: for (let r of laid) {
+    // A list that has no room on the page gives back the heading it took (see headedList), which goes on as text.
+    if ('widgets' in r && r.took && !sectionsThatFit(r.widgets, MAX_PAGE_WIDGETS - filled.length)) {
+      unfilled += r.widgets.length;
+      r = { text: [r.took] };
+    }
     if ('widgets' in r) {
       // A widget's sections all come, or none: past the most a page is given, a later widget that fits still comes. Its
       // spare sections can stay out for the rest to come, each named in the notes (#6254).
@@ -6891,6 +6983,74 @@ function headedSections(
       `${shortened === 1 ? 'A heading in its text was' : `${shortened} headings in its text were`} shortened to the ${max} characters a section’s heading takes.`
     );
   return { sections: out, gaps: outGaps, widgets: widgets.map((w) => ({ ...w, at: moved[w.at] })) };
+}
+
+/** The highest number of a gallery the import named (`n_wpgallery{n}`) on any of the project's pages, 0 with none. */
+function galleriesHere(state: ProjectState): number {
+  let most = 0;
+  for (const page of Object.values(state.pages))
+    for (const id of Object.keys(page?.nodes ?? {})) {
+      const m = /^n_wpgallery(\d+)$/.exec(id);
+      if (m) most = Math.max(most, Number(m[1]));
+    }
+  return most;
+}
+
+/**
+ * The part a page's lone picture plays where it is in the page (#6291): the `lead` that opens it under its title, a
+ * `story` picture the text under it goes on from without a new heading, or a `supporting` one that closes a part,
+ * before a new heading, a section of a block-editor or Page Builder layout, or the page's end.
+ */
+type PictureRole = 'lead' | 'story' | 'supporting';
+function pictureRole(p: Pick<PlannedPage, 'sections' | 'widgets'>, at: number): PictureRole {
+  const widgetAt = (i: number) => (p.widgets ?? []).some((w) => w.at === i);
+  if (at === 0 && !widgetAt(0)) return 'lead';
+  const next = p.sections[at + 1];
+  return next && !widgetAt(at + 1) && !isGallerySection(next) && sectionHeading(next).heading === null ? 'story' : 'supporting';
+}
+
+/** The style controls a design's gallery offers that a gallery of one picture is shaped with (see loneGalleryStyles). */
+type LoneGalleryControls = { shape?: true };
+
+type LoneGalleryStyle = {
+  partId: 'grid' | 'image';
+  scope: 'base' | 'tablet' | 'desktop';
+  property: string;
+  value: string | number;
+};
+
+/**
+ * The styles a gallery of one picture takes for its part in the page (#6291), as an author would set them in the
+ * Inspector: a grid of one picture, not one picture in a row made for three. A lead and a story picture span the page's
+ * measure as a break in its text, a wide band, the lead's a little taller. A supporting picture keeps to half the
+ * measure, so it never outweighs the lead of a page. A portrait is never cut into a band: it keeps an upright shape at
+ * every width, at half the measure from tablets up. Phones otherwise keep the design's own shape, the picture already
+ * as wide as the text. Each width's styles are its own (tablet stops where desktop starts), and only the controls the
+ * design offers are set: without its pictures' shape, a picture still takes its columns. Its section's own
+ * space is left alone: a section with styles of its own never shares its space with the one above (as the design's
+ * sections of one tone do), so any set here would only add to it.
+ */
+function loneGalleryStyles(role: PictureRole, portrait: boolean, offered: LoneGalleryControls): LoneGalleryStyle[] {
+  const columns = (scope: LoneGalleryStyle['scope'], value: number): LoneGalleryStyle => ({
+    partId: 'grid',
+    scope,
+    property: 'columns',
+    value
+  });
+  const shape = (scope: LoneGalleryStyle['scope'], value: string): LoneGalleryStyle => ({
+    partId: 'image',
+    scope,
+    property: 'aspectRatio',
+    value
+  });
+  // Half the measure from tablets up for a portrait or a supporting picture, the whole of it otherwise.
+  const half = portrait || role === 'supporting';
+  const out: LoneGalleryStyle[] = [columns('base', 1), ...(half ? [columns('tablet', 2), columns('desktop', 2)] : [])];
+  if (!offered.shape) return out;
+  if (portrait) out.push(shape('base', '4/5'));
+  else if (role === 'supporting') out.push(shape('tablet', '3/2'), shape('desktop', '16/9'));
+  else out.push(shape('tablet', '16/9'), shape('desktop', role === 'lead' ? '16/9' : '2/1'));
+  return out;
 }
 
 /** A planned text section's heading (its first block, when that is a section heading) and the text under it. */
@@ -7387,12 +7547,12 @@ export function planOperations(
   // every one is made: the review checked the sets against the posts here.
   for (const l of plan.editions?.links ?? [])
     ops.push({ type: 'entry.update', collectionId: l.collectionId, entryId: l.entryId, linkTranslationTo: l.to } as EditOperation);
-  // The pages' text once every entry it may link to exists, a new page's galleries between its text sections (#2230),
-  // whose names count only them.
+  // The pages' text once every entry it may link to exists, a new page's galleries between its text sections (#2230).
+  // A new page's galleries are named across the whole import, after those the project has (see galleriesBefore).
+  let galleries = plan.galleriesBefore ?? 0;
   for (const p of pages) {
     const owner = { kind: 'page', id: p.pageId };
     let texts = 0;
-    let galleries = 0;
     // Its Page Builder sections (#2154) where they are among them, each picture the library's, or none when it could not be added.
     const filled = { so: 0, gb: 0 };
     const widgetsAt = (at: number) => {
@@ -7447,15 +7607,25 @@ export function planOperations(
         const click = link && link.type !== 'none' ? { action: 'link', link } : was !== undefined ? lost : {};
         return [{ image: { assetId: id, alt: b.alt }, ...(gallery?.captions && b.caption ? { caption: b.caption } : {}), ...click }];
       });
-      if (gallery && images.length && images.length >= gallery.min)
+      if (gallery && images.length && images.length >= gallery.min) {
+        const nodeId = importedGalleryNodeId(galleries++);
         ops.push({
           type: 'node.insert',
-          newNodeId: importedGalleryNodeId(galleries++),
+          newNodeId: nodeId,
           owner,
           componentId: PAGE_GALLERY_SECTION,
           props: { ...gallery.props, ...(heading !== null ? { heading } : {}), images }
         } as EditOperation);
-      else carried = heading;
+        // One picture is no grid of pictures: it takes the shape of its place in the page (#6291).
+        const lone = images.length === 1 ? assets.find((a) => a.id === images[0].image.assetId) : undefined;
+        if (gallery.shapes && images.length === 1)
+          for (const style of loneGalleryStyles(
+            pictureRole(p, at),
+            !!lone?.height && !!lone.width && lone.height > lone.width,
+            gallery.shapes
+          ))
+            ops.push({ type: 'node.setStyle', owner, nodeId, ...style } as EditOperation);
+      } else carried = heading;
     }
     widgetsAt(p.sections.length);
   }
