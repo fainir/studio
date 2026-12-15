@@ -34,6 +34,7 @@ import { unlinkedAt, unlinkedField, hideAt, unlinkedNote, hideButtonOp } from '.
 import { EntrySourceNote } from '../CollectionListControls';
 import { entryAt } from '../../lib/entry-source';
 import { detailNote, rowDetailPlace } from './detail-note';
+import { picturePlaces } from '../../lib/picture-places';
 import { CodeImportantNote, codeDefault, Header, LEVEL, Section, type Tokens } from './chrome';
 import { SelectionActions, useDeletePartItems } from './selection-actions';
 import {
@@ -55,6 +56,7 @@ import {
 } from './styling';
 import { focusName, openList, selectAndFocus } from './reveal';
 import { SectionLayoutNote } from './layout-note';
+import { PicturePlaces } from './picture-sources';
 import { OwnerScope, PartsButton } from './scopes';
 import { nodeAlive, propAlive, readProp, rowAlive } from './edits';
 
@@ -163,7 +165,7 @@ export function CodePartInspector({
   };
   // A picture the part's one SoImage shows as the placement holds it: a whole property, passed as it is, so its
   // description is the one visitors get. One of a group's or a list item's fields, or a copy the code changes
-  // (`{ ...photo, alt: '…' }`), is set in Content.
+  // (`{ ...photo, alt: '…' }`), is set in Content, where the part leads (see picturePlaces).
   const contentOf = (p: string) => {
     const image = p === partId ? partImage : codePartImage(def, p);
     return {
@@ -176,6 +178,8 @@ export function CodePartInspector({
     };
   };
   const own = contentOf(partId);
+  // A picture not offered here: the fields it can come from, each opened in the placement's Content (#6440).
+  const pictures = repeated || own.image.length ? [] : picturePlaces(state, def, inst, partId);
   // The parts its code shows inside it (a hero's Actions holds its buttons, #4934), each a step away. Where neither
   // shows once per item, what they show is set here too, so a wrapper is never a dead end, and a button its code
   // leaves out while its label is empty can be given one back.
@@ -323,9 +327,9 @@ export function CodePartInspector({
           <EntrySourceNote state={state} selection={selection} />
         </Section>
       )}
-      {(contentProps.length > 0 || itemFields.length > 0 || listAction || inside.length > 0) && (
+      {(contentProps.length > 0 || itemFields.length > 0 || listAction || inside.length > 0 || pictures.length > 0) && (
         <Section
-          {...(imageProps.length || linkProps.length || itemFields.length || listAction || inside.length
+          {...(imageProps.length || linkProps.length || itemFields.length || listAction || inside.length || pictures.length
             ? { title: 'Content', id: 'part-content' }
             : { title: 'Text', id: 'part-text' })}
           level={LEVEL}
@@ -401,6 +405,7 @@ export function CodePartInspector({
                 );
               })}
           </FieldHome>
+          {pictures.length > 0 && <PicturePlaces state={state} parent={parent} parentName={parentName} places={pictures} />}
           {ownList && !itemId && (
             <p className="muted insp-note">
               Each {itemLabel} has its own content. Click one on the page to change it, or open the list to edit them all.

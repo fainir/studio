@@ -3635,7 +3635,7 @@ export function codeImageList(def: ComponentDefinition): { prop: string; field: 
 }
 
 /** The value branches of an expression: each outcome of a `cond ? a : b` (nested too), or the expression itself. */
-function outcomes(whole: string): string[] {
+export function outcomes(whole: string): string[] {
   const expr = bare(whole);
   const top = (from: number, to: number, at: (i: number, c: string) => boolean | void) => {
     let depth = 0;

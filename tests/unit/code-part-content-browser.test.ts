@@ -675,4 +675,86 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
       await expect.poll(() => head.getAttribute('aria-expanded')).toBe('true');
     });
   });
+
+  describe('a picture its part can’t offer leads to where it is changed (#6440)', () => {
+    const image = { type: 'image' as const, label: 'Picture', default: { assetId: null, alt: '' } };
+    /** The locked project with a hero whose photograph takes turns with others, and a header logo shown as a copy. */
+    function locked() {
+      const st = structuredClone(state);
+      st.manifest.editingMode = 'content';
+      const at = st.pages[owner.id].nodes[hero.id] as InstanceNode;
+      const photo = at.props.image as ImageValue;
+      const def = st.components[hero.definitionId];
+      def.source = def
+        .source!.replace(/<SoImage\b[\s\S]*?\{image\}/, (tag) => tag.replace('{image}', 'image={slide}'))
+        .replace(
+          '</script>',
+          '\tconst slides = $derived([image, ...moreImages.map((item) => item.image)]);\n\tconst slide = $derived(slides[0]);\n</script>'
+        );
+      def.properties.moreImages = { type: 'list', label: 'More photographs', itemLabel: 'Photograph', default: [], fields: { image } };
+      at.props.moreImages = [
+        { id: 'i_one', image: { ...photo, alt: 'One' } },
+        { id: 'i_two', image: { ...photo, alt: 'Two' } }
+      ];
+      const header = Object.values(st.site.shell.header.nodes).find((n): n is InstanceNode => n.kind === 'instance')!;
+      const bar = st.components[header.definitionId];
+      bar.source = bar.source!.replace(/class=\{`so-header__logo[^`]*`\}/, "class={['so-header__logo', so_o?.logo]}");
+      expect(bar.source).toContain('so_o?.logo');
+      bar.parts.logo = { ...Object.values(bar.parts)[0], nodeId: 'logo', label: 'Logo' };
+      header.props.logo = { ...photo, alt: 'Harbour' };
+      return { st, header, photo };
+    }
+    const content = () => page.locator('[data-section="part-content"]');
+    const selected = () => page.evaluate(() => (globalThis as unknown as { marked: () => { selection: unknown } }).marked().selection);
+    /** The field keyboard focus is in, and the control it is on. */
+    const focused = () =>
+      page.evaluate(() => {
+        type El = { textContent: string; closest: (s: string) => { id: string; dataset: Record<string, string> } | null };
+        const el = (globalThis as unknown as { document: { activeElement: El } }).document.activeElement;
+        return { field: el.closest('[data-field]')?.dataset.field, row: el.closest('[id^="list-item-"]')?.id, text: el.textContent.trim() };
+      });
+
+    it('offers each photograph a part takes turns showing, and changes only the one chosen, with the design locked', async () => {
+      const { st, photo } = locked();
+      // The author keeps Content closed: the way there opens it.
+      await page.evaluate(() => (globalThis as unknown as { localStorage: Storage }).localStorage.setItem('section:content', '0'));
+      await show(part('media'), st, 'part-content');
+      expect((await content().locator('.insp-picture-places button').allInnerTexts()).map((t) => t.trim())).toEqual([
+        st.components[hero.definitionId].properties.image.label,
+        'More photographs, photograph 1',
+        'More photographs, photograph 2'
+      ]);
+      expect(await content().locator('.insp-picture-places img').count()).toBe(3);
+      await content().getByRole('button', { name: 'More photographs, photograph 2' }).click();
+      await expect.poll(focused).toMatchObject({ field: 'image', row: 'list-item-i_two' });
+      expect(await selected()).toEqual(section);
+      const row = page.locator('#list-item-i_two');
+      const description = row.getByLabel('Alt text', { exact: true });
+      await description.fill('The harbour at dusk');
+      await description.blur();
+      expect(await sent()).toEqual([
+        {
+          type: 'instance.setProp',
+          owner,
+          nodeId: hero.id,
+          prop: 'moreImages',
+          itemId: 'i_two',
+          field: 'image',
+          value: expect.objectContaining({ assetId: photo.assetId, alt: 'The harbour at dusk' })
+        }
+      ]);
+    });
+
+    it('leads from the shared header’s logo to its Change, in the same shared header', async () => {
+      const { st, header } = locked();
+      const shell = { kind: 'shell' as const, id: 'header' as const };
+      await show({ owner: shell, instancePath: [header.id], nodeId: 'logo', partId: 'logo' }, st, 'part-content');
+      const ways = content().locator('.insp-picture-places button');
+      expect(await ways.count()).toBe(1);
+      await ways.click();
+      await expect.poll(focused).toMatchObject({ field: 'logo' });
+      expect(await selected()).toEqual({ owner: shell, instancePath: [], nodeId: header.id });
+      expect(await page.locator('[data-field="logo"]').getByRole('button', { name: 'Change…', exact: true }).count()).toBe(1);
+    });
+  });
 });
