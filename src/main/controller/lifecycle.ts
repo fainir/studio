@@ -2141,7 +2141,7 @@ export class ProjectLifecycle {
     if (!existsSync(join(dir, MANIFEST_FILE))) {
       // A project folder that lost only its manifest, with saved versions that can still be read, is a damaged project
       // (#6370): offered those versions to restore from, as for a manifest that can't be read. Nothing is written to see.
-      const lost = await this.lostManifest(dir);
+      const lost = await this.lostManifest(dir, abort.signal);
       if (abort.signal.aborted) return { ok: false };
       if (lost) return lost;
       // A file dropped on Welcome that Import reads as a WordPress site starts a new project from it (#3698).
@@ -2400,17 +2400,20 @@ export class ProjectLifecycle {
   /**
    * The answer for folder `dir` with no manifest (#6370): a damaged project when it holds saved versions that can be
    * read, offered to restore from; null for anything else (a file, an ordinary folder, a project whose versions are gone
-   * or can't be read), which is answered as before. Only read.
+   * or can't be read), which is answered as before. Only read, and nothing is offered once `signal` has called it off.
    */
-  private async lostManifest(dir: string): Promise<OpenResult | null> {
+  private async lostManifest(dir: string, signal: AbortSignal): Promise<OpenResult | null> {
     const folder = await fs.stat(dir).then(
       (s) => s.isDirectory(),
       () => false
     );
-    if (!folder) return null;
+    if (!folder || signal.aborted) return null;
     const real = canonicalDir(dir);
+    // Only a folder with a list of saved versions of its own, a file (never a link or a pipe), is looked at further.
+    const index = await fs.lstat(join(real, LOCAL_DIR, 'versions', 'versions.json')).catch(() => null);
+    if (!index?.isFile() || signal.aborted) return null;
     const versions = await repairVersions(real).catch(() => []);
-    if (!versions.length) return null;
+    if (!versions.length || signal.aborted) return null;
     const missing = `${MANIFEST_FILE} is missing from this project’s folder`;
     return this.damagedProject(
       real,

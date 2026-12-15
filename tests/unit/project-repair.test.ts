@@ -285,17 +285,20 @@ describe('a project whose manifest is missing (#6370)', () => {
     expect((await s.apply({ operations: [{ type: 'site.update', description: 'First' }] }, { label: 'First' })).ok).toBe(true);
     const one = await s.saveVersion('One');
     expect(one.ok).toBe(true);
+    expect((await s.apply({ operations: [{ type: 'site.update', description: 'Live' }] }, { label: 'Live' })).ok).toBe(true);
     await s.close();
-    const manifest = readFileSync(join(dir, MANIFEST), 'utf8');
+    const id = projectIdIn(dir);
+    expect(id).toMatch(/\S/);
     rmSync(join(dir, MANIFEST));
-    return { dir, one: one.id!, id: (JSON.parse(manifest) as { id: string }).id };
+    return { dir, one: one.id!, id };
   }
+  const projectIdIn = (dir: string) => (JSON.parse(readFileSync(join(dir, MANIFEST), 'utf8')) as { projectId: string }).projectId;
   const choose = async (path: string) => {
     const { dialog } = await import('electron');
     vi.mocked(dialog.showOpenDialog).mockResolvedValue({ canceled: false, filePaths: [path] });
   };
 
-  it('offers its readable versions to Find folder…, Open project… and a folder opened by name, and restores it', async () => {
+  it('offers its readable versions to Find folder…, Open project…, a drop and a folder opened by name, and restores it', async () => {
     const { dir, one, id } = await manifestless();
     const c = new Controller(() => null);
     const offered = (r: Awaited<ReturnType<typeof c.open>>) => {
@@ -307,11 +310,14 @@ describe('a project whose manifest is missing (#6370)', () => {
     offered(await c.open(undefined, { folder: true, replaces: dir }));
     offered(await c.open(undefined, { folder: true }));
     offered(await c.open(dir));
+    offered(await c.open(dir, { dropped: true }));
+    // Open Recent still finds its entry missing, and looks for it with Find folder…, which offers the versions.
+    expect(await c.open(dir, { recent: true })).toEqual({ ok: false, missing: true });
     // Offering it changed nothing in the folder.
     expect(existsSync(join(dir, MANIFEST))).toBe(false);
     expect(await c.repairDamaged(dir, one)).toMatchObject({ ok: true, name: 'One' });
     // The project comes back as itself, by its own ID, and opens.
-    expect((JSON.parse(readFileSync(join(dir, MANIFEST), 'utf8')) as { id: string }).id).toBe(id);
+    expect(projectIdIn(dir)).toBe(id);
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     expect(c.session?.state.site.description).toBe('First');
     await c.close();
