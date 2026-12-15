@@ -5,10 +5,9 @@
  * computed value is the value the row would set are measured: a width or height computes to the box's used size, not
  * the rule that sizes it, so those keep saying where their look comes from.
  */
-import { toHex6 } from '@shared/color';
+import { parseColor, toHex6, type Rgba } from '@shared/color';
 import type { StylePropDef } from '@shared/styles';
 import type { ResponsiveStyles } from '@shared/types';
-import { resolveCssColor } from './color';
 
 /** Each measured style property, by the CSS property the page computes for it. */
 export const MEASURED_DEFAULTS: Readonly<Record<string, string>> = {
@@ -66,9 +65,17 @@ const px = (v: string) => {
   return m ? `${Number(Number(m[1]).toFixed(2))}px` : v;
 };
 
+/** A colour as a browser computes it, where a mixed one is written `color(srgb 0.1 0.2 0.3 / 0.5)`. */
+function computedColor(value: string): Rgba | null {
+  const m = /^color\(srgb ([-+\d.e]+) ([-+\d.e]+) ([-+\d.e]+)(?: \/ ([-+\d.e]+))?\)$/.exec(value);
+  if (!m) return parseColor(value);
+  const [r, g, b, a] = [m[1], m[2], m[3], m[4] ?? '1'].map((n) => Math.min(1, Math.max(0, Number(n))));
+  return [r, g, b, a].every(Number.isFinite) ? { r: r * 255, g: g * 255, b: b * 255, a } : null;
+}
+
 /** A computed colour as its hex, with its opacity where it has one. */
 function colorText(value: string): string | undefined {
-  const c = resolveCssColor(value);
+  const c = computedColor(value);
   if (!c) return undefined;
   return c.a < 1 ? `${toHex6(c)} at ${Math.round(c.a * 100)}%` : toHex6(c);
 }
@@ -114,7 +121,7 @@ function measuredFill(values: Record<string, string>): Measured | undefined {
   const color = values[MEASURED_DEFAULTS.background]?.trim();
   const image = values[FILL_IMAGE]?.trim();
   if (!color || !image) return undefined;
-  const solid = resolveCssColor(color);
+  const solid = computedColor(color);
   if (!solid) return undefined;
   // A picture's address may hold any words, a gradient's included.
   const layers = image.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '');

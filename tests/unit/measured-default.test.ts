@@ -112,6 +112,8 @@ describe('the fill a background row inherits', () => {
 
   it('names a solid fill by its hex, with its swatch', () => {
     expect(fill('rgb(16, 86, 83)')).toEqual({ text: '#105653', color: 'rgb(16, 86, 83)' });
+    expect(fill('color(srgb 0.0627451 0.337255 0.32549)')?.text).toBe('#105653');
+    expect(fill('color(srgb 0.0627451 0.337255 0.32549 / 0.5)')?.text).toBe('#105653 at 50%');
     expect(fill('rgba(16, 86, 83, 0.5)')).toEqual({ text: '#105653 at 50%', color: 'rgba(16, 86, 83, 0.5)' });
   });
 

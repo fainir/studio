@@ -55,7 +55,7 @@ function settling(el) {
  * The computed value of each CSS property named, on the element `desc` finds where it first shows (one hidden at this
  * width is still read), or null when the page has no such element. A name that is not a plain CSS property is skipped,
  * and a value too long to show is left out. `hovered` says the pointer is on that
- * element or anywhere in its component, whose hover rules (a card's, for the button in it) may then be giving its look.
+ * element or anywhere in the section around it, whose hover rules (a card's, for the button in it) may then be giving its look.
  */
 export function computedOf(desc, names) {
   const all = findAll(desc);
@@ -69,8 +69,12 @@ export function computedOf(desc, names) {
   const values = {};
   for (const name of (Array.isArray(names) ? names : []).slice(0, MAX_NAMES)) {
     if (typeof name !== 'string' || !NAME.test(name)) continue;
-    const value = (ends.get(name) ?? cs.getPropertyValue(name)).trim();
+    let value = (ends.get(name) ?? cs.getPropertyValue(name)).trim();
+    // A picture written into its own address still says it is a picture, without the address.
+    if (value.length > MAX_VALUE) value = value.replace(/"(?:[^"\\]+|\\.)*"/g, '""');
     if (value.length <= MAX_VALUE) values[name] = value;
   }
-  return { values, hovered: (el.closest('[data-so-node]') ?? el).matches(':hover') };
+  let around = el;
+  for (let e = el.closest('[data-so-node]'); e; e = e.parentElement?.closest('[data-so-node]')) around = e;
+  return { values, hovered: around.matches(':hover') };
 }

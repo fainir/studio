@@ -1261,7 +1261,7 @@ export function StyleControls({
           if (got?.hovered) {
             if (!held) setMeasuredNow({ key: sampleFor, values: withoutFill(got.values) });
             held = true;
-            return read(tries);
+            return read(5);
           }
           if (!got && held) return void (tries > 1 && read(tries - 1));
           setMeasuredNow(got ? { key: sampleFor, values: got.values } : null);

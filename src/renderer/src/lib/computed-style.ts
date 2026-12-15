@@ -11,7 +11,7 @@ export type ComputedStyleReader = (names: string[]) => Promise<ComputedReading |
 export interface ComputedReading {
   values: Record<string, string>;
   revision: number | null;
-  /** The pointer was on the element's component, so what the element computed may be its hovered look. */
+  /** The pointer was on the element or in the section around it, so what the element computed may be its hovered look. */
   hovered?: boolean;
 }
 
