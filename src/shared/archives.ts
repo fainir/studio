@@ -153,9 +153,15 @@ export function isTermArchiveAddress(prefix: string, route: string, folders: rea
  * lists fewer (#6384).
  */
 export function isLaterArchivePage(prefix: string, route: string): boolean {
-  if (!route.toLowerCase().startsWith(prefix.toLowerCase())) return false;
-  if (/^page\/(?:[2-9]|[1-9]\d{1,8})\/$/.test(route.slice(prefix.length).toLowerCase())) return true;
-  return (authorArchiveTail(prefix, route)?.page ?? 1) > 1;
+  return isLaterIndexPage(prefix, route) || (authorArchiveTail(prefix, route)?.page ?? 1) > 1;
+}
+
+/** Whether `route` is a later page (from 2, as the archive numbers one) of the index of a collection at `prefix`. */
+export function isLaterIndexPage(prefix: string, route: string): boolean {
+  return (
+    route.toLowerCase().startsWith(prefix.toLowerCase()) &&
+    /^page\/(?:[2-9]|[1-9]\d{1,8})\/$/.test(route.slice(prefix.length).toLowerCase())
+  );
 }
 
 /**

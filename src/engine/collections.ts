@@ -573,7 +573,8 @@ function keepArchiveAddresses(
     return folder !== undefined && folder !== 'page' && !folders.includes(folder);
   };
   // An address an export delivered for the archive, with a page of it there as it moved, follows that page, as any
-  // delivered address does: an old address kept there behind it for a term that had it before (#5734) gives way.
+  // delivered address does: an old address kept there behind it for a term that had it before (#5734), or for a page
+  // the series had given up (#6384), gives way.
   const shown = new Set(before.filter((p) => !p.authorId).map((p) => p.route.toLowerCase()));
   const follow = (r: SiteRedirect): SiteRedirect[] => {
     if (typeof r.to !== 'string') return [r];
@@ -592,7 +593,7 @@ function keepArchiveAddresses(
     const gives =
       typeof r.from === 'string' &&
       shown.has(r.from.toLowerCase()) &&
-      isTermArchiveAddress(from, r.from, read) &&
+      isRetiringArchiveAddress(from, r.from, read) &&
       publishedArchiveAt(state, r.from) === collectionId;
     // An imported old site's is set aside (#5961), still following the page it leads to.
     if (gives) return withoutAddress(r).flatMap(follow);
@@ -649,6 +650,9 @@ function keepArchiveAddresses(
     if ((held && !ownAlias) || others.has(to.toLowerCase())) continue;
     // An old address kept there before keeps how it was sent on (temporary, a query, a section).
     const was = list.find((r) => isKeptAlias(r) && r.archiveOf === collectionId && r.from.toLowerCase() === route);
+    // A later page kept by hand once the author's series gave it up keeps leading where it was sent (#6384): only one a
+    // move kept, leading to the same page, is replaced.
+    if (was && at.page > 1 && !((authorArchiveTail(prefix, splitRedirectTarget(was.to).path)?.page ?? 1) > 1)) continue;
     const target = was ? splitRedirectTarget(was.to as string) : { query: '', hash: '' };
     moves.push({
       from: route,

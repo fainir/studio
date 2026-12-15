@@ -11,8 +11,17 @@ import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
 import { liveRedirects, resolveRedirects, traceRedirect } from '@shared/redirects';
 import { publishedState } from '@engine/published-state';
+import { withPublished } from '@shared/published';
+import { deliveredEntries } from '@shared/collections';
+import { deliveredArchives } from '@shared/archives';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
+/** The project once the website has been exported as it is now. */
+function exported(s: ProjectState): ProjectState {
+  const live = publishedState(s);
+  return { ...s, published: withPublished(s.published, live, deliveredEntries(live), deliveredArchives(live)) ?? s.published };
+}
+const move = (route: string) => ({ type: 'collection.update', collectionId: 'posts', route }) as EditOperation;
 const sent = (s: ProjectState) => Object.fromEntries(liveRedirects(publishedState(s)).map((r) => [r.from, r.to]));
 const add = (from: string, to: string, extra: Record<string, unknown> = {}) =>
   ({ type: 'redirect.add', from, to, ...extra }) as EditOperation;
@@ -133,5 +142,30 @@ describe('a later page the archive no longer has', () => {
     const gone = run(crossed, perPage(12));
     expect(resolveRedirects(gone, 'website').problems.filter((p) => p.kind === 'loop' || p.kind === 'self')).toEqual([]);
     expect(sent(gone)).toEqual({});
+  });
+
+  it('keeps an author’s later page leading where it was sent when the collection moves with author pages off', () => {
+    const kept = run(exported(journal()), perPage(12), add('/journal/author/ana/page/2/', '/journal/author/ana/'));
+    const moved = run(kept, { type: 'collection.update', collectionId: 'posts', authorArchives: false } as EditOperation, move('/notes/'));
+    const on = run(moved, { type: 'collection.update', collectionId: 'posts', authorArchives: true } as EditOperation);
+    expect(sent(on)).toMatchObject({ '/journal/author/ana/page/2/': '/notes/author/ana/' });
+    expect(traceRedirect(on, '/journal/author/ana/page/2/')?.end).toMatchObject({ kind: 'archive', to: '/notes/author/ana/' });
+  });
+
+  it('gives way to the page itself when an export delivered it again before the collection moves', () => {
+    const kept = run(journal(), perPage(12), add('/journal/page/2/', '/journal/'));
+    const moved = run(exported(run(kept, perPage(1))), move('/notes/'));
+    expect(sent(moved)).toMatchObject({ '/journal/page/2/': '/notes/page/2/' });
+  });
+
+  it('leaves an author’s old addresses leading on through each other, as before', () => {
+    // An old address elsewhere leading to Ana's page 2, where one the collection keeps leads to her first page.
+    const s = run(
+      journal(),
+      perPage(12),
+      add('/journal/author/ana/page/2/', '/journal/author/ana/'),
+      add('/old/ana/', '/journal/author/ana/page/2/', { archiveOf: 'posts' })
+    );
+    expect(traceRedirect(s, '/old/ana/')?.end).toMatchObject({ kind: 'archive', to: '/journal/author/ana/' });
   });
 });
