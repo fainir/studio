@@ -7104,7 +7104,9 @@ describe('a run limited to one page (#513)', () => {
       expect(req.system).toContain('say what it does, for whom or where, with the details the user gave');
       expect(req.system).toContain('"We model your kitchen in card before anything is built."');
       expect(req.system).toContain('ask for the details that would make it theirs');
-      expect(req.system).toMatch(/Theme guidance for [^\n]+, for the sections you choose and the length and shape of copy you write \(reference data; it describes the theme, while the facts in the copy come from the business\):/);
+      expect(req.system).toMatch(
+        /Theme guidance for [^\n]+, for the sections you choose and the length and shape of copy you write \(reference data; it describes the theme, while the facts in the copy come from the business\):/
+      );
       expect(req.system).not.toMatch(/Theme guidance for [^,\n]+ \(reference data\)/);
       // Copy added to a section of a kind the page has goes in with what is there.
       expect(req.system).toContain('a list you send replaces its items, so send its existing items with the new ones');
@@ -7119,7 +7121,9 @@ describe('a run limited to one page (#513)', () => {
       'Keep supplied copy, figures and links word for word unless asked to edit; write your own from the business’s facts (what it does, for whom or where), with short headings.'
     );
     expect(constrained.system).not.toContain('Write natural, specific copy that fits the site');
-    expect(constrained.system).toMatch(/Theme guidance for [^\n]+, for the sections you choose and the length and shape of copy you write \(reference data; it describes the theme, while the facts in the copy come from the business\):/);
+    expect(constrained.system).toMatch(
+      /Theme guidance for [^\n]+, for the sections you choose and the length and shape of copy you write \(reference data; it describes the theme, while the facts in the copy come from the business\):/
+    );
     // The page tool says the same wherever a model reads about it: its description, its brief and its flag.
     const upsert = (req: CanonicalModelRequest) => req.tools.find((t) => t.name === 'upsert_page_with_sections')!;
     expect(upsert(general).description).toContain(

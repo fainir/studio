@@ -18,12 +18,12 @@ nothing, however well it reads.
 It says what this business does, for whom or where, using the details the owner gave: a place, a service, a step, a
 price, a name, a way of working. Each heading should fit this business and no other.
 
-| The business, as the owner describes it | A line that could be anyone's | A line that is theirs |
-|---|---|---|
-| An interior designer in Millbrook who models every room in card before it is built | Beautiful homes designed around you | We model your kitchen in card before anything is built |
-| A WordPress plugin company whose plugin adds contact forms that block spam without a CAPTCHA | Powerful tools for your website | Contact forms for WordPress that block spam without a CAPTCHA |
-| A bakery on Station Road, open from 6 am | Baked fresh with love every day | Our Station Road bakery opens at 6 am |
-| A physiotherapist who treats runners, from small injuries to race preparation | Helping you feel your best | Physiotherapy for runners, from small injuries to race day |
+| The business, as the owner describes it                                                      | A line that could be anyone's       | A line that is theirs                                         |
+| -------------------------------------------------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------- |
+| An interior designer in Millbrook who models every room in card before it is built           | Beautiful homes designed around you | We model your kitchen in card before anything is built        |
+| A WordPress plugin company whose plugin adds contact forms that block spam without a CAPTCHA | Powerful tools for your website     | Contact forms for WordPress that block spam without a CAPTCHA |
+| A bakery on Station Road, open from 6 am                                                     | Baked fresh with love every day     | Our Station Road bakery opens at 6 am                         |
+| A physiotherapist who treats runners, from small injuries to race preparation                | Helping you feel your best          | Physiotherapy for runners, from small injuries to race day    |
 
 The right-hand lines are plain. Each one works because it carries a fact about the business, and each fact is one the
 owner gave: a good line adds nothing the left-hand column doesn't say.

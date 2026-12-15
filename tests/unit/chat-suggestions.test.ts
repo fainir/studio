@@ -401,7 +401,9 @@ describe('starters for a selection', () => {
       'Link the Button to the “お問い合わせ” page and reword it to match'
     );
     // A link to an address outside the site has no page to name.
-    expect(texts(picked(state, link({ type: 'url', target: 'https://example.com' })))[0]).toBe('Reword the Button to say what happens next');
+    expect(texts(picked(state, link({ type: 'url', target: 'https://example.com' })))[0]).toBe(
+      'Reword the Button to say what happens next'
+    );
   });
 
   it('names where a shared or component element lives, and only suggests copy for a section that has some', () => {
@@ -438,9 +440,13 @@ describe('starters for a selection', () => {
     // Anything else in them still says where it is, whatever it is called.
     state.site.shell.footer.nodes.n_note = { id: 'n_note', kind: 'text', tag: 'p', text: 'Open daily' };
     state.site.shell.footer.rootIds.push('n_note');
-    expect(texts(picked(state, { ...footer, nodeId: 'n_note' }))[0]).toBe('Rewrite the Text in the site footer to be specific to my business');
+    expect(texts(picked(state, { ...footer, nodeId: 'n_note' }))[0]).toBe(
+      'Rewrite the Text in the site footer to be specific to my business'
+    );
     state.site.shell.footer.nodes.n_note.name = 'Footer';
-    expect(texts(picked(state, { ...footer, nodeId: 'n_note' }))[0]).toBe('Rewrite the Footer in the site footer to be specific to my business');
+    expect(texts(picked(state, { ...footer, nodeId: 'n_note' }))[0]).toBe(
+      'Rewrite the Footer in the site footer to be specific to my business'
+    );
     const section = Object.values(state.pages[home].nodes).find((n): n is InstanceNode => n.kind === 'instance')!;
     expect(texts(picked(state, onPage(home, section.id)))[0]).toBe('Rewrite the text in the Section to be specific to my business');
     // An empty section is filled before it is polished.
@@ -875,10 +881,8 @@ describe('selection starters follow the component the element belongs to', () =>
     };
     const asks = (target: LinkNode['link']) => texts(starters(third.state, home, { selection: link(target) }));
     expect(asks({ type: 'page', target: keepers })[0]).toBe('Reword the Button so it clearly leads to the “Keepers” page');
-    expect(asks({ type: 'page', target: 'pg_deleted' })).toEqual([
-      'Reword the Button to say what happens next',
-      'Shorten the Button so it is easier to scan'
-    ]);
+    // A button whose page is gone, or that leads nowhere, has no next step to name: the model would invent one.
+    expect(asks({ type: 'page', target: 'pg_deleted' })).toEqual(['Shorten the Button so it is easier to scan']);
     expect(asks({ type: 'url', target: 'https://example.com' })).toEqual([
       'Reword the Button to say what happens next',
       'Shorten the Button so it is easier to scan'
@@ -900,7 +904,7 @@ describe('selection starters follow the component the element belongs to', () =>
           selection: { owner: { kind: 'page', id: only.site.homePageId }, instancePath: [], nodeId: 'n_link' }
         })
       )
-    ).toEqual(['Reword the Button to say what happens next', 'Shorten the Button so it is easier to scan']);
+    ).toEqual(['Shorten the Button so it is easier to scan']);
     void second;
   });
 

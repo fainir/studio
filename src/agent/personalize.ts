@@ -53,8 +53,8 @@ export function personalizePrompt(input: PersonalizeInput): string {
   const { name, language, brief, target } = input;
   const { fields } = target;
   // Each field's length, never its words: the starter's words are another business's, and its fields' names say what
-  // each is for (docs/site-copy.md).
-  const now = fields.map((f) => `- ${f}: ${[...(target.current[f] ?? '')].length} characters`).join('\n');
+  // each is for (docs/site-copy.md). Counted as the draft's limits are (fieldsOf), so the two agree.
+  const now = fields.map((f) => `- ${f}: ${(target.current[f] ?? '').length} characters`).join('\n');
   const want = fields.map((f) => `- "${f}": ${NAMES[f]}, at most ${PERSONALIZE_LIMITS[f]} characters`).join('\n');
   return [
     `Business name: ${JSON.stringify(name)}`,

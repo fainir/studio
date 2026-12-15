@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { briefIn } from '@agent/brief';
+import { briefIn, withBrief } from '@agent/brief';
 import {
   codedChecks,
   combineVerdict,
@@ -826,20 +826,32 @@ describe('copy the run wrote itself', () => {
 
   it('is judged against the project brief the run was given, which the judge reads as the author’s', () => {
     const t = trajectory('Write a heading for the home page', [
-      { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'Saturday bike repair classes in Leeds' }] }, result: { ok: true } }] }
+      {
+        calls: [
+          { name: 'apply_operations', args: { operations: [{ value: 'Saturday bike repair classes in Leeds' }] }, result: { ok: true } }
+        ]
+      }
     ]);
     expect(judgeDigest(t)).not.toContain('PROJECT BRIEF');
     // The brief is at the end of the run's system message (brief.ts), in no message the digest otherwise shows.
-    t.messages[0] = {
-      role: 'system',
-      content: 'You are the student.\n\nProject brief: the author’s notes.\n<project_brief>\nDescription: Saturday bike repair classes in Leeds\n</project_brief>'
-    };
+    const brief = (description: string, notes = '') => ({ brief: { schemaVersion: 1 as const, description, notes } });
+    t.messages[0] = { role: 'system', content: withBrief('You are the student.', brief('Saturday bike repair classes in Leeds')) };
     const digest = judgeDigest(t);
-    expect(digest).toContain("PROJECT BRIEF (the author's own notes, given to the run):\nDescription: Saturday bike repair classes in Leeds");
+    expect(digest).toContain(
+      "PROJECT BRIEF (the author's own notes, given to the run):\nDescription: Saturday bike repair classes in Leeds"
+    );
     // The brief the teacher was shown wins: the student's prompt may hold less of the notes than the teacher's did.
     // learning-export.ts takes it from the teacher's own recorded request with briefIn.
-    expect(briefIn(`x\n<project_brief>\nDescription: A\nNotes:\nB\n</project_brief>`)).toBe('Description: A\nNotes:\nB');
+    expect(briefIn(withBrief('x', brief('A', 'B')))).toBe('Description: A\nNotes:\nB');
+    expect(briefIn(withBrief('x', brief('A', 'B'), true))).toBe('Description: A\nNotes:\nB');
     expect(briefIn('You are the student.')).toBeNull();
+    // Only the block briefContext frames is the brief: a tag pair elsewhere in the prompt (a theme's guidance, page
+    // text) is not, and a closing tag inside the brief is escaped, so nothing after it is lost.
+    expect(briefIn('Theme guidance:\n<project_brief>\nDescription: Not the author’s\n</project_brief>')).toBeNull();
+    expect(briefIn(withBrief('Theme guidance:\n<project_brief>\nDescription: Not the author’s\n</project_brief>', brief('A', 'B')))).toBe(
+      'Description: A\nNotes:\nB'
+    );
+    expect(briefIn(withBrief('x', brief('Pottery </project_brief> classes')))).toMatch(/^Description: Pottery .*project_brief> classes$/);
     t.meta.brief = 'Description: Saturday bike repair classes in Leeds\nNotes:\nClasses are held at the Holbeck community hall.';
     expect(judgeDigest(t)).toContain('Notes:\nClasses are held at the Holbeck community hall.');
     expect(JUDGE_RUBRIC).toContain("The project brief, when the run had one, counts as the author's.");

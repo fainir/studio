@@ -378,7 +378,9 @@ function contentStarter(state: ProjectState, page: PageDoc, content: Content, lo
   if (locked) {
     if (!content.editable) return null;
     // The words it may change, wherever they are: its opening may be the design's.
-    return isSparse(content) ? `Tighten the wording on the ${on} page` : `Rewrite the words on the ${on} page to be specific to my business`;
+    return isSparse(content)
+      ? `Tighten the wording on the ${on} page`
+      : `Rewrite the words on the ${on} page to be specific to my business`;
   }
   // An empty page is where an author arrives with its copy already written: the starter is the first line of a message
   // the copy is pasted under.
@@ -765,7 +767,10 @@ function selectionStarters(input: SuggestionInput, ref: ElementRef, locked: bool
       if (dest) out.push(`Reword ${the}${where} so it clearly leads to the ${pageName(state, dest)} page`);
       else if (target && (target.type === 'none' || !target.target) && other && writable(n.link))
         out.push(`Link ${the}${where} to the ${pageName(state, other)} page and reword it to match`);
-      out.push(`Reword ${the}${where} to say what happens next`, `Shorten ${the}${where} so it is easier to scan`);
+      // What happens next is only there to say when the link leads somewhere: not when it is unlinked or its page is gone.
+      const nowhere = !!target && (target.type === 'none' || !target.target || (target.type === 'page' && !dest));
+      if (!nowhere) out.push(`Reword ${the}${where} to say what happens next`);
+      out.push(`Shorten ${the}${where} so it is easier to scan`);
     }
   } else if (n.kind === 'image') {
     if (!writable(n.image)) return [];
@@ -786,7 +791,10 @@ function selectionStarters(input: SuggestionInput, ref: ElementRef, locked: bool
     // In Content mode only its words can change, and only those the page holds: a part inside a design is the design's.
     if (locked) {
       if (holds.editable && !ref.instancePath.length)
-        out.push(`Rewrite the text in ${the}${where} to be specific to my business`, `Shorten the text in ${the}${where} so it is easier to scan`);
+        out.push(
+          `Rewrite the text in ${the}${where} to be specific to my business`,
+          `Shorten the text in ${the}${where} so it is easier to scan`
+        );
     } else if (!holds.units)
       out.push(`Add a heading, some text and a button to ${the}${where}`, `Suggest a better layout for ${the}${where}`);
     else
