@@ -774,7 +774,8 @@ from it (#4987) and repairing a project's missing theme (#4993) build on these; 
   size and SHA-256, its manifest digest (the one a project pins), its publish date, whether it is listed or archived,
   the release format, document schema and app versions it runs in, and what it offers: its site kits (with their site
   types, pages, style variation and whether they have sample pictures) and default kit, its style variations and their
-  swatches, the fonts its tokens use, and its covers. What a release offers is on the release, so an older release
+  swatches, the fonts its tokens use, and its covers: all of them, or only those a gallery opens with beside the address
+  of a file that lists every one (#5877, "Previews files" below). What a release offers is on the release, so an older release
   never advertises a kit only a newer one has. It may also carry discovery details for a gallery (#5139, below).
 - **Two keys.** The catalogue key signs the index and nothing else: `TRUSTED_CATALOGUE_KEYS` is a list apart from the
   release keys (`TRUSTED_PACK_KEYS`), and neither is read for the other's files. Each list holds only SiteOrigin's
@@ -802,7 +803,8 @@ catalogue at `https://themes.siteorigin.com/`:
   an older release falls back to the newest one that runs here (`releaseForPin`).
 - **Everything else is named by its SHA-256** and never changes, so it is cached for a year: archives at
   `releases/<id>/<version>/<sha256>.sopack`, covers at `covers/<sha256>.webp` and full-length captures at
-  `renders/<sha256>.webp`, each size of either (#5652) a file of its own. A file the index stops naming is deleted 14 days later, so an app holding a slightly older
+  `renders/<sha256>.webp`, each size of either (#5652) a file of its own, and previews files at `previews/<sha256>.json`
+  once it publishes them (#5877, below). A file the index stops naming is deleted 14 days later, so an app holding a slightly older
   index can still fetch it.
 - **A release can gain pictures and counts but never lose them.** Publishing the same release again may add counts and
   captures it lacked. It never changes the archive or the covers, and never replaces a capture already listed.
@@ -881,6 +883,41 @@ full-length previews are the Themes view's later issues.
 The publisher drops a kit from `kitDebuts` and `featured` when it drops the last release in the index that offers the
 kit: `signCatalogueIndex` refuses the index until it does.
 
+### Previews files
+
+Every picture of every release is far more than the first download needs: in December 2026, 14 themes' pictures took
+12 of the 16 MB an index may be (`CATALOGUE_INDEX_LIMITS`), nearly all of it for pages, styles and screens nobody had opened.
+So a release may move its list of pictures into a **previews file** of its own (#5877), and the index then lists only
+what a gallery opens with. Search, ranking, filters and choosing a kit need nothing more than the index.
+
+- **In the index**, `offers.previews` is `{ url, size, sha256 }`, as any other file is named, at most 8 MB
+  (`CATALOGUE_PREVIEWS_LIMITS`). `offers.covers` then holds the release's opening covers alone (`openingCovers`,
+  `src/catalogue/kit-covers.ts`): for each kit, the desktop cover its card shows, the same screen on a phone, and the
+  first page only that kit has, which Welcome pictures it by. The index refuses more than four covers of a kit
+  (`CATALOGUE_OPENING_COVERS_MAX`) and any `renders` beside `previews`.
+- **The file** is canonical JSON: `{ format, theme, version, digest, covers, renders? }` (`CataloguePreviews`), with
+  every cover, the opening ones among them, and every full-length render, each as the index would list it and under the
+  same rules (`CATALOGUE_PICTURE_LIMITS`, one of each page, screen and style, and every page in a style it draws).
+- **It is trusted through the index.** The file carries no signature: the signed index gives its size and SHA-256, and
+  `readCataloguePreviews` refuses anything else, a file of another theme, version or manifest digest, a picture of a
+  kit, page or style the release lacks, and one that leaves out a cover the index lists.
+- **Publishing.** `splitCataloguePreviews(theme, release, url)` (`src/main/packs/catalogue-index.ts`) takes a release
+  with all its pictures listed and gives back the release as the index should list it and the file's bytes, the same
+  ones every time. builder-themes uploads the file under its SHA-256 (`previews/<sha256>.json`) before the index that names it.
+  Deleting a file the index stopped naming must count the pictures the named previews files list as named too.
+- **A release without `previews`** lists all its pictures in the index, as builder-themes publishes them until it moves
+  to previews files. One index can hold both kinds.
+
+At 100 themes of about five kits each, with real page counts, styles and picture sizes, the index is under a quarter of
+its limit (`tests/unit/catalogue-previews.test.ts`).
+
+The editor asks for a file with `app.cataloguePreviews(sha256)`, only when someone needs more than the opening covers:
+opening a design, choosing a style the index has no cover in, resting on a card, a showcase's styles coming into view,
+the pages dialog in Settings → Themes and Site styles, the startup chat's `view_design_cover`, or saving previews for offline work.
+`useThemePictures` (`src/renderer/src/lib/catalogue-previews.ts`) asks once for each file and keeps the last few. While it loads,
+the design shows its opening covers and stays ready to install. When the file can't be had, that design says so with
+**Try again**, and every other card works as before.
+
 ### Revocation
 
 A revocation matches a release by its manifest digest alone: the SHA-256 of `pack.json`, which names the theme and
@@ -955,7 +992,8 @@ Where a launch reads the catalogue from is `src/main/packs/theme-catalogue-sourc
 The gallery's tests share one large fixture (#5139), `tests/unit/fixtures/gallery-catalogue.ts`: eight themes and 37
 site kits on offer, some with each discovery detail and some without, featured designs of both kinds and one no
 release on offer has, an archived release offering a kit the newest dropped, a withdrawn release, and a real PNG for
-every cover and render it lists, in each of its sizes. Its dates are set from the time it is written,
+every cover and render it lists, in each of its sizes. Written to a folder, the releases with full-length renders list
+their pictures in previews files and the others list theirs in the index. Its dates are set from the time it is written,
 so it is always current and some of its designs are always new, and it is signed with a key made for it. A unit test
 writes it with `writeGalleryCatalogue(dir, now)`; an end-to-end script writes it with
 `tsx --tsconfig tsconfig.node.json tests/e2e/fixtures/gallery-catalogue.ts <dir>` and launches with
@@ -1003,7 +1041,8 @@ The pickers show a release's covers (`offers.covers`) and its full-length render
 to show; the editor gets either only from the main process (#5062,
 `src/main/packs/catalogue-images.ts`): `app.catalogueImage(sha256)` names a picture by its digest alone, never an
 address, and only a cover or render, in any of its sizes, that a release the catalogue offers now lists is served
-(`ThemeCatalogue.offeredPicture`); a digest listed at two sizes, as covers, renders or one of each, is served as
+(`ThemeCatalogue.offeredPicture`), in the index or in a previews file read since launch that the index still names
+(`ThemeCatalogue.offeredPreviews`); a digest listed at two sizes, as covers, renders or one of each, is served as
 neither. A picture is fetched when first asked for, through `safeFetch` over https, and refused unless its size and
 SHA-256 are the index's; one that isn't is discarded. Accepted pictures are kept by digest in `catalog-images/` in
 `userData`, checked again each time they are read, within 512 MB for automatic caching (`CATALOGUE_PICTURE_LIMITS.bytes`, 4 MB, at
@@ -1013,6 +1052,8 @@ display, 388 MB at what pictures weigh on average. The answer is `ready` with th
 be reached and no copy is kept, or `failed` with the reason; `useCatalogueImage`
 (`src/renderer/src/lib/catalogue-image.ts`) adds the loading state and owns the blob URL a picker draws. An automated
 launch reads pictures from its fixture's `images/` folder, each file named by its SHA-256, and fetches and keeps nothing.
+Previews files are fetched, checked, kept and evicted the same way in the same folder, so one opened before is there
+offline. A release published again with other pictures names another file, and the old one is served no more.
 
 ### Downloads for offline work
 
@@ -1023,6 +1064,8 @@ on reconnect. A design selected locally keeps its release while the author names
 
 **Save previews** downloads the additional pictures the gallery uses for the installed release's digest, including
 each published size. `src/catalogue/preview-files.ts` skips the pack's own first screens and counts shared files once.
+A release with a previews file has that file saved with them, read first to learn what there is to save: until it can be read,
+the size isn't known and the row says the previews couldn't be checked.
 `src/main/packs/preview-downloads.ts` records a complete set in `catalog-images/downloads.json` and keeps it outside
 the automatic cache allowance. Removing the download, replacing the theme or removing it releases the pictures
 that no other download needs. Every request still needs a current listing in the verified index. An expired index

@@ -124,6 +124,7 @@ function images(over: Partial<CatalogueImagesOptions> & Pick<CatalogueImagesOpti
   const service = createCatalogueImages({
     source: { kind: 'remote', url: 'https://themes.example.com/index.json' },
     offered: async (digest) => offers.find((f) => f.sha256 === digest) ?? null,
+    offeredPreviews: async () => null,
     dir: tempDir(),
     now: () => clock.now,
     log: (m) => logs.push(m),

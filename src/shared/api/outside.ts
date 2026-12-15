@@ -4,6 +4,7 @@ export type { ThemePack } from '@catalogue/pack';
 export type {
   CatalogueImage,
   CatalogueImagePriority,
+  CataloguePreviewsAnswer,
   DesignMatches,
   DesignSearchScope,
   MissingThemeInstallResult,

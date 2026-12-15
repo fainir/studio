@@ -1170,6 +1170,18 @@
     block-size: clamp(280px, 100vh - 380px, 640px);
     min-block-size: 0;
   }
+  /* A page whose pictures are still to come, or can't be had: said in the middle of the room they would fill. */
+  .np-stage-awaited {
+    display: grid;
+    place-content: center;
+    block-size: 100%;
+    padding: 16px;
+  }
+  .np-stage-awaited > .kit-previews-note {
+    flex-direction: column;
+    max-inline-size: 420px;
+    text-align: center;
+  }
   /* A starter drawn in place of pictures stands as large as the stage fits it, in a desktop screen's proportions. */
   .np-stage > .starter-art,
   .np-stage > .kit-cover-card {

@@ -1,5 +1,6 @@
 /** Optional downloads belong to the app. Only adding a saved font to a project changes the project. */
-import { previewFiles } from '@catalogue/preview-files';
+import type { CatalogueFile } from '@catalogue/catalogue-index';
+import { listedOffers, previewFiles } from '@catalogue/preview-files';
 import type { ThemePack } from '@catalogue/pack';
 import type { ThemeCatalogueView } from '@catalogue/theme-catalogue';
 import { downloadKey, type AppDownload, type DownloadProgress, type DownloadResult } from '@shared/downloads';
@@ -22,10 +23,25 @@ interface Options {
 
 export function createAppDownloads(options: Options) {
   const jobs = new Map<string, { stop: AbortController; done: Promise<DownloadResult> }>();
-  const filesFor = async (digest: string) => {
+  /** The files an installed release's previews are saved as, once the list of them is read (#5877), or why it can't be. */
+  const planFor = async (
+    theme: ThemePack,
+    view: ThemeCatalogueView,
+    signal?: AbortSignal
+  ): Promise<{ files: CatalogueFile[] } | { reason: string }> => {
+    const offers = listedOffers(theme, view);
+    if (!offers?.previews) return { files: offers ? previewFiles(theme, offers) : [] };
+    const read = await options.images().previews(offers.previews.sha256, signal);
+    if (read.state !== 'ready') return { reason: read.reason };
+    return { files: previewFiles(theme, { ...offers, covers: read.covers, renders: read.renders }) };
+  };
+  const filesFor = async (digest: string, signal: AbortSignal) => {
     const view = await options.view();
     const theme = options.themes().find((t) => t.digest === digest && !t.devOnly);
-    return theme ? previewFiles(theme, view) : [];
+    const plan = theme ? await planFor(theme, view, signal) : { files: [] };
+    signal.throwIfAborted();
+    if ('reason' in plan) throw new Error(plan.reason);
+    return plan.files;
   };
 
   async function perform(item: AppDownload, signal: AbortSignal, remove: boolean) {
@@ -50,9 +66,9 @@ export function createAppDownloads(options: Options) {
       case 'previews': {
         const { downloads } = options.images();
         if (remove) return downloads.remove(item.digest);
-        const files = await filesFor(item.digest);
+        const files = await filesFor(item.digest, signal);
         return downloads.save(item.digest, files, signal, progress, async () => {
-          const current = await filesFor(item.digest);
+          const current = await filesFor(item.digest, signal);
           return current.length === files.length && current.every((f, i) => f.sha256 === files[i].sha256 && f.size === files[i].size);
         });
       }
@@ -63,8 +79,13 @@ export function createAppDownloads(options: Options) {
     fonts: () => listSavedFonts(options.fonts),
     async previews() {
       const view = await options.view();
-      const plans = new Map(
-        options.themes().flatMap((theme) => (theme.digest ? [[theme.digest, previewFiles(theme, view)] as const] : []))
+      const plans = new Map<string, readonly CatalogueFile[] | null>();
+      await Promise.all(
+        options.themes().map(async (theme) => {
+          if (!theme.digest || theme.devOnly) return;
+          const plan = await planFor(theme, view);
+          plans.set(theme.digest, 'files' in plan ? plan.files : null);
+        })
       );
       return options.images().downloads.status(plans);
     },
