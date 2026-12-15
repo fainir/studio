@@ -78,7 +78,7 @@ import type {
   SessionEvent
 } from './session-types';
 import {
-  assertKnownRollback,
+  assertKnownRollbackOf,
   BACKUP_OWED,
   DiskConflictError,
   EntryArrivedError,
@@ -89,6 +89,7 @@ import {
   LOCK_UNCHECKED,
   notesOf,
   readPresent,
+  runMarkerOf,
   sameContent,
   SAVED_COPIES,
   settledOnDisk,
@@ -1340,7 +1341,7 @@ export async function sameAsVersion(session: ConflictsHost, path: string, disk: 
 export async function recoverJournal(
   session: ConflictsHost,
   replayed: Set<string> | null = null
-): Promise<'none' | 'set-aside' | 'finished'> {
+): Promise<'none' | 'set-aside' | 'finished' | 'unfinished'> {
   // Retry (which passes `replayed`) reads strictly whatever decides what it writes over, sets aside or lets go of: a
   // file that cannot be read just now stops it, to be tried again, never taken for none. Opening reads as it always has.
   const strict = replayed !== null;
@@ -1464,16 +1465,19 @@ export async function recoverJournal(
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
     markerText = null;
   }
+  // A marked run whose record reads short, empty or damaged decides nothing that rests on it yet (#6529). A save that
+  // finishes the run (which writes no document) waits with the run, both records kept: an opening leaves it
+  // unfinished, a Retry stops. One that would replace the record with its own (an edit saved while the AI waited) is
+  // never replayed half-way past it, so the project's documents are never read out of step: nothing is opened. Any
+  // other save is replayed as it always is, the run left for its own recovery.
+  const marked = markerText === null ? null : runMarkerOf(markerText);
+  const runUnread = markerText !== null && !marked;
+  if (runUnread && typeof journal.finishRun === 'string') return runRecordUnread(session, strict);
+  if (runUnread && journal.runMarker !== undefined) throw runRecordStops(strict);
   if (typeof journal.finishRun === 'string') {
     // Finishing a run only records its step: the journal is only acted on when that step is whole and applied,
     // and belongs to the run still marked. Otherwise it is set aside and the marked run is rolled back.
-    let run: { id?: unknown; paths?: Record<string, { before?: unknown; after?: unknown }> } | null = null;
-    let readable = true;
-    try {
-      run = markerText === null ? null : JSON.parse(markerText);
-    } catch {
-      readable = false;
-    }
+    const run: { id?: unknown; paths?: Record<string, { before?: unknown; after?: unknown }> } | null = marked;
     const h = usableJournalHistory(journal.history) ? journal.history : null;
     const at = h ? h.entries.findIndex((e) => e?.runId === journal.finishRun) : -1;
     const docs = at >= 0 ? h!.entries[at].docs : null;
@@ -1525,13 +1529,8 @@ export async function recoverJournal(
           whole = false;
     } else if (whole && Object.keys(stepFiles).length && markerText !== null) whole = false;
     // A marker that is there must be this run's (one already cleared by an earlier recovery is fine).
-    const sameRun = markerText === null || (readable && run?.id === journal.finishRun);
-    if (!sameRun || !whole)
-      return keepAside(
-        readable
-          ? 'An interrupted AI change could not be finished, so it was undone instead.'
-          : 'An interrupted AI change could not be finished or undone, so its changes were kept as they are.'
-      );
+    const sameRun = markerText === null || run?.id === journal.finishRun;
+    if (!sameRun || !whole) return keepAside('An interrupted AI change could not be finished, so it was undone instead.');
   }
   // An edit saved into a waiting run's checkpoint (#1281) carries the marker naming that checkpoint, which replaces the
   // run's own once the save is done. Checked before anything is rolled forward: one that cannot stand in for the marker
@@ -1604,18 +1603,13 @@ export async function recoverJournal(
       .catch((e: unknown) => Promise.reject(strict ? e : new Error(SAVE_UNREAD, { cause: e })));
     if (source && journal.deletes.some((x) => x.path === source) && (await onDisk(source)) !== null) deletedOutside.push(d.path);
   }
-  if (deletedOutside.length && markerText !== null) {
-    let run: { deletedOutside?: unknown } | null = null;
-    try {
-      run = JSON.parse(markerText);
-    } catch {
-      /* an unreadable marker is discarded by run recovery anyway */
-    }
+  // What it found is recorded in the run's record before the source goes: one that cannot be read whole stops it.
+  if (deletedOutside.length && runUnread) throw runRecordStops(strict);
+  if (deletedOutside.length && marked) {
+    const run: RunMarker & { deletedOutside?: unknown } = marked;
     // Written before the source goes; if it cannot be, recovery stops here and is tried again on the next open.
-    if (run) {
-      const known = Array.isArray(run.deletedOutside) ? run.deletedOutside : [];
-      await atomicWrite(marker, toJson({ ...run, deletedOutside: [...new Set([...known, ...deletedOutside])] }));
-    }
+    const known = Array.isArray(run.deletedOutside) ? run.deletedOutside : [];
+    await atomicWrite(marker, toJson({ ...run, deletedOutside: [...new Set([...known, ...deletedOutside])] }));
   }
   for (const d of journal.deletes) {
     if (session.loadedHolds.has(d.path)) {
@@ -1821,7 +1815,7 @@ export function settlePartialSave(session: ConflictsHost): Promise<{ ok: boolean
  * Whether `m`, the marker an interrupted save carries (Journal.runMarker), may replace the marker on disk
  * (`markerText`). `fits`: one of the same run, naming only project documents, every file the marker on disk names
  * and every version it lists as the run's, each checkpoint version it names stored. `other`: the marker on disk is
- * another run's, or unreadable (run recovery discards that), so it is left alone. `unfit`: it cannot stand in for it.
+ * another run's, so it is left alone (recovery never reaches this with one it could not read whole). `unfit`: it cannot stand in for it.
  * A version that cannot be read for any other reason than being missing or damaged stops recovery, to be tried again.
  */
 export async function markerFit(session: ConflictsHost, m: unknown, markerText: string): Promise<'fits' | 'other' | 'unfit'> {
@@ -1899,8 +1893,6 @@ export async function recoverInterruptedRun(
   strict = false,
   putBack?: Set<string>
 ): Promise<'unfinished' | undefined> {
-  // Checked again where it is rolled back, before any file is: a replayed journal can have replaced the marker.
-  await assertKnownRollback(session.dir);
   // In a Retry (`strict`), the marker, the files it names and their versions from before the run are read strictly:
   // one that cannot be read just now stops it, never taken for none (which would leave the run unrolled, or write its
   // checkpoint over someone's file). Opening, which must open, never takes the marker or a version it names that is
@@ -1909,25 +1901,18 @@ export async function recoverInterruptedRun(
   try {
     marker = await readPresent(session.local('sessions', 'active-run.json'));
   } catch (e) {
-    // Something other than a file in its place is damaged for good, as a marker that is not JSON is: none to roll back.
+    // Something other than a file in its place is damaged for good: none to roll back.
     if (isMissing(e) || (e as NodeJS.ErrnoException)?.code === 'EISDIR') return;
-    if (strict) throw unreadableRun('its record', e);
-    session.recoveryNotes.push(runLeftUnfinished('its record'));
-    return 'unfinished';
+    return runRecordUnread(session, strict, e);
   }
-  if (!marker) return;
-  let run: {
-    id: string;
-    paths: Record<string, { before: string | null; after: string | null; written?: Array<string | null> }>;
-    files?: RunMarker['files'];
-    deletedOutside?: unknown;
-  };
-  try {
-    run = JSON.parse(marker);
-  } catch {
-    await removeDurable(session.local('sessions', 'active-run.json'));
-    return;
-  }
+  if (marker === null) return;
+  // Read short, empty or damaged, it is kept for a read that finds it whole: never taken for no run (#6529).
+  const whole = runMarkerOf(marker);
+  if (!whole) return runRecordUnread(session, strict);
+  const run: RunMarker & { deletedOutside?: unknown } = whole;
+  // Checked again where it is rolled back, before any file is, on the record it rolls back: a replayed journal can have
+  // replaced the marker.
+  await assertKnownRollbackOf(session.dir, run);
   const runFiles = run.files && typeof run.files === 'object' ? run.files : {};
   // Every version from before the run, read before any file is changed: one there that cannot be read just now leaves
   // the run as it is, never rolled back in part (a page removed that the page order the run wrote still names). Missing,
@@ -2066,8 +2051,27 @@ export async function recoverInterruptedRun(
   await removeDurable(session.local('sessions', 'active-run.json'));
 }
 
+/**
+ * An interrupted AI run whose record (its marker) could not be read whole (`e`: the read failed; none: it read short,
+ * empty or damaged): a Retry stops, saying so, and an opening leaves the run unfinished, the record kept (#6442, #6529).
+ */
+function runRecordUnread(session: ConflictsHost, strict: boolean, e?: unknown): 'unfinished' {
+  if (strict) throw unreadableRun('its record', e);
+  session.recoveryNotes.push(runLeftUnfinished('its record'));
+  return 'unfinished';
+}
+
+/** An interrupted save that cannot be finished yet, as the record of the AI run it belongs to could not be read whole. */
+function runRecordStops(strict: boolean): Error {
+  return strict
+    ? unreadableRun('its record')
+    : new Error(
+        'This project has an interrupted save that could not be finished yet, as the record of an interrupted AI change could not be read. Check that you can read the files in its .siteorigin folder, then open it again.'
+      );
+}
+
 /** Why a Retry could not roll an interrupted AI run back: `what` could not be read. Said in words, as the read failed. */
-function unreadableRun(what: string, e: unknown): Error {
+function unreadableRun(what: string, e?: unknown): Error {
   return new Error(`an interrupted AI change could not be undone, as ${what} could not be read`, { cause: e });
 }
 

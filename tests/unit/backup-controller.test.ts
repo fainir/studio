@@ -7,6 +7,7 @@ import { EventEmitter } from 'node:events';
 import {
   copyFileSync,
   cpSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -409,6 +410,34 @@ describe('automatic backups of the open project', () => {
     expect(await c.settlePartialSave(opening)).toEqual({ ok: true });
     expect(c.snapshot()!.saveFailure ?? null).toBeNull();
     expect(await c.backUpNow(opening)).toEqual({ ok: true });
+  });
+
+  it('wait while an interrupted AI change’s record reads back cut short, keeping the last backup made before it (#6529)', async () => {
+    const project = await makeProject();
+    const first = controller();
+    expect((await first.trustAndOpen(project)).ok).toBe(true);
+    await backupKnown(first);
+    const folder = temp('backups');
+    env.chosen = folder;
+    expect(await first.chooseBackupFolder(first.openingKey!)).toEqual({ ok: true });
+    expect(await first.backUpNow(first.openingKey!)).toEqual({ ok: true });
+    const kept = readdirSync(folder);
+    expect(kept).toHaveLength(1);
+    await first.close();
+    controllers.splice(controllers.indexOf(first), 1);
+
+    // The record of how to undo an AI request, read back with only its first bytes: never taken for no request.
+    const marker = join(project, '.siteorigin/sessions/active-run.json');
+    mkdirSync(dirname(marker), { recursive: true });
+    writeFileSync(marker, '{"id":"run_cut","paths":{"siteorigin/site.json":{"before":"');
+    const c = controller();
+    expect((await c.trustAndOpen(project)).ok).toBe(true);
+    const opening = c.openingKey!;
+    await backupKnown(c);
+    expect(c.snapshot()!.saveFailure).toMatchObject({ kind: 'unfinished' });
+    expect(await c.backUpNow(opening)).toMatchObject({ ok: false, message: expect.stringMatching(/save did not finish/) });
+    expect(readdirSync(folder)).toEqual(kept);
+    expect(existsSync(marker)).toBe(true);
   });
 
   it('say a failure when the folder is gone, and editing goes on', async () => {
