@@ -1875,13 +1875,14 @@ function pinFix(
   const query = entryQuery(def.properties, props);
   const why = pinState(state, query, entry ? { entry } : {});
   if (why === 'none' || why === 'shown') return undefined;
-  // Without entry pages no other pin can show either, nor the automatic choice.
-  const pagesOff = why === 'elsewhere' ? undefined : pagesOffFix(state, def, props, entry);
-  if (pagesOff) return pagesOff;
   const found = query.entry ? findEntry(state, query.entry)?.entry : undefined;
   const pinned = found?.title ? `Its pinned entry, “${found.title}”,` : 'Its pinned entry';
+  // Without entry pages no other pin can show either, nor the automatic choice; a pin that could not show with them is
+  // named as well.
+  const pagesOff = why === 'elsewhere' ? undefined : pagesOffFix(state, def, props, entry);
   if (why === 'scheduled') {
     const due = scheduledMoment(found?.publishAt, state.site.language);
+    if (pagesOff) return `${pinned} is scheduled for ${due}. ${pagesOff}`;
     return entry && found && pinnedAlone(state, entry.collectionId, found.id)
       ? `${pinned} is scheduled for ${due}, but no other entry will have a page to show it on by then, and its own page leaves it out: publish another entry`
       : `${pinned} is scheduled for ${due}, and the first publish after that includes it: to fill the section sooner, pin another or set it back to Automatic`;
@@ -1893,9 +1894,6 @@ function pinFix(
     unlisted: 'has no page on the site',
     here: 'is the entry this page shows'
   }[why];
-  // Without entry pages no other pin can show either, nor the automatic choice; a pin that could not show with them is
-  // named as well.
-  const pagesOff = why === 'elsewhere' ? undefined : pagesOffFix(state, def, props, entry);
   if (pagesOff) return why === 'unlisted' ? pagesOff : `${pinned} ${reason}. ${pagesOff}`;
   return `${pinned} ${reason}: ${why === 'draft' ? 'publish it, pin another' : 'pin another'} or set it back to Automatic`;
 }
