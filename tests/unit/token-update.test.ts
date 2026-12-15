@@ -20,6 +20,7 @@ import { importFigmaVariables } from '@shared/figma-variables';
 import { readTokenSource } from '@shared/token-file';
 import { readPresetStyles, sameOrigin, type PresetStyles } from '@shared/style-preset';
 import { ProjectSession } from '../../src/main/project/session';
+import { usedIn } from '../../src/renderer/src/panels/token-used-in';
 import { tokenUsage } from '../../src/renderer/src/lib/project-worker/queries/token-uses';
 import { DARK, LIGHT, THEME, collection, response, rgb, variable } from './helpers/figma-variables';
 
@@ -60,7 +61,6 @@ function delivered(file: unknown = colors(PINK)) {
       type: 'node.setStyle',
       owner: { kind: 'page', id: page.id },
       nodeId: node,
-      breakpoint: 'base',
       property: 'background',
       value: { token: ACTION }
     } as EditOperation)
@@ -197,14 +197,14 @@ describe('a revised tokens file (#5915)', () => {
     const file = (action: string, link: string) => ({ color: { $type: 'color', action: { $value: action }, link: { $value: link } } });
     const { state } = delivered(file(PINK, '#111111'));
     const styles = read(state, file(RUST, '#222222'));
-    for (const update of [
+    const refused: PresetUpdates[] = [
       { [ACTION]: 'color.custom-gone' },
       { [ACTION]: 'color.brand' },
       { [ACTION]: 'color.custom-link' },
       { 'color.custom-none': ACTION },
       { [ACTION]: ACTION, 'color.custom-link': ACTION }
-    ])
-      expect(() => run(state, op(styles, update)), JSON.stringify(update)).toThrow(/can't update/);
+    ];
+    for (const update of refused) expect(() => run(state, op(styles, update)), JSON.stringify(update)).toThrow(/can't update/);
   });
 
   it('offers each earlier style when the value came in beside the first, and the first still once the second has it', () => {
@@ -319,8 +319,28 @@ describe('a revised tokens file (#5915)', () => {
     expect(custom(state, sea)?.origin).toEqual({ kind: 'figma', collection: 'Theme', path: 'color/sea', file: 'march.json' });
     expect(previewStylePreset(state, figma(state, 'Campaign', rgb(1, 0, 0), 'april.json')).matches).toEqual([]);
     const styles = figma(state, 'Theme', rgb(1, 0, 0), 'april.json');
-    expect(previewStylePreset(state, styles).matches[0].styles[0]).toMatchObject({ file: 'march.json', before: '#000000', after: '#ff0000' });
+    expect(previewStylePreset(state, styles).matches[0].styles[0]).toMatchObject({
+      file: 'march.json',
+      before: '#000000',
+      after: '#ff0000'
+    });
     expect(custom(run(state, op(styles, { [sea]: sea })), sea)?.value).toBe('#ff0000');
+  });
+
+  it('says where a style is used: pages, styles that follow it and code that names it, the first few by name', () => {
+    const { state } = delivered();
+    const home = Object.values(state.pages)[0].title;
+    expect(usedIn(tokenUsage(state), 'color.custom-none')).toBe('Not used anywhere yet.');
+    expect(usedIn(tokenUsage(state), ACTION)).toBe(`Used in ${home}.`);
+    const more = run(
+      state,
+      { type: 'token.set', tokenId: 'color.brand', value: { token: ACTION } },
+      { type: 'token.setElementDefault', tag: 'a', patch: { color: { token: ACTION } } }
+    );
+    const brand = effectiveTokens(more).find((t) => t.id === 'color.brand')!.label;
+    expect(usedIn(tokenUsage(more), ACTION)).toBe(`Used in ${home}, Links (site default) and ${brand} (style).`);
+    const places = new Map([[ACTION, { ...tokenUsage(state).places.get(ACTION)!, pages: new Map([...'abcdef'].map((x) => [x, x])) }]]);
+    expect(usedIn({ places, written: { [ACTION]: ['the site’s head code'] } }, ACTION)).toBe('Used in a, b, c, d and 3 more places.');
   });
 
   it('keeps where a style came from in a saved style, and drops one a hand edit spoiled', () => {

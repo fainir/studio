@@ -349,9 +349,7 @@ function placeCustom(state: ProjectState, styles: PresetStyles, update: PresetUp
   }
   // The site has them already, under the same IDs (an earlier apply): those that are the same as they are, reading only
   // others that are, stay. This holds for styles that read each other in a loop too.
-  const kept = new Set(
-    styles.custom.filter((t) => !updated.has(t.id) && !claimed.has(t.id) && same(t, t.id, new Map())).map((t) => t.id)
-  );
+  const kept = new Set(styles.custom.filter((t) => !updated.has(t.id) && !claimed.has(t.id) && same(t, t.id, new Map())).map((t) => t.id));
   for (let dropped = true; dropped;) {
     dropped = false;
     for (const t of styles.custom) if (kept.has(t.id) && reads(t).some((r) => !kept.has(r))) dropped = kept.delete(t.id);
