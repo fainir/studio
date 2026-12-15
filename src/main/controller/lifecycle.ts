@@ -2585,6 +2585,7 @@ export class ProjectLifecycle {
     // anything of this opening reads or writes them, and before its missing entry gives way. Not moved (the record
     // couldn't be written), the missing entry stays, so Find folder… can be chosen for it again.
     let moved: { id: string; from: string } | undefined;
+    let keptFrom: { id: string; from: string } | undefined;
     let replacedEntry = opts.replaces;
     if (replacedEntry !== undefined && !session.readOnly) {
       const id = session.state.manifest.projectId;
@@ -2594,6 +2595,11 @@ export class ProjectLifecycle {
       } catch {
         replacedEntry = undefined;
       }
+      // And the text typed in it and kept on this computer, never saved (#6531), offered again in its new folder.
+      if (from !== undefined && this.keptDrafts)
+        keptFrom = (await this.keptDrafts.move({ dir: from, projectId: id }, { dir: session.dir, projectId: id }).catch(() => false))
+          ? { id, from }
+          : undefined;
     }
     // A save the opening finished for a crash was never told of as saves are: owed a backup all the same (#6355), on
     // record before anything can drop this opening. Its note in the project goes only once it is (#6494): an opening the
@@ -2664,6 +2670,10 @@ export class ProjectLifecycle {
         await session.close().catch(() => undefined);
         // Not opened, so its missing entry stays: its backups go back to the folder it names.
         if (moved) await this.peers.backups.moved(moved.id, session.dir, moved.from).catch(() => undefined);
+        if (keptFrom && this.keptDrafts)
+          await this.keptDrafts
+            .move({ dir: session.dir, projectId: keptFrom.id }, { dir: keptFrom.from, projectId: keptFrom.id })
+            .catch(() => undefined);
         return way;
       }
       handed = true;

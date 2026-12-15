@@ -287,6 +287,43 @@ export class KeptDraftStore {
     await this.write(k).catch(() => undefined);
   }
 
+  /**
+   * The project's drafts kept in its folder `from`, moved with it to `to` (#6531): its own folder, moved or renamed and
+   * found again. Kept for `to` before they leave `from`, so a failure leaves them where they were, never lost. A draft
+   * `to` keeps a newer version of (or dropped) stays as it is there. Resolves to whether any draft moved.
+   */
+  move(from: KeptProject, to: KeptProject): Promise<boolean> {
+    return this.track(this.moveNow(from, to));
+  }
+
+  private async moveNow(from: KeptProject, to: KeptProject): Promise<boolean> {
+    if (from.projectId !== to.projectId || keptDraftsKey(from) === keptDraftsKey(to)) return false;
+    const a = this.kept(from);
+    const b = this.kept(to);
+    await Promise.all([a.loaded, b.loaded]);
+    if (!a.ready || !b.ready || !a.drafts.size) return false;
+    const moving = [...a.drafts.values()];
+    const before = new Map(b.drafts);
+    for (const d of moving) {
+      if ((b.drafts.get(d.id)?.seq ?? -1) >= d.seq || (b.dropped.get(d.id) ?? -1) >= d.seq) continue;
+      b.drafts.delete(d.id);
+      b.drafts.set(d.id, d);
+    }
+    for (const old of [...b.drafts.values()].sort((x, y) => x.at - y.at).slice(0, Math.max(0, b.drafts.size - this.limits.drafts)))
+      b.drafts.delete(old.id);
+    try {
+      await this.write(b);
+    } catch {
+      // Not kept there: they stay where they were, and `to` as it was.
+      b.drafts = before;
+      return false;
+    }
+    // Only what was moved leaves: a version kept in `from` meanwhile stays there.
+    for (const d of moving) if (a.drafts.get(d.id) === d) a.drafts.delete(d.id);
+    await this.write(a).catch(() => undefined);
+    return true;
+  }
+
   /** Resolves once every put and drop asked for so far has finished (closing a project, quitting). */
   async settled(): Promise<void> {
     while (this.ops.size) await Promise.allSettled([...this.ops]);

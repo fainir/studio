@@ -64,6 +64,7 @@ const { createStarterState } = await import('@catalogue/starters');
 const { sha } = await import('../../src/main/project/fsutil');
 const { SCHEMA_VERSION } = await import('@shared/types');
 const settings = await import('../../src/main/settings');
+const { KeptDraftStore } = await import('../../src/main/kept-drafts');
 
 const dirs: string[] = [];
 const controllers: InstanceType<typeof Controller>[] = [];
@@ -475,5 +476,77 @@ describe('the automatic backups of a project found moved (#6364)', () => {
     expect(c.snapshot()?.backup?.automatic).toBeNull();
     expect(Object.keys(backupRecords()).filter((k) => k.startsWith(`${id}\n`))).toEqual([`${id}\n${old}`]);
     expect(backupRecords()[`${id}\n${old}`]?.folder).toBe(folder);
+  });
+});
+
+describe('the kept drafts of a project found moved (#6531)', () => {
+  /** The app's store of kept drafts as it starts again (nothing of it in memory), on its data folder. */
+  const store = () => new KeptDraftStore(join(env.userData, 'kept-drafts'));
+  /** A controller of an app started again, keeping its drafts in `s`. */
+  const restarted = (s = store()) => {
+    const c = controller();
+    c.keptDrafts = s;
+    return c;
+  };
+  const heading = 'Reef trip 578 — 日本語 🌊';
+  const draft = { id: 'home-heading', kind: 'canvas-text', seq: 3, at: Date.now(), data: { text: heading } };
+  const offered = async (c: InstanceType<typeof Controller>) =>
+    (await c.keptDraftsOf(c.openingKey)).map((d) => (d.data as { text: string }).text);
+
+  /** Mill Road with a heading typed and kept, never saved: the app stopped, and its folder moved or copied meanwhile. */
+  async function keptThenMoved(how: 'move' | 'copy', same?: InstanceType<typeof KeptDraftStore>) {
+    const root = temp('kept');
+    const old = await makeProject(join(root, 'clients'), 'mill-road', 'Mill Road');
+    const c = restarted(same);
+    expect((await c.trustAndOpen(old)).ok).toBe(true);
+    expect(await c.keepDraft(c.openingKey, draft)).toBe(true);
+    await c.close();
+    mkdirSync(join(root, 'delivered'));
+    const found = join(root, 'delivered', 'mill-road');
+    if (how === 'move') renameSync(old, found);
+    else {
+      cpSync(old, found, { recursive: true });
+      rmSync(old, { recursive: true, force: true });
+    }
+    return { old, found, id: projectId(found) };
+  }
+
+  it('are offered in the folder it was found in, through a restart there, and back in its old place when it is moved back', async () => {
+    const { old, found } = await keptThenMoved('move');
+    const c = restarted();
+    expect(await c.trustAndOpen(found, { replaces: old })).toEqual({ ok: true });
+    expect(c.session?.dir).toBe(found);
+    expect(await offered(c)).toEqual([heading]);
+    await c.close();
+    // Started again at the new place: still offered there.
+    const again = restarted();
+    expect((await again.trustAndOpen(found)).ok).toBe(true);
+    expect(await offered(again)).toEqual([heading]);
+    await again.close();
+    // Moved back to the exact old path and found again from its missing entry.
+    renameSync(found, old);
+    const back = restarted();
+    expect(await back.trustAndOpen(old, { replaces: found })).toEqual({ ok: true });
+    expect(back.session?.dir).toBe(old);
+    expect(await offered(back)).toEqual([heading]);
+  });
+
+  it('follow it within the same run of the app, the old folder’s drafts already read', async () => {
+    const same = store();
+    const { old, found } = await keptThenMoved('move', same);
+    const c = restarted(same);
+    expect(await c.trustAndOpen(found, { replaces: old })).toEqual({ ok: true });
+    expect(await offered(c)).toEqual([heading]);
+    // Nothing is left under the folder it moved from.
+    expect(await same.list({ dir: old, projectId: projectId(found) })).toEqual([]);
+  });
+
+  it('are not offered in another copy of the project found for the missing entry, and stay the original’s', async () => {
+    const { old, found, id } = await keptThenMoved('copy');
+    const c = restarted();
+    expect(await c.trustAndOpen(found, { replaces: old })).toEqual({ ok: true });
+    expect(c.session?.dir).toBe(found);
+    expect(await offered(c)).toEqual([]);
+    expect((await store().list({ dir: old, projectId: id })).map((d) => (d.data as { text: string }).text)).toEqual([heading]);
   });
 });
