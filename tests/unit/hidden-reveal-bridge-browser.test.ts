@@ -47,7 +47,7 @@ body{margin:0} section{height:100px} p{margin:0;height:20px}
 <div hidden ${at('hidden-attr')}><p ${at('in-hidden-attr')}>Hidden attr</p></div>
 <div style="display:none"><p ${at('in-display-none')}>Hidden at this size</p></div>
 <details data-so-ctx="page:home|faq" data-so-node="item" data-so-items="q1"><summary data-so-ctx="page:home|faq" data-so-node="summary" data-so-items="q1">Q1</summary><p data-so-ctx="page:home|faq" data-so-node="answer" data-so-items="q1">A1</p></details>
-<details ${at('faq-edit')}><summary>Edited</summary><p ${at('in-faq-edit')}>Answer</p></details>
+<details ${at('faq-edit')}><summary ${at('faq-edit-q')}>Edited</summary><p ${at('in-faq-edit')}>Answer</p></details>
 <p ${at('after-faq-edit')}>Next question</p>
 <section ${at('bottom')}>Bottom</section>
 </main>
@@ -538,11 +538,19 @@ describe.skipIf(!browserInstalled)('an element selected inside something that hi
     await settle();
     expect(await isOpen('faq-edit')).toBe(false);
     expect(await selectedFor('in-faq-edit')).toEqual([]);
+    // Nor for a wrapper laid out as its content (a code component's), measured by what it holds.
+    await select('in-wrapper');
+    await settle();
+    expect(await isOpen('wrapped')).toBe(false);
+    expect(await selectedFor('in-wrapper')).toEqual([]);
   });
 
   it('keeps an answer edited on the page shown while it stays selected, as the page closes it after the save (#6423)', async () => {
     const box = (node: string) =>
-      frame.evaluate(`(() => { const r = ${q(node)}.getBoundingClientRect(); return { y: r.top, height: r.height }; })()`);
+      frame.evaluate(`(() => { const r = ${q(node)}.getBoundingClientRect(); return { y: r.top, height: r.height }; })()`) as Promise<{
+        y: number;
+        height: number;
+      }>;
     // Opened by the author on the page, as a visitor opens it, then the answer selected and edited there.
     await frame.evaluate(`${q('faq-edit')}.querySelector('summary').click()`);
     await expect.poll(() => isOpen('faq-edit')).toBe(true);
@@ -580,15 +588,31 @@ describe.skipIf(!browserInstalled)('an element selected inside something that hi
     await expect.poll(() => visible('in-faq-edit')).toBe(false);
     expect(await marked('faq-edit')).toBe(false);
     expect(await isOpen('faq-edit')).toBe(false);
+    // Edited again, then its question selected: the answer goes back to the page's state, closed.
+    await frame.evaluate(`${q('faq-edit')}.open = true`);
+    await select('in-faq-edit');
+    await post('beginTextEdit', { desc: desc('in-faq-edit'), editId: 'e-6423-again' });
+    await expect.poll(() => frame.evaluate(`${q('in-faq-edit')}.isContentEditable`)).toBe(true);
+    await post('commitTextEdit', {});
+    await frame.evaluate(`${q('faq-edit')}.open = false`);
+    await expect.poll(() => visible('in-faq-edit')).toBe(true);
+    await select('faq-edit-q');
+    await expect.poll(() => visible('in-faq-edit')).toBe(false);
+    expect(await marked('faq-edit')).toBe(false);
   });
 
   it('lets the author close an answer held after its edit, and leaves it closed for that selection (#6423)', async () => {
     await frame.evaluate(`${q('faq-edit')}.open = true`);
-    await select('in-faq-edit');
+    // The edit begins before the editor's selection of the answer reaches the page, a section around it selected.
+    await select('top');
     await post('beginTextEdit', { desc: desc('in-faq-edit'), editId: 'e-6423-close' });
     await expect.poll(() => frame.evaluate(`${q('in-faq-edit')}.isContentEditable`)).toBe(true);
+    await select('in-faq-edit');
     await post('commitTextEdit', {});
     await expect.poll(() => marked('faq-edit')).toBe(true);
+    // Closed by the page as the save arrives, shown for the selection, then closed by the author's press.
+    await frame.evaluate(`${q('faq-edit')}.open = false`);
+    await expect.poll(() => visible('in-faq-edit')).toBe(true);
     await frame.evaluate(`${q('faq-edit')}.querySelector('summary').click()`);
     await expect.poll(() => visible('in-faq-edit')).toBe(false);
     expect(await isOpen('faq-edit')).toBe(false);

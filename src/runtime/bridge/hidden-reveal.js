@@ -45,8 +45,8 @@ let asked = null;
 let expiry = 0;
 /**
  * Text edited on the page (an FAQ answer, #6423), kept shown in the disclosures it sits in while it stays selected:
- * { desc: the edited text's descriptor, nth: which copy of it (as findAll lists them), sel: the selection holding it,
- * once the editor's selection is known to }. The save renders the page again with each disclosure as the site has it
+ * { el: its element, desc: the edited text's descriptor, nth and count: which of how many copies of it (as findAll
+ * lists them) it was, sel: the selection holding it once the edit is over }. The save renders the page again with each disclosure as the site has it
  * (a visitor's first state, often closed), and the text just edited stays in view where it is, outlined there.
  */
 let edited = null;
@@ -179,7 +179,8 @@ function show(want, held = false) {
     for (const r of recs) keepShown(a, r);
     // Each new way checked again as the page is now: what was put back a moment ago, or shown in another way (a
     // disclosure that is also a panel, marked once), can have changed it.
-    for (const k of kinds) if (!recs.some((r) => r.kind === k) && (held || hides(a, k, child))) recs.push(reveal(a, k));
+    for (const k of kinds)
+      if (!recs.some((r) => r.kind === k) && (held || hides(a, k, child))) recs.push(held ? { ...reveal(a, k), held } : reveal(a, k));
     if (recs.length) revealed.set(a, recs);
   }
 }
@@ -210,26 +211,36 @@ function insideOf(desc, showing = false) {
  * still gets the site's own first state, and Preview shows the page as they find it.
  */
 export function holdEdited(el, desc) {
-  const nth = findAll(desc).indexOf(el);
-  edited = bridge.mode === 'edit' && nth >= 0 ? { desc, nth, sel: null } : null;
+  const copies = findAll(desc);
+  const nth = copies.indexOf(el);
+  edited = bridge.mode === 'edit' && nth >= 0 ? { el, desc, nth, count: copies.length, sel: null } : null;
   bridge.hiddenDirty = true;
   scheduleRects();
+}
+
+/** The edited text's copy now: its own element while the page keeps it, else the one in its place among the same copies. */
+function editedEl() {
+  const copies = findAll(edited.desc);
+  if (edited.el.isConnected && copies.includes(edited.el)) return edited.el;
+  return copies.length === edited.count ? copies[edited.nth] || null : null;
 }
 
 /** The disclosures the edited text needs shown now: none once it is let go (another selection, Preview). */
 function editedNeed() {
   const need = new Map();
   if (edited && (bridge.mode !== 'edit' || (edited.sel && !sameDesc(edited.sel, bridge.selected)))) edited = null;
-  const el = edited ? findAll(edited.desc)[edited.nth] : null;
+  const el = edited ? editedEl() : null;
   if (!el) return need;
-  // The editor's selection reaches the page after the double-click that began the edit: the one holding the text,
-  // once it is.
-  if (!edited.sel && bridge.selected && findAll(bridge.selected).some((s) => s === el || s.contains(el) || el.contains(s)))
-    edited.sel = bridge.selected;
-  // The edit over without the text ever selected: nothing to hold.
+  if (el !== edited.el) edited.el = el;
+  // Held while it is edited. Once the edit is over, for as long as the selection then holding it stays: the editor's
+  // selection reaches the page after the double-click that began the edit, so one from before it (the section around
+  // the text) is not taken for it.
   if (!edited.sel && !(bridge.editing && bridge.editing.el === el)) {
-    edited = null;
-    return need;
+    if (bridge.selected && findAll(bridge.selected).some((s) => s === el || s.contains(el) || el.contains(s))) edited.sel = bridge.selected;
+    else {
+      edited = null;
+      return need;
+    }
   }
   const chain = chainOf(el);
   for (let i = 1; i < chain.length; i++) {
@@ -241,6 +252,19 @@ function editedNeed() {
   return need;
 }
 
+/** What was shown for the edited text alone and is no longer held is put back, before anything else looks at it. */
+function dropUnheld() {
+  for (const [a, recs] of [...revealed]) {
+    if (editedHeld.has(a)) continue;
+    const gone = recs.filter((r) => r.held);
+    if (!gone.length) continue;
+    const left = recs.filter((r) => !r.held);
+    if (left.length) revealed.set(a, left);
+    else revealed.delete(a);
+    for (const r of gone) putBack(a, r);
+  }
+}
+
 /**
  * Brings the page in line with the selection: what hides the element asked for shown, kept shown while the selection
  * stays inside it, and put back otherwise. Safe to repeat: it runs with each selection, each mode and each request to
@@ -249,6 +273,7 @@ function editedNeed() {
 export function reconcileHidden() {
   bridge.hiddenDirty = false;
   editedHeld = editedNeed();
+  dropUnheld();
   const now = performance.now();
   // Preview shows the page as visitors find it: what was shown is put back, and not shown again on the way back.
   if (bridge.mode !== 'edit') asked = null;
@@ -257,7 +282,12 @@ export function reconcileHidden() {
   // A hot update rendered what was shown afresh: the selection inside is looked for again.
   if (asked && !asked.pending && [...revealed.keys()].some((a) => !a.isConnected)) pend(REVISION_WAIT_MS);
   // Asked about a revision the page does not have yet: what it shows now is not what the request is about.
-  if (asked && asked.pending && asked.after > bridge.revision) return;
+  if (asked && asked.pending && asked.after > bridge.revision) {
+    // The edited text is kept shown meanwhile all the same.
+    show(editedHeld, true);
+    watchShown();
+    return;
+  }
   // The page has it now: the element is waited for as long as a scroll waits for one, from now.
   if (asked && asked.pending && asked.after) pend(SCROLL_WAIT_MS);
   let inside = null;
