@@ -1009,6 +1009,12 @@ function CommentSettings({
                   ))}
                 </select>
               </Field>
+              {adapter.warning && (
+                <p className="scope-note" data-comments-warning="">
+                  <Info aria-hidden="true" />
+                  <span>{adapter.warning}</span>
+                </p>
+              )}
               {adapter.setup && (
                 <div>
                   <button
