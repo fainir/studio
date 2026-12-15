@@ -16,7 +16,7 @@ import { draftLinksStop } from '../../src/main/export';
 import { destinationForDiagnostic, diagnosticTarget } from '../../src/renderer/src/lib/destinations';
 import { healthNotes } from '@shared/export-summary';
 import { sampleContactMatches } from '@shared/find-content';
-import { healthDiagnostics, sampleDiagnostics, sampleGroups, sampleKindOf } from '../../src/renderer/src/lib/sample-review';
+import { healthDiagnostics, sampleDiagnostics, sampleGroups, sampleKeyOf } from '../../src/renderer/src/lib/sample-review';
 import { P, item, prop } from '@catalogue/dsl';
 import { projectDesign, type DesignSpec } from './fixtures/packs';
 import { SPLIT_HERO, TEAM } from './fixtures/image-drop-designs';
@@ -475,7 +475,7 @@ describe('the starter’s sample contact details in Project health', () => {
     const s = withIdentity();
     const groups = sampleContactMatches(s);
     const warned = sampleDiagnostics(groups, []);
-    expect(warned.map((d) => [d.severity, d.code, sampleKindOf(d)])).toEqual([
+    expect(warned.map((d) => [d.severity, d.code, sampleKeyOf(d)])).toEqual([
       ['warning', 'SAMPLE_CONTACT', 'email'],
       ['warning', 'SAMPLE_CONTACT', 'phone'],
       ['warning', 'SAMPLE_CONTACT', 'address']
@@ -483,8 +483,8 @@ describe('the starter’s sample contact details in Project health', () => {
     expect(warned[0].message).toMatch(
       /^Sample email address: hello@example\.com came with the starter and is still on the website \(.+, and in Site settings, under Published by\)/
     );
-    expect(sampleDiagnostics(groups, [SAMPLE_CONTACT.email]).map(sampleKindOf)).toEqual(['phone', 'address']);
-    expect(sampleDiagnostics(groups, [SAMPLE_CONTACT.phone, SAMPLE_CONTACT.address]).map(sampleKindOf)).toEqual(['email']);
+    expect(sampleDiagnostics(groups, [SAMPLE_CONTACT.email]).map(sampleKeyOf)).toEqual(['phone', 'address']);
+    expect(sampleDiagnostics(groups, [SAMPLE_CONTACT.phone, SAMPLE_CONTACT.address]).map(sampleKeyOf)).toEqual(['email']);
   });
 
   it('leaves a project the scan cannot read with none listed, rather than taking the editor down', () => {

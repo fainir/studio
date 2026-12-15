@@ -70,7 +70,6 @@ import {
   isBinding
 } from '@shared/types';
 import { VIEWPORT_PRESETS, scopeForWidth, type ViewportPreset } from '@shared/styles';
-import type { SampleContactKind } from '@shared/sample-contact';
 import { openingInSite } from '@shared/editor-opening';
 import { keepSeoSubject, seoSubjectKey, type SeoFilter, type SeoViewSubject } from './lib/seo-view';
 import { authorSnapshot, viewedSnapshot, type ViewAs } from './lib/view-as-snapshot';
@@ -304,7 +303,7 @@ export type Modal =
     }
   | { kind: 'page-source'; pageId: string }
   | { kind: 'cmdk' }
-  | { kind: 'find'; query?: string; sample?: SampleContactKind; replace?: boolean }
+  | { kind: 'find'; query?: string; sample?: string; replace?: boolean }
   /** Every image's alt text (#4143); `missing` opens it at the images that have none. */
   | { kind: 'alt-text'; missing?: boolean }
   | { kind: 'create-component'; ref: ElementRef }

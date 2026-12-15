@@ -44,7 +44,15 @@ import { fold, foldedRanges } from '@shared/fold';
 import { columnTitle, readTable, rowTitle } from '@shared/table-editor';
 import { isShellPart, pageShowing, pagesShowing, shellCollections } from '@shared/page-shell';
 import { shellLanguages } from '@shared/shell-languages';
-import { SAMPLE_CONTACT, SAMPLE_CONTACT_VALUES, SAMPLE_PATTERNS, type SampleContactKind } from '@shared/sample-contact';
+import {
+  SAMPLE_CONTACT,
+  SAMPLE_CONTACT_VALUES,
+  SAMPLE_PATTERNS,
+  copiedRecipients,
+  dialsSample,
+  linkRecipients,
+  type SampleContactKind
+} from '@shared/sample-contact';
 import {
   contactInLink,
   contactKey,
@@ -1562,41 +1570,79 @@ function joinedReason(kind: SampleContactKind, text: string, start: number, end:
     : undefined;
 }
 
-/** Whether a number dials the sample: its digits, as a telephone link sends them, with or without the leading +. */
-const dialsSample = (t: string) => {
-  const dial = t.replace(/[^+\d]/g, '');
-  return dial === SAMPLE_CONTACT.phoneDial || dial === SAMPLE_CONTACT.phoneDial.replace(/^\+/, '');
+/**
+ * A contact detail the export reviews: one of the catalogue's samples (SAMPLE_CONTACT_VALUES), found in words and
+ * links, or one the site's kit linked to (ProjectManifest.starterKit.contacts, #6416), found only in the email and
+ * phone links that still send to it, since words alike may well be the business's own.
+ */
+export interface SampleDetail {
+  kind: SampleContactKind;
+  value: string;
+  label: string;
+  /** What names the detail among the others: its kind for a catalogue sample, its kind and value for a kit's. */
+  key: string;
+  /** The kit's own: found only in links, and never in Site settings. */
+  starter?: true;
+}
+
+/** The kit's own contact details still to look for: each address in lower case, each number by what it dials. */
+const starterDetails = (state: ProjectState): SampleDetail[] => {
+  const contacts = state.manifest.starterKit?.contacts;
+  if (!Array.isArray(contacts)) return [];
+  const out: SampleDetail[] = [];
+  for (const c of contacts) {
+    if ((c?.kind !== 'email' && c?.kind !== 'phone') || typeof c.value !== 'string' || !c.value.trim()) continue;
+    const value = c.kind === 'email' ? c.value.trim().toLowerCase() : c.value.trim();
+    const key = `${c.kind}:${c.kind === 'email' ? value : dialString(value)}`;
+    if (out.some((d) => d.key === key)) continue;
+    out.push({
+      kind: c.kind,
+      value,
+      label: c.kind === 'email' ? 'Starter email address' : 'Starter phone number',
+      key,
+      starter: true
+    });
+  }
+  return out;
 };
 
+/** Every detail the review looks for in this project: the catalogue's samples, then the kit's own links. */
+export const sampleDetails = (state: ProjectState): SampleDetail[] => [
+  ...SAMPLE_CONTACT_VALUES.map((v) => ({ ...v, key: v.kind })),
+  ...starterDetails(state)
+];
+
 /**
- * Where each sample detail is in a destination: each recipient of an email link that is the sample address (the
+ * Where a sample detail is in a destination: each recipient of an email link that is the sample address (the
  * other recipients, the subject and the rest stay as they are), or a telephone link that dials the sample number, as
  * a whole.
  */
-function sampleInLink(kind: SampleContactKind, type: 'email' | 'tel', target: string): Array<[number, number, string?]> {
+function sampleInLink(detail: SampleDetail, type: 'email' | 'tel', target: string): Array<[number, number, string?]> {
+  const { kind } = detail;
   if (kind === 'email' && type === 'email') {
+    const address = detail.starter ? detail.value : SAMPLE_CONTACT.email;
     const out: Array<[number, number, string?]> = [];
-    const to = target.split('?')[0];
+    const recipients = linkRecipients(target);
     // A link to several recipients (as a pasted mailto: names them) is changed in the inspector, which can keep it.
-    const held = to.includes(',') ? 'This link has other recipients too. Change it in the inspector.' : undefined;
-    for (const m of to.matchAll(/[^,]+/g)) {
-      const lead = m[0].length - m[0].trimStart().length;
-      const address = m[0].trim();
-      if (address.toLowerCase() === SAMPLE_CONTACT.email) out.push([(m.index ?? 0) + lead, (m.index ?? 0) + lead + address.length, held]);
-    }
+    const held = target.split('?')[0].includes(',') ? 'This link has other recipients too. Change it in the inspector.' : undefined;
+    for (const r of recipients) if (r.address.toLowerCase() === address) out.push([r.start, r.end, held]);
     // Copied in (?cc=…, ?bcc=…), it is still sent to: reviewed, and changed in the inspector.
+    const to = target.split('?')[0];
     let query = target.slice(to.length);
     try {
       query = decodeURIComponent(query);
     } catch {
       // Left as written.
     }
-    if (new RegExp(SAMPLE_PATTERNS.email.source, 'iu').test(query))
-      out.push([to.length, target.length, 'This link copies the sample address in too. Change it in the inspector.']);
+    const copied = detail.starter ? copiedRecipients(target).includes(address) : new RegExp(SAMPLE_PATTERNS.email.source, 'iu').test(query);
+    if (copied) out.push([to.length, target.length, 'This link copies the sample address in too. Change it in the inspector.']);
     return out;
   }
-  // Read as the site dials it, so a bracketed trunk zero ("+1 (0)555 0134") still dials the sample.
-  return kind === 'phone' && type === 'tel' && dialsSample(dialString(target)) ? [[0, target.length]] : [];
+  if (kind !== 'phone' || type !== 'tel') return [];
+  // Read as the site dials it, so a bracketed trunk zero ("+1 (0)555 0134") still dials the sample. The kit's own
+  // number is the very one it dials, so another business's number that only looks like it is never named (#6416).
+  const dial = dialString(target);
+  return (detail.starter ? !!dial && dial === dialString(detail.value) : dialsSample(dial)) ? [[0, target.length]] : [];
 }
 
 /** The kind of contact a destination reaches, when it reaches one: only email and phone links send anything. */
@@ -1610,6 +1656,13 @@ export interface SampleContactGroup {
   /** The detail as the review names it. */
   value: string;
   label: string;
+  /**
+   * What names it among the others, for the review's choices and Find: its kind for one of the catalogue's samples, its
+   * kind and value (`email:hello@harbourplumbing.example`) for one the site's kit linked to.
+   */
+  key: string;
+  /** One the site's kit linked to (#6416): found only in its links, and never in Site settings. */
+  starter?: true;
   /** Every text and destination the published website shows it in. */
   matches: ContentMatch[];
   /**
@@ -1653,7 +1706,8 @@ function identityHolds(state: ProjectState, kind: SampleContactKind): boolean {
 /**
  * The catalogue's sample contact details the published website still shows (see @shared/sample-contact), one group
  * for each that it does: in words visitors read, in the email and phone links they use, and as the publisher's
- * email, telephone or address in Site settings. Drafts are left out, as the website leaves them out, and the shared
+ * email, telephone or address in Site settings. Then the email and phone links the site's kit wrote itself, one group
+ * for each address or number that a link still sends to (#6416). Drafts are left out, as the website leaves them out, and the shared
  * header and footer count when a published page shows them. The matches are ordinary find results, so Find and
  * Replace changes a group in one step and the inspector opens each one. With `scan`, the scan of the state before
  * (SampleScan), only what changed since is read again.
@@ -1670,16 +1724,21 @@ export function sampleContactMatches(state: ProjectState, scan?: SampleScan): Sa
   const kept = scan && prev && scan.day === day && sameSurroundings(prev, state) ? scan.trees : new WeakMap<NodeTree, ContentMatch[][]>();
   if (scan) Object.assign(scan, { state: new WeakRef(state), day, trees: kept });
   // The pages and shared parts only, where the starters put their sample details; entries are left to Find.
+  const details = sampleDetails(live);
   const found = fieldTrees(live, false).map((t) => {
     let matches = kept.get(t.tree);
-    if (!matches) kept.set(t.tree, (matches = treeSampleMatches(live, t, reach)));
+    if (!matches) kept.set(t.tree, (matches = treeSampleMatches(live, t, reach, details)));
     return matches;
   });
   // The holding page's words too: in a holding mode they are all that visitors see.
-  found.push(fieldSampleMatches(live, heldSettings(live, holdingFields(live, { kind: 'site', id: 'site' }))));
+  found.push(fieldSampleMatches(live, heldSettings(live, holdingFields(live, { kind: 'site', id: 'site' })), details));
   const groups: SampleContactGroup[] = [];
-  SAMPLE_CONTACT_VALUES.forEach((sample, i) => {
+  details.forEach((sample, i) => {
     const matches = found.flatMap((m) => m[i]);
+    if (sample.starter) {
+      if (matches.length) groups.push({ ...sample, matches });
+      return;
+    }
     const identity = identityHolds(live, sample.kind);
     const field = IDENTITY_FIELD[sample.kind];
     // As the website reads it: a value it can't use is none.
@@ -1692,8 +1751,8 @@ export function sampleContactMatches(state: ProjectState, scan?: SampleScan): Sa
 
 /**
  * A sample scan carried from one project state to the next (sampleContactMatches): the state it last read, and the
- * matches it found in each tree (pages and shared parts), one list for each sample detail in SAMPLE_CONTACT_VALUES'
- * order. What a tree shows depends on the tree itself and on what its fields read around it: the site, its components,
+ * matches it found in each tree (pages and shared parts), one list for each sample detail in sampleDetails'
+ * order (the kit's contacts are the manifest's, so a change to them reads every tree again). What a tree shows depends on the tree itself and on what its fields read around it: the site, its components,
  * collections and assets, and the other pages' settings (an address, a title, a draft), never another page's content.
  * So in a state whose surroundings are those of the last one (sameSurroundings), worked out for the same day, a tree
  * that is the very object read then shows the very matches it did; a change to anything else, or another day, reads
@@ -1733,8 +1792,13 @@ export function sameSurroundings(prev: ProjectState, next: ProjectState): boolea
   );
 }
 
-/** The sample details one tree of the published state shows, one list for each in SAMPLE_CONTACT_VALUES' order. */
-function treeSampleMatches(live: ProjectState, t: FieldTree, reach: { header: number; footer: number }): ContentMatch[][] {
+/** The sample details one tree of the published state shows, one list for each of `details`, in its order. */
+function treeSampleMatches(
+  live: ProjectState,
+  t: FieldTree,
+  reach: { header: number; footer: number },
+  details: readonly SampleDetail[]
+): ContentMatch[][] {
   const fields = treeFields(live, t, false, false).map((f) =>
     f.owner.kind === 'shell' && f.sharedPages !== undefined && (f.owner.id === 'header' || f.owner.id === 'footer')
       ? { ...f, sharedPages: reach[f.owner.id] }
@@ -1742,21 +1806,22 @@ function treeSampleMatches(live: ProjectState, t: FieldTree, reach: { header: nu
   );
   // The fields read for the scan, for the performance harness: work that follows what changed.
   walkCount('walk.sampleContactFields', fields.length);
-  return fieldSampleMatches(live, fields);
+  return fieldSampleMatches(live, fields, details);
 }
 
-function fieldSampleMatches(live: ProjectState, fields: ContentField[]): ContentMatch[][] {
+function fieldSampleMatches(live: ProjectState, fields: ContentField[], details: readonly SampleDetail[]): ContentMatch[][] {
   const parts = fields.map((f) => partsOf(live, f));
-  return SAMPLE_CONTACT_VALUES.map((sample) => {
+  return details.map((sample) => {
     const matches: ContentMatch[] = [];
     fields.forEach((f, i) => {
       for (const part of parts[i]) {
         if (part.kind === 'link') {
           const type = linkKind(f, part);
-          for (const [start, end, held] of type ? sampleInLink(sample.kind, type, part.text) : [])
+          for (const [start, end, held] of type ? sampleInLink(sample, type, part.text) : [])
             matches.push(matchAt(f, part, start, end, held));
           continue;
         }
+        if (sample.starter) continue;
         for (const m of part.text.matchAll(SAMPLE_PATTERNS[sample.kind])) {
           const start = m.index ?? 0;
           const end = start + m[0].length;

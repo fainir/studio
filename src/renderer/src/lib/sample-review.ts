@@ -47,10 +47,14 @@ export function sampleWhere(g: SampleContactGroup, brief = false): string {
   return shown && site ? `${shown}, and in ${site}` : shown || `in ${site}`;
 }
 
-/** The sample detail a Project health warning is about, from its place (`sample:email`). */
-export function sampleKindOf(d: Diagnostic): SampleContactKind | null {
-  const kind = d.code === 'SAMPLE_CONTACT' ? d.site?.replace(/^sample:/, '') : undefined;
-  return kind === 'email' || kind === 'phone' || kind === 'address' ? kind : null;
+/**
+ * The sample detail a Project health warning is about, by its group's key (SampleContactGroup.key), from its place:
+ * `sample:email` for the catalogue's sample address, `sample:email:hello@harbourplumbing.example` for the kit's own.
+ */
+export function sampleKeyOf(d: Diagnostic): string | null {
+  const key = d.code === 'SAMPLE_CONTACT' && d.site?.startsWith('sample:') ? d.site.slice('sample:'.length) : '';
+  const kind = key.split(':')[0] as SampleContactKind;
+  return kind === 'email' || kind === 'phone' || kind === 'address' ? key : null;
 }
 
 /** One Project health warning for each sample detail the website shows that is not kept on purpose. */
@@ -60,8 +64,10 @@ export function sampleDiagnostics(groups: readonly SampleContactGroup[], kept: r
     .map((g) => ({
       severity: 'warning',
       code: 'SAMPLE_CONTACT',
-      message: `${g.label}: ${g.value} came with the starter and is still on the website (${sampleWhere(g)}), so visitors who use it reach no one. Replace it with your own, or keep it if it is meant to be there.`,
-      site: `sample:${g.kind}`
+      message: g.starter
+        ? `${g.label}: links still send visitors to ${g.value}, which came with the starter (${sampleWhere(g)}), so they reach no one. Point them at your own, or keep it if it is meant to be there.`
+        : `${g.label}: ${g.value} came with the starter and is still on the website (${sampleWhere(g)}), so visitors who use it reach no one. Replace it with your own, or keep it if it is meant to be there.`,
+      site: `sample:${g.key}`
     }));
 }
 

@@ -2625,6 +2625,15 @@ export interface FormerPage {
   route: string;
 }
 
+/**
+ * An email address or telephone number a site kit links to (ProjectManifest.starterKit): the address in lower case, or
+ * the number as its links dial it (dialString), with its leading + kept.
+ */
+export interface StarterContact {
+  kind: 'email' | 'phone';
+  value: string;
+}
+
 export interface ProjectManifest {
   schemaVersion: number;
   projectId: string;
@@ -2639,8 +2648,13 @@ export interface ProjectManifest {
    * …"): Project health still knows that text as the starter's after the site is renamed.
    */
   starterSiteName?: string;
-  /** The site kit the project was made from, and its theme: what Project health reads that sample text from. */
-  starterKit?: { theme: string; kit: string };
+  /**
+   * The site kit the project was made from, and its theme: what Project health reads that sample text from. `contacts`
+   * are the email and phone links the kit itself wrote into the pages and the shared header and footer, besides the
+   * catalogue's own samples (SAMPLE_CONTACT): kept as the site was made, so the export still names them after the
+   * kit's next release changes them (#6416).
+   */
+  starterKit?: { theme: string; kit: string; contacts?: StarterContact[] };
   /**
    * The pages the starter made besides Home, by ID, each with what it was as the starter made it (see starterPageMark):
    * while a page is still exactly that, a WordPress import may put a page with the same address in its place (#3097).
