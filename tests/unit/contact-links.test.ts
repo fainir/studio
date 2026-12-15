@@ -761,8 +761,20 @@ describe('contact details keep their link with the visible address or number', (
       state.components[shipped.id] = code(source);
       const set = (label: string, target: string) =>
         (state = apply(state, [
-          { type: 'instance.setProp', owner: { kind: 'page', id: contactPage(state) }, nodeId: details(state).id, prop: 'actionLabel', value: label },
-          { type: 'instance.setProp', owner: { kind: 'page', id: contactPage(state) }, nodeId: details(state).id, prop: 'actionLink', value: tel(target) }
+          {
+            type: 'instance.setProp',
+            owner: { kind: 'page', id: contactPage(state) },
+            nodeId: details(state).id,
+            prop: 'actionLabel',
+            value: label
+          },
+          {
+            type: 'instance.setProp',
+            owner: { kind: 'page', id: contactPage(state) },
+            nodeId: details(state).id,
+            prop: 'actionLink',
+            value: tel(target)
+          }
         ]));
       set('Call +1 202 555 0148', '+15550142');
       expect(contactLinkDiagnostics(state)).toMatchObject([
