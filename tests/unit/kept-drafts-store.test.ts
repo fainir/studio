@@ -291,14 +291,14 @@ describe('kept drafts of a project whose folder moved (#6531)', () => {
   it('follow it to its new folder, where a store opened again finds them, and leave nothing in the old one', async () => {
     await new KeptDraftStore(root).put(project, draft('heading', 3, 'Reef trip 578 — 日本語 🌊'));
     const store = new KeptDraftStore(root);
-    expect(await store.move(project, moved)).toEqual(['heading']);
+    expect(await store.move(project, moved)).toEqual({ moved: ['heading'], left: false });
     expect(await texts(store, moved)).toEqual(['heading:Reef trip 578 — 日本語 🌊']);
     expect(await texts(store)).toEqual([]);
     await store.settled();
     expect(readdirSync(root)).toEqual([`${keptDraftsKey(moved)}.json`]);
     expect(await texts(new KeptDraftStore(root), moved)).toEqual(['heading:Reef trip 578 — 日本語 🌊']);
     // And back again, as a folder moved back to its old place is.
-    expect(await store.move(moved, project)).toEqual(['heading']);
+    expect(await store.move(moved, project)).toEqual({ moved: ['heading'], left: false });
     expect(await texts(new KeptDraftStore(root))).toEqual(['heading:Reef trip 578 — 日本語 🌊']);
   });
 
@@ -311,7 +311,8 @@ describe('kept drafts of a project whose folder moved (#6531)', () => {
     await store.put(moved, draft('heading', 3, 'new place', 5));
     await store.put(moved, draft('aside', 3, 'aside there', 6));
     await store.drop(moved, 'footer', 1);
-    expect(await store.move(project, moved)).toEqual(['intro']);
+    // Its own version of the heading is older: the newer one left behind is said.
+    expect(await store.move(project, moved)).toEqual({ moved: ['intro'], left: true });
     expect(await texts(store, moved)).toEqual(['intro:intro', 'heading:new place', 'aside:aside there']);
     expect(await texts(store)).toEqual(['heading:old place', 'footer:footer', 'aside:aside here']);
   });
@@ -319,9 +320,9 @@ describe('kept drafts of a project whose folder moved (#6531)', () => {
   it('never move to another project, or when there is nothing to move', async () => {
     const store = new KeptDraftStore(root);
     await store.put(project, draft('heading', 1));
-    expect(await store.move(project, { ...moved, projectId: 'p_2' })).toEqual([]);
-    expect(await store.move(project, project)).toEqual([]);
-    expect(await store.move(moved, project)).toEqual([]);
+    expect(await store.move(project, { ...moved, projectId: 'p_2' })).toEqual({ moved: [], left: false });
+    expect(await store.move(project, project)).toEqual({ moved: [], left: false });
+    expect(await store.move(moved, project)).toEqual({ moved: [], left: false });
     expect(await texts(store)).toEqual(['heading:words 1']);
   });
 
@@ -355,9 +356,11 @@ describe('kept drafts of a project whose folder moved (#6531)', () => {
     const store = new KeptDraftStore(root);
     await store.put(project, draft('heading', 1, 'moved', 1));
     await store.put(moved, draft('intro', 1, 'its own', 2));
-    const ids = await store.move(project, moved);
+    const { moved: ids } = await store.move(project, moved);
     expect(ids).toEqual(['heading']);
-    expect(await store.move(moved, project, ids)).toEqual(['heading']);
+    // A drop of an older version in the old folder doesn't hold it back.
+    await store.drop(project, 'heading', 0);
+    expect(await store.move(moved, project, ids)).toEqual({ moved: ['heading'], left: false });
     expect(await texts(store)).toEqual(['heading:moved']);
     expect(await texts(store, moved)).toEqual(['intro:its own']);
   });

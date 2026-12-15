@@ -2599,8 +2599,10 @@ export class ProjectLifecycle {
       // moved, the missing entry stays too, so Find folder… can try again.
       if (from !== undefined && this.keptDrafts)
         try {
-          const ids = await this.keptDrafts.move({ dir: from, projectId: id }, { dir: session.dir, projectId: id });
-          if (ids.length) keptFrom = { id, from, ids };
+          const r = await this.keptDrafts.move({ dir: from, projectId: id }, { dir: session.dir, projectId: id });
+          if (r.moved.length) keptFrom = { id, from, ids: r.moved };
+          // A newer version of one than the folder has, left where it was: its missing entry stays, the way back to it.
+          if (r.left) replacedEntry = undefined;
         } catch {
           replacedEntry = undefined;
         }
