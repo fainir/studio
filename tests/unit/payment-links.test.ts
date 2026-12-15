@@ -67,6 +67,8 @@ const handEdited = (s: ProjectState, link: LinkValue): ProjectState => {
   };
 };
 
+const CREEM_ID = 'prod_7CIbZEZnRC5DWibmoOboOu';
+
 describe('which addresses are checkout links', () => {
   it.each([
     ['stripe', 'https://buy.stripe.com/9AQ5mN1gH2aB3cD4eF'],
@@ -141,7 +143,12 @@ describe('which addresses are checkout links', () => {
     ['patreon', 'https://www.patreon.com/join/riversidestudio/checkout?rid=8934&redirect_uri=%2Fposts'],
     ['patreon', 'https://www.patreon.com/bePatron?u=4256395&rid=935796'],
     ['patreon', 'https://www.patreon.com/bePatron?c=1750261&rid=935796'],
-    ['stripe', 'HTTPS://BUY.STRIPE.COM/9AQ5mN1gH2']
+    ['stripe', 'HTTPS://BUY.STRIPE.COM/9AQ5mN1gH2'],
+    // Creem's product payment link, with the checkout's own parameters.
+    ['creem', `https://creem.io/payment/${CREEM_ID}`],
+    ['creem', `https://www.creem.io/payment/${CREEM_ID}?theme=dark`],
+    ['creem', `https://creem.io/payment/${CREEM_ID}/?discount_code=LAUNCH50&theme=dark&metadata[source]=email`],
+    ['creem', `HTTPS://CREEM.IO/payment/${CREEM_ID}`]
   ])('a %s checkout: %s', (provider, address) => {
     expect(checkPaymentLink(address)).toEqual({ status: 'ok', provider });
     expect(paymentLinkProblem(address)).toBeNull();
@@ -335,10 +342,28 @@ describe('which addresses are checkout links', () => {
     'https://www.patreon.com/checkout/riversidestudio?rid=935796&rid=10010522',
     'https://www.patreon.com.evil.io/checkout/riversidestudio?rid=935796',
     'https://patreon-checkout.com/checkout/riversidestudio?rid=935796',
-    'https://shop.patreon.com/checkout/riversidestudio?rid=935796'
+    'https://shop.patreon.com/checkout/riversidestudio?rid=935796',
+    // Creem's own pages, a product page, a one-off checkout session and its API are no payment link.
+    'https://creem.io/',
+    'https://www.creem.io/pricing',
+    'https://creem.io/payment',
+    'https://creem.io/payment/riverside',
+    'https://creem.io/payment/prod_',
+    'https://creem.io/payment/prod_abc-def',
+    // A short link can lead anywhere, a test checkout included, so it is a Web address and no payment link.
+    'https://l.creem.io/field-guide',
+    `https://creem.io/payment/${CREEM_ID}/extra`,
+    `https://creem.io//payment/${CREEM_ID}`,
+    `https://creem.io/product/${CREEM_ID}`,
+    `https://creem.io/test/${CREEM_ID}`,
+    'https://checkout.creem.io/ch_1QyIQDw9cbFWdA1ry5Qc6I',
+    'https://test-api.creem.io/v1/checkouts',
+    `https://docs.creem.io/payment/${CREEM_ID}`,
+    `https://creem.io.evil.io/payment/${CREEM_ID}`,
+    `https://creem-io.com/payment/${CREEM_ID}`
   ])('refuses an address that is no provider’s checkout: %s', (address) => {
     expect(checkPaymentLink(address)).toEqual({ status: 'unsupported' });
-    expect(paymentLinkProblem(address)).toMatch(/Stripe, PayPal, Square, Gumroad, Polar, Paddle, Patreon, Ko-fi or Buy Me a Coffee/);
+    expect(paymentLinkProblem(address)).toMatch(/Stripe, PayPal, Square, Gumroad, Polar, Paddle, Creem, Patreon, Ko-fi or Buy Me a Coffee/);
   });
 
   it.each([
@@ -391,12 +416,21 @@ describe('which addresses are checkout links', () => {
     ['patreon', 'https://www.patreon.com/checkout/campaign_id?rid=tier_id'],
     ['patreon', 'https://www.patreon.com/join/yourpage/checkout?rid=xxxx'],
     ['patreon', 'https://www.patreon.com/bePatron?u=USER_ID&rid=935796'],
-    ['patreon', 'https://www.patreon.com/bePatron?c=1750261&rid=000']
+    ['patreon', 'https://www.patreon.com/bePatron?c=1750261&rid=000'],
+    ['creem', 'https://creem.io/payment/prod_xxxxx'],
+    ['creem', 'https://www.creem.io/payment/prod_your_product'],
+    ['creem', 'https://creem.io/payment/YOUR_PRODUCT_ID'],
+    ['creem', 'https://creem.io/payment/PRODUCT_ID'],
+    ['creem', 'https://creem.io/payment/prod_YOUR_PRODUCT_ID'],
+    ['creem', 'https://creem.io/test/payment/prod_xxxx'],
+    ['creem', 'https://creem.io/payment/{product_id}'],
+    ['creem', `https://creem.io/payment/${CREEM_ID}?discount_code={CODE}`]
   ])('flags a %s stand-in: %s', (provider, address) => {
     expect(checkPaymentLink(address)).toEqual({ status: 'placeholder', provider });
   });
 
   it.each([
+    `http://creem.io/payment/${CREEM_ID}`,
     'http://ko-fi.com/riversidestudio',
     'http://bmc.link/riversidestudio',
     '//buymeacoffee.com/riversidestudio',
@@ -408,6 +442,24 @@ describe('which addresses are checkout links', () => {
   it('names the supported providers in the link schema an edit is written against', () => {
     const schema = JSON.stringify(z.toJSONSchema(OPERATION_SCHEMAS['component.upsert'], { unrepresentable: 'any', io: 'input' }));
     expect(schema).toContain(`for a payment link the https:// checkout link from ${providerList()}.`);
+  });
+
+  it.each([
+    `https://creem.io/test/payment/${CREEM_ID}`,
+    `https://www.creem.io/test/payment/${CREEM_ID}/?discount_code=LAUNCH50&theme=light`
+  ])('reads a Creem test-mode link as one: %s', (address) => {
+    expect(checkPaymentLink(address)).toEqual({ status: 'test', provider: 'creem' });
+    expect(paymentLinkProblem(address)).toBeNull();
+    expect(paymentLinkCaution(address)).toMatch(/Creem test-mode link/);
+  });
+
+  it('keeps a Creem link’s parameters, and warns before publishing while it is a test one', () => {
+    const address = `https://creem.io/test/payment/${CREEM_ID}?discount_code=LAUNCH50&theme=dark&metadata[source]=site`;
+    const s = withButton({ type: 'payment', target: address });
+    expect(button(s).link).toMatchObject({ type: 'payment', target: address });
+    expect(paymentLinkDiagnostics(s)).toEqual([
+      expect.objectContaining({ code: PAYMENT_LINK_CODE, message: expect.stringMatching(/Creem test-mode link/) })
+    ]);
   });
 
   it('keeps a stand-in or a test-mode link, with a caution to replace it', () => {
