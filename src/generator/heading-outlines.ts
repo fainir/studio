@@ -608,7 +608,7 @@ function headingsIn(
               ? 2
               : 0;
         // The release's forms, table, video, map and embed take their heading's level from their placement, set from the outline
-        // where the placement is the page's own. Another theme's form keeps the level its code gives it.
+        // where the placement is the page's own.
         // Left out where its placement inside a design hides it at every size, as the Markdown copy leaves it out.
         if (fixed && codePartsHidden(def, n, ['root', 'heading'])) return;
         if (fixed && rendersAsShipped(def)) {
@@ -618,7 +618,14 @@ function headingsIn(
             inDef ? {} : { levelSource: { kind: 'prop', prop: 'headingLevel' }, levels: [1, 2, 3, 4, 5, 6] }
           );
         }
-        heading(props.heading, fixed);
+        // Another theme's form, table or player renders its heading at whatever level its own code gives it, which is
+        // not read here (#6444): no level is guessed for it, and the page's review cannot say it has no title.
+        if (fixed) {
+          if (owner.kind !== 'shell') {
+            uninspected = true;
+            for (const z of SIZES) uninspectedAt.add(z);
+          }
+        }
       }
     });
   }
