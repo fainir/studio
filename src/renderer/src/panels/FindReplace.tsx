@@ -25,7 +25,7 @@ import {
 import { Facts, Modal, openSection } from '../components/ui';
 import { BlockedNote, BlockedStatus, projectBlock, type Blocked } from '../components/BlockedNote';
 import { api, commitOps, getState, setState, toast, trackHistory, undoAction, undoAvailable, useStore, type PostTextAt } from '../store';
-import { openLayout, pageOutOfSight, selectPage } from '../lib/actions';
+import { editIndexPage, openLayout, pageOutOfSight, selectPage, showArchiveLayout } from '../lib/actions';
 import { openEditorDestination, openEntryField } from '../lib/open-destination';
 import { copyEditableTablesOf, copyEditing, copyGrant } from '../lib/copy-only';
 import { guestReaches, guestReachesOwner, remoteLeftTabs, viewRole } from '../lib/remote-session';
@@ -43,7 +43,7 @@ import {
   type ContentMatch
 } from '@shared/find-content';
 import type { SampleContactKind } from '@shared/sample-contact';
-import { pagesShowing, shellCollections, shellReachWords } from '@shared/page-shell';
+import { pageShowing, pagesShowing, shellCollections, shellReachWords } from '@shared/page-shell';
 import { refKey, type ElementRef } from '@shared/types';
 import { Tooltip } from '../components/Tooltip';
 import { findSiteContent, type SiteFind } from '../lib/project-worker/queries/find-content';
@@ -109,15 +109,19 @@ export function openContentMatch(field: ContentField, text?: PostTextAt): Promis
   if (field.destination) return openEditorDestination(field.destination);
   const target = contentTarget(state, field, s.pageId);
   if (!target) return toast('That content is no longer on the site.', 'error');
-  if (s.modal) setState({ modal: null });
   if (target.layout) {
-    // A shared part only a collection's pages show opens on that collection's layout (#6351).
-    const { collectionId } = target.layout;
-    if (s.templateMode?.collectionId !== collectionId || s.templateMode.archive) {
-      openLayout(collectionId);
-      if (getState().templateMode?.collectionId !== collectionId) return;
-    }
-  } else if (target.pageId && pageOutOfSight(s, target.pageId)) selectPage(target.pageId);
+    // A shared part only a collection's pages show opens on that collection's layout (#6351), brought in front of
+    // whatever covers the canvas. Content mode holds layouts back and says so: Find then stays open on its results.
+    const { collectionId, archive } = target.layout;
+    if (archive) {
+      if (!showArchiveLayout(collectionId) && !editIndexPage(collectionId)) return;
+    } else openLayout(collectionId);
+    if (getState().templateMode?.collectionId !== collectionId) return;
+    if (getState().modal) setState({ modal: null });
+  } else {
+    if (s.modal) setState({ modal: null });
+    if (target.pageId && pageOutOfSight(s, target.pageId)) selectPage(target.pageId);
+  }
   setState({ mode: 'edit', selection: target.selection, rightTab: 'inspect', dockOpen: true });
   // Content may have been closed: open it once the new selection's inspector is there (and again, in case it was late).
   // A copy editor's Inspector is its own, with one Content section for whatever it selects.
@@ -189,6 +193,8 @@ function guestOpens(state: ProjectState, field: ContentField, role: GuestRole): 
   if (field.entry) return remoteLeftTabs(role).has('posts') && !field.entry.synced;
   // The site's details show in Site styles, but saving them there is the host's: Open would lead to fields that fail.
   if (field.setting?.kind === 'site' || field.setting?.kind === 'identity') return false;
+  // A version of a shared part only a collection's pages show is in a layout, which is the host's (#6351).
+  if (field.owner.kind === 'shell' && !pageShowing(state, field.owner.id, undefined, field.nodeId)) return false;
   if (field.destination) return guestReaches(field.destination, role, state);
   return field.owner.kind !== 'site' && field.owner.kind !== 'entry' && guestReachesOwner(state, field.owner);
 }
@@ -279,6 +285,8 @@ function groupsOf(matches: ContentMatch[]): MatchGroup[] {
       ...(shared ? { shell: m.field.owner.id, pages: m.field.sharedPages, collections: m.field.sharedCollections ?? [] } : {}),
       matches: []
     };
+    // Each language's own version of a shared part reaches its own collections: the group reaches them all.
+    for (const c of m.field.sharedCollections ?? []) if (g.collections && !g.collections.includes(c)) g.collections = [...g.collections, c];
     g.matches.push(m);
     out.set(key, g);
   }

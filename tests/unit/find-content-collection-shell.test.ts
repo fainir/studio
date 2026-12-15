@@ -54,6 +54,12 @@ describe('a shared footer only collection pages show (#6351)', () => {
     quiet.collections.journal.settings.pages = { detail: true, archive: false };
     hideFooter(quiet);
     expect(footerMatches(quiet)).toEqual([]);
+    // A draft entry has no page either; publishing it gives the footer one.
+    const drafted = applyOperations(quiet, [{ type: 'entry.create', collectionId: 'journal', entryId: 'en_draft', title: 'Soon' }]).state;
+    expect(drafted.collections.journal.entries.en_draft.draft).toBe(true);
+    expect(footerMatches(drafted)).toEqual([]);
+    drafted.collections.journal.entries.en_draft.draft = false;
+    expect(footerMatches(drafted).map((m) => m.field.sharedCollections)).toEqual([['Journal'], ['Journal']]);
   });
 
   it('opens on the collection’s layout when no page shows the footer', () => {
@@ -65,6 +71,16 @@ describe('a shared footer only collection pages show (#6351)', () => {
     s.pages[s.site.homePageId].showFooter = true;
     expect(contentTarget(s, m.field, null)).toMatchObject({ pageId: s.site.homePageId });
     expect(contentTarget(s, m.field, null)?.layout).toBeUndefined();
+    // With only its index showing it, the footer opens on the index.
+    const indexOnly = applyOperations(createStarterState('business', 'Test Studio', false), [
+      { type: 'collection.create', collectionId: 'journal', name: 'Journal' }
+    ]).state;
+    hideFooter(indexOnly);
+    const [onIndex] = footerMatches(indexOnly);
+    expect(contentTarget(indexOnly, onIndex.field, null)).toMatchObject({
+      pageId: null,
+      layout: { collectionId: 'journal', archive: true }
+    });
   });
 
   it('keeps the sample contact audit on the published collection pages', () => {
@@ -80,7 +96,9 @@ describe('a shared footer only collection pages show (#6351)', () => {
   it('lists the header too, since collection pages show both parts', () => {
     const s = withJournal();
     for (const p of Object.values(s.pages)) p.showHeader = false;
-    expect(contentFields(s).some((f) => f.owner.kind === 'shell' && f.owner.id === 'header')).toBe(true);
+    const header = contentFields(s).filter((f) => f.owner.kind === 'shell' && f.owner.id === 'header');
+    expect(header.length).toBeGreaterThan(0);
+    for (const f of header) expect(f).toMatchObject({ sharedPages: 0, sharedCollections: ['Journal'] });
   });
 });
 
@@ -88,6 +106,7 @@ describe('shellReachWords', () => {
   it('counts the pages and names the collections', () => {
     expect(shellReachWords(8)).toBe('8 pages');
     expect(shellReachWords(1, [])).toBe('1 page');
+    expect(shellReachWords(1, ['Journal'])).toBe('1 page and the Journal pages');
     expect(shellReachWords(8, ['Journal'])).toBe('8 pages and the Journal pages');
     expect(shellReachWords(0, ['Journal'])).toBe('the Journal pages');
     expect(shellReachWords(0, ['Journal', 'Events', 'Work'])).toBe('the Journal, Events and Work pages');

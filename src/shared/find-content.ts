@@ -690,6 +690,8 @@ function treeFields(
     byLanguage ? shellCollections(state, byLanguage, sectionOf(nodeId)).map((c) => c.name) : collections;
   for (const c of renderedContent(state, tree, { alts })) {
     const shownBy = shared !== undefined ? collectionsOf(c.nodeId) : undefined;
+    // A version of its own that no page shows and no collection's pages pick is on no page of the website.
+    if (shared === 0 && shownBy && !shownBy.length) continue;
     const root = own(tree.nodes, sectionOf(c.nodeId));
     const { label, plainAs } = fieldLabel(state, tree, c);
     const s = c.source;
@@ -2524,8 +2526,8 @@ export interface ContentTarget {
    * a collection's pages show (#6351): it opens in that collection's layout, `layout`, instead.
    */
   pageId: string | null;
-  /** The collection whose entry layout shows a shared part no page shows, to open it on. */
-  layout?: { collectionId: string };
+  /** The collection whose layout shows a shared part no page shows, to open it on: its index's, for one with no entries. */
+  layout?: { collectionId: string; archive?: true };
   selection: ElementRef;
   /** The inspector's Content section for that selection, opened so the field is there to focus. */
   section: 'prim-content' | 'part-content' | 'content';
@@ -2556,7 +2558,9 @@ export function contentTarget(state: ProjectState, field: ContentField, currentP
   const tree = treeOf(state, field.owner);
   const node: GraphNode | undefined = tree && own(tree.nodes, field.nodeId);
   if ((!pageId && !onLayout) || !node) return null;
-  const at = pageId ? { pageId } : { pageId: null, layout: { collectionId: onLayout!.id } };
+  const at = pageId
+    ? { pageId }
+    : { pageId: null, layout: { collectionId: onLayout!.id, ...(onLayout!.entries ? {} : { archive: true as const }) } };
   const s = field.source;
   const selection: ElementRef = { owner: field.owner, instancePath: [], nodeId: field.nodeId };
   if (s?.kind === 'node' || node.kind !== 'instance')
