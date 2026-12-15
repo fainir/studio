@@ -3933,9 +3933,12 @@ export async function closeOpenEntry() {
     contentCollection: open.collectionId,
     contentIndex: false
   });
-  // Its row, or where the list is entered when a find or filter hides it; its row's way in, in the Table view; its row in
-  // the main list, where the sidebar shows the working set's scopes beside it rather than the entries (#5910).
+  // Its row, or where the list is entered when a find or filter hides it; its row's tab stop in the Table view (its way
+  // in, or the cell it was opened from: #5723); its row in the main list, where the sidebar shows the working set's
+  // scopes beside it rather than the entries (#5910).
   focusContent(`.posts-panel [data-post="${CSS.escape(open.entryId)}"]`, from, [
+    `.entry-table-row[data-entry="${CSS.escape(open.entryId)}"] [tabindex="0"]`,
+    // A row that is not the table's tab stop (the table shown afresh): its way in.
     `.entry-table-row[data-entry="${CSS.escape(open.entryId)}"] .entry-table-open button`,
     `.entry-list [data-entry="${CSS.escape(open.entryId)}"]`,
     '.entry-list [role="option"][tabindex="0"]',
