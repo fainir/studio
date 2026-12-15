@@ -233,8 +233,16 @@ export function runMarkerOf(text: string): RunMarker | null {
   } catch {
     return null;
   }
+  // Each file names the version from before the run and its latest (a stored version's hash, or null for none).
+  const version = (h: unknown) => h === null || (typeof h === 'string' && /^[a-f0-9]{64}$/.test(h));
   const entries = (v: unknown) =>
-    !!v && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every((d) => !!d && typeof d === 'object');
+    !!v &&
+    typeof v === 'object' &&
+    !Array.isArray(v) &&
+    Object.values(v).every(
+      (d: { before?: unknown; after?: unknown; written?: unknown } | null) =>
+        !!d && typeof d === 'object' && version(d.before) && version(d.after) && (d.written === undefined || Array.isArray(d.written))
+    );
   if (!run || typeof run !== 'object' || Array.isArray(run)) return null;
   const r = run as { id?: unknown; paths?: unknown; files?: unknown };
   if (typeof r.id !== 'string' || !entries(r.paths) || (r.files !== undefined && !entries(r.files))) return null;

@@ -1465,11 +1465,15 @@ export async function recoverJournal(
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
     markerText = null;
   }
-  // A marked run whose record reads short, empty or damaged decides nothing yet (#6529): neither whether this save
-  // finishes it, nor the checkpoint or deletions it carries. Both records stay for a read that finds the marker whole,
-  // and its rollback with them (an opening leaves the save unfinished, a Retry stops).
+  // A marked run whose record reads short, empty or damaged decides nothing that rests on it yet (#6529). A save that
+  // finishes the run (which writes no document) waits with the run, both records kept: an opening leaves it
+  // unfinished, a Retry stops. One that would replace the record with its own (an edit saved while the AI waited) is
+  // never replayed half-way past it, so the project's documents are never read out of step: nothing is opened. Any
+  // other save is replayed as it always is, the run left for its own recovery.
   const marked = markerText === null ? null : runMarkerOf(markerText);
-  if (markerText !== null && !marked) return runRecordUnread(session, strict);
+  const unread = markerText !== null && !marked;
+  if (unread && typeof journal.finishRun === 'string') return runRecordUnread(session, strict);
+  if (unread && journal.runMarker !== undefined) throw runRecordStops(strict);
   if (typeof journal.finishRun === 'string') {
     // Finishing a run only records its step: the journal is only acted on when that step is whole and applied,
     // and belongs to the run still marked. Otherwise it is set aside and the marked run is rolled back.
@@ -1599,6 +1603,8 @@ export async function recoverJournal(
       .catch((e: unknown) => Promise.reject(strict ? e : new Error(SAVE_UNREAD, { cause: e })));
     if (source && journal.deletes.some((x) => x.path === source) && (await onDisk(source)) !== null) deletedOutside.push(d.path);
   }
+  // What it found is recorded in the run's record before the source goes: one that cannot be read whole stops it.
+  if (deletedOutside.length && unread) throw runRecordStops(strict);
   if (deletedOutside.length && marked) {
     const run: RunMarker & { deletedOutside?: unknown } = marked;
     // Written before the source goes; if it cannot be, recovery stops here and is tried again on the next open.
@@ -1809,7 +1815,7 @@ export function settlePartialSave(session: ConflictsHost): Promise<{ ok: boolean
  * Whether `m`, the marker an interrupted save carries (Journal.runMarker), may replace the marker on disk
  * (`markerText`). `fits`: one of the same run, naming only project documents, every file the marker on disk names
  * and every version it lists as the run's, each checkpoint version it names stored. `other`: the marker on disk is
- * another run's, or unreadable (run recovery discards that), so it is left alone. `unfit`: it cannot stand in for it.
+ * another run's, so it is left alone (recovery never reaches this with one it could not read whole). `unfit`: it cannot stand in for it.
  * A version that cannot be read for any other reason than being missing or damaged stops recovery, to be tried again.
  */
 export async function markerFit(session: ConflictsHost, m: unknown, markerText: string): Promise<'fits' | 'other' | 'unfit'> {
@@ -2055,8 +2061,17 @@ function runRecordUnread(session: ConflictsHost, strict: boolean, e?: unknown): 
   return 'unfinished';
 }
 
+/** An interrupted save that cannot be finished yet, as the record of the AI run it belongs to could not be read whole. */
+function runRecordStops(strict: boolean): Error {
+  return strict
+    ? unreadableRun('its record')
+    : new Error(
+        'This project has an interrupted save that could not be finished yet, as the record of an interrupted AI change could not be read. Check that you can read the files in its .siteorigin folder, then open it again.'
+      );
+}
+
 /** Why a Retry could not roll an interrupted AI run back: `what` could not be read. Said in words, as the read failed. */
-function unreadableRun(what: string, e: unknown): Error {
+function unreadableRun(what: string, e?: unknown): Error {
   return new Error(`an interrupted AI change could not be undone, as ${what} could not be read`, { cause: e });
 }
 

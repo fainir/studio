@@ -950,7 +950,8 @@ describe('an interrupted AI change whose checkpoint cannot be read as the projec
   // The app only ever writes its record whole, so one read short (or empty) is a read that failed, never no run (#6529).
   for (const [kind, cut] of [
     ['cut short', (t: string) => t.slice(0, 40)],
-    ['empty', () => '']
+    ['empty', () => ''],
+    ['as JSON of another shape', () => JSON.stringify({ id: 'run_unread', paths: { [SITE]: {} } })]
   ] as const)
     it(`keeps a run whose record reads back ${kind} as unfinished, never discarding it`, async () => {
       const { dir, home } = await crashedRun();
@@ -1001,7 +1002,45 @@ describe('an interrupted AI change whose checkpoint cannot be read as the projec
     expect(read(dir, SITE).name).toBe('Draft name');
     expect((await again.retrySave()).ok).toBe(true);
     expect(read(dir, SITE).name).toBe('Persist');
+    expect(existsSync(join(dir, MARKER))).toBe(false);
     expect(again.state.pages[home].seo.description).toBe('Mine');
+  });
+
+  it('still finishes a save of the run’s own beside a record that reads back cut short, leaving the run to roll back', async () => {
+    const { dir, s } = await make();
+    await s.beginRun('run_mid');
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'site.update', name: 'Draft name' }] },
+          { label: 'AI', source: 'ai', runId: 'run_mid', history: false }
+        )
+      ).ok
+    ).toBe(true);
+    // The run's next save lands its journal (a new page and the order naming it), and the app goes down at once.
+    const session = s as unknown as { placeJournal: (...a: unknown[]) => Promise<void> };
+    const place = session.placeJournal.bind(s);
+    vi.spyOn(session, 'placeJournal').mockImplementation(async (...a: unknown[]) => {
+      await place(...a);
+      throw new Error('injected crash');
+    });
+    await s
+      .apply({ operations: [{ type: 'page.create', title: 'AI page' }] }, { label: 'AI', source: 'ai', runId: 'run_mid', history: false })
+      .catch(() => undefined);
+    vi.restoreAllMocks();
+    await s.releaseLock();
+    expect(existsSync(join(dir, '.siteorigin/journal.json'))).toBe(true);
+    const whole = readFileSync(join(dir, MARKER), 'utf8');
+    writeFileSync(join(dir, MARKER), whole.slice(0, 40));
+    // The save is finished, so the project opens with its documents in step; the run waits, its record kept.
+    const again = await reopen(dir, 'test', { force: true });
+    expect(existsSync(join(dir, '.siteorigin/journal.json'))).toBe(false);
+    expect(again.saveUnfinished).toBe(true);
+    expect(readFileSync(join(dir, MARKER), 'utf8')).toBe(whole.slice(0, 40));
+    writeFileSync(join(dir, MARKER), whole);
+    expect((await again.retrySave()).ok).toBe(true);
+    expect(read(dir, SITE).name).toBe('Persist');
+    expect(Object.values(again.state.pages).map((p) => p.title)).not.toContain('AI page');
   });
 
   it('decides nothing of a finished run beside a record that reads back short: a whole read finishes it', async () => {
@@ -1021,20 +1060,26 @@ describe('an interrupted AI change whose checkpoint cannot be read as the projec
     const journal = readFileSync(join(dir, '.siteorigin/journal.json'), 'utf8');
     const whole = readFileSync(join(dir, MARKER), 'utf8');
     expect(JSON.parse(journal).finishRun).toBe('run_done');
-    // The record reads short while the completion's journal is there, and whole once it is gone. Neither the
-    // completion nor the rollback is decided from the short read, so a whole one after never undoes a finished request.
+    // Only the save's own read of the record is short; every other read, the run's rollback among them, is whole.
+    // Neither the completion nor the rollback is decided from the short read, so the whole one after never undoes a
+    // request that had finished.
     const real = fsp.readFile.bind(fsp) as (...args: unknown[]) => Promise<unknown>;
     let short = 0;
     vi.spyOn(fsp, 'readFile').mockImplementation((async (...args: unknown[]) => {
+      const journalRead = String(args[0]).endsWith('active-run.json') && /recoverJournal/.test(new Error().stack ?? '');
       const got = await real(...args);
-      if (!String(args[0]).endsWith('active-run.json') || !existsSync(join(dir, '.siteorigin/journal.json'))) return got;
+      if (!journalRead) return got;
       short++;
       return (got as string | Buffer).slice(0, 40);
     }) as typeof fsp.readFile);
     const again = await reopen(dir, 'test', { force: true });
-    vi.restoreAllMocks();
-    expect(short).toBeGreaterThan(0);
+    expect(short).toBe(1);
     expect(again.saveUnfinished).toBe(true);
+    expect(read(dir, SITE).name).toBe('AI name');
+    // A Retry while it still reads short stops, deciding nothing.
+    expect((await again.retrySave()).ok).toBe(false);
+    expect(short).toBe(2);
+    vi.restoreAllMocks();
     expect(again.recoveryNotes.join(' ')).toMatch(/could not be read/);
     expect(readFileSync(join(dir, '.siteorigin/journal.json'), 'utf8')).toBe(journal);
     expect(readFileSync(join(dir, MARKER), 'utf8')).toBe(whole);
