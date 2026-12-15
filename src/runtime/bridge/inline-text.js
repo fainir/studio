@@ -23,7 +23,7 @@ import { scheduleRects } from './rects.js';
 import { stopKeeping } from './keep-in-view.js';
 import { endScrolling, stopShowing } from './scroll-to.js';
 import { restoreDraft } from './reveal.js';
-import { holdEdited } from './hidden-reveal.js';
+import { editOver, holdEdited } from './hidden-reveal.js';
 import { reportTextFocus } from './text-focus.js';
 import { coveredTop, heldInFrame } from './header.js';
 import { closeLinkEditor, openLinkEditor } from './link-editor.js';
@@ -761,8 +761,8 @@ function endEdit() {
     else el.style.removeProperty(p);
   el.style.cursor = '';
   bridge.editing = null;
-  // What is shown for the edited text is held for the selection from here, or let go (hidden-reveal.js).
-  bridge.hiddenDirty = true;
+  // What is shown for the edited text is held for the selection from here, or let go.
+  editOver();
   getSelection()?.removeAllRanges();
   // The edited element no longer takes typing, but keeps focus without a focus event.
   reportTextFocus();

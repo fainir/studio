@@ -225,6 +225,22 @@ function editedEl() {
   return copies.length === edited.count ? copies[edited.nth] || null : null;
 }
 
+/** Whether what `desc` names is, holds or is inside `el`. */
+const holds = (desc, el) => !!desc && findAll(desc).some((s) => s === el || s.contains(el) || el.contains(s));
+
+/**
+ * The edit of the text held has ended: held from here for the selection holding it as it ended, else let go. At once,
+ * so a selection the editor makes next is never taken for it.
+ */
+export function editOver() {
+  if (!edited || edited.sel) return;
+  const el = editedEl();
+  if (el && holds(bridge.selected, el)) edited.sel = bridge.selected;
+  else edited = null;
+  bridge.hiddenDirty = true;
+  scheduleRects();
+}
+
 /** The disclosures the edited text needs shown now: none once it is let go (another selection, Preview). */
 function editedNeed() {
   const need = new Map();
@@ -232,15 +248,12 @@ function editedNeed() {
   const el = edited ? editedEl() : null;
   if (!el) return need;
   if (el !== edited.el) edited.el = el;
-  // Held while it is edited. Once the edit is over, for as long as the selection then holding it stays: the editor's
-  // selection reaches the page after the double-click that began the edit, so one from before it (the section around
-  // the text) is not taken for it.
+  // Held while it is edited, and once the edit is over for as long as the selection holding it then stays (editOver):
+  // the editor's selection reaches the page after the double-click that began the edit, so one from before it (the
+  // section around the text) is never taken for it.
   if (!edited.sel && !(bridge.editing && bridge.editing.el === el)) {
-    if (bridge.selected && findAll(bridge.selected).some((s) => s === el || s.contains(el) || el.contains(s))) edited.sel = bridge.selected;
-    else {
-      edited = null;
-      return need;
-    }
+    edited = null;
+    return need;
   }
   const chain = chainOf(el);
   for (let i = 1; i < chain.length; i++) {
@@ -340,6 +353,8 @@ export function reconcileHidden() {
  * is at `revision` or later: it is shown where the page hides it, whatever the author closed there before.
  */
 export function askHidden(desc, revision) {
+  // What is shown for edited text is the request's from here too, whatever becomes of the edit's hold.
+  for (const recs of revealed.values()) for (const r of recs) delete r.held;
   // Waited for as the scroll it comes with is.
   asked = { desc };
   pend(revision > bridge.revision ? REVISION_WAIT_MS : SCROLL_WAIT_MS, revision);

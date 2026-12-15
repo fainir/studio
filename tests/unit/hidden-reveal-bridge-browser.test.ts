@@ -47,7 +47,7 @@ body{margin:0} section{height:100px} p{margin:0;height:20px}
 <div hidden ${at('hidden-attr')}><p ${at('in-hidden-attr')}>Hidden attr</p></div>
 <div style="display:none"><p ${at('in-display-none')}>Hidden at this size</p></div>
 <details data-so-ctx="page:home|faq" data-so-node="item" data-so-items="q1"><summary data-so-ctx="page:home|faq" data-so-node="summary" data-so-items="q1">Q1</summary><p data-so-ctx="page:home|faq" data-so-node="answer" data-so-items="q1">A1</p></details>
-<details ${at('faq-edit')}><summary ${at('faq-edit-q')}>Edited</summary><p ${at('in-faq-edit')}>Answer</p></details>
+<div ${at('faq-edit-list')}><details ${at('faq-edit')}><summary ${at('faq-edit-q')}>Edited</summary><p ${at('in-faq-edit')}>Answer</p><p ${at('in-faq-edit-2')}>More of it</p></details></div>
 <p ${at('after-faq-edit')}>Next question</p>
 <section ${at('bottom')}>Bottom</section>
 </main>
@@ -622,5 +622,34 @@ describe.skipIf(!browserInstalled)('an element selected inside something that hi
     expect(await marked('faq-edit')).toBe(false);
     expect(await selectedFor('in-faq-edit')).toEqual([]);
     await frame.evaluate(`${q('in-faq-edit')}.querySelector('i').remove()`);
+  });
+
+  it('never hands the hold of an edited answer to the selection made just after it, nor takes a request to show it back (#6423)', async () => {
+    const edit = async (id: string) => {
+      await frame.evaluate(`${q('faq-edit')}.open = true`);
+      await select('in-faq-edit');
+      await post('beginTextEdit', { desc: desc('in-faq-edit'), editId: id });
+      await expect.poll(() => frame.evaluate(`${q('in-faq-edit')}.isContentEditable`)).toBe(true);
+    };
+    // The section around it selected as soon as the edit ends: the answer goes back to the page's state.
+    await edit('e-6423-next');
+    await post('commitTextEdit', {});
+    await select('faq-edit-list');
+    await frame.evaluate(`${q('faq-edit')}.open = false`);
+    await settle();
+    expect(await visible('in-faq-edit')).toBe(false);
+    expect(await marked('faq-edit')).toBe(false);
+    // Asked for from Layers while it is held, then more of the answer selected: shown for that, as any request is.
+    await edit('e-6423-asked');
+    await post('commitTextEdit', {});
+    await frame.evaluate(`${q('faq-edit')}.open = false`);
+    await expect.poll(() => visible('in-faq-edit')).toBe(true);
+    await jump('in-faq-edit');
+    await select('in-faq-edit-2');
+    await settle();
+    expect(await visible('in-faq-edit-2')).toBe(true);
+    await select('top');
+    await expect.poll(() => visible('in-faq-edit-2')).toBe(false);
+    expect(await isOpen('faq-edit')).toBe(false);
   });
 });
