@@ -170,7 +170,8 @@ function captionSafe(tree: NodeTree, parentId: string | null | undefined, index:
  * section goes after the top-level section that holds the selection. `definitionId`: the component being inserted,
  * whose own selected placement asks for another beside it (a second card), never one inside it. `held`: the slot of
  * the selected placement that the selection picked (see heldSlot), in place of its first. A slot picked on the canvas
- * (ElementRef.slot) takes an element itself, whatever it is; one its placement no longer declares takes nothing.
+ * (ElementRef.slot) is where anything goes, as one picked in Layers is (see insertAt): a section too (#6417), and
+ * nowhere when its placement no longer shows it, or it is in the shared header or footer, which Insert doesn't add to.
  */
 export function placeFor(
   state: ProjectState,
@@ -182,15 +183,9 @@ export function placeFor(
 ): InsertAt | null {
   const tree = treeFor(state, owner);
   if (!tree) return null;
-  // A slot picked in the shared header or footer is not on the page Insert adds to: what is added goes nowhere, rather
-  // than somewhere the author did not pick.
-  if (sel?.slot !== undefined && role === 'element' && (sel.owner.kind !== owner.kind || sel.owner.id !== owner.id)) return null;
+  if (sel?.slot !== undefined) return slotPlace(state, owner, { owner: sel.owner, parentId: sel.nodeId, slot: sel.slot });
   if (sel && sel.owner.kind === owner.kind && sel.owner.id === owner.id) {
     const node = own(tree.nodes, sel.nodeId);
-    if (sel.slot !== undefined && role === 'element') {
-      const def = node?.kind === 'instance' ? own(state.components, node.definitionId) : undefined;
-      return node && def?.slots && Object.hasOwn(def.slots, sel.slot) ? { owner, parentId: node.id, slot: sel.slot } : null;
-    }
     const same = node?.kind === 'instance' && !!definitionId && node.definitionId === definitionId;
     if (role === 'element' && node && !same) {
       if (node.kind === 'element') return { owner, parentId: node.id, ...beforeCaption(tree, node) };
@@ -446,7 +441,8 @@ function namedSlot(st: ProjectState, owner: OwnerRef, parentId: string, slot: st
   return typeof label === 'string' && label.trim() ? label.trim() : slot;
 }
 
-/** Where a section inserted at `at` goes: after the section before it, else at the top or end of the page. */
+/** Where a section inserted at `at` goes: after the section before it, inside the slot it fills, named as a picked one
+ *  is (see slotWhere), else at the top or end of the page. */
 export function sectionWhere(st: ProjectState, at: InsertAt | null): Where {
   if (!at) return null;
   const before = nodeBefore(st, at.owner, at.parentId, at.slot, at.index);
@@ -456,6 +452,7 @@ export function sectionWhere(st: ProjectState, at: InsertAt | null): Where {
       target: nodeLabel(st, at.owner, before),
       ...(at.parentId ? { within: nodeLabel(st, at.owner, at.parentId) } : {})
     };
+  if (at.parentId && at.slot !== undefined) return slotWhere(st, { owner: at.owner, parentId: at.parentId, slot: at.slot });
   if (at.parentId) return { lead: 'inside', target: nodeLabel(st, at.owner, at.parentId) };
   return { lead: at.index === 0 ? 'at the top of' : 'at the end of', target: ownerLabel(st, at.owner) };
 }
