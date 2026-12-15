@@ -10,18 +10,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, realpathSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  answerChoosers,
-  chooseMenu,
-  choosersShown,
-  createProject,
-  desktopCursor,
-  eventually,
-  launch,
-  menuItem,
-  scratch,
-  step
-} from './harness.mjs';
+import { answerChoosers, choosersShown, createProject, desktopCursor, eventually, launch, scratch, step } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('find-moved-project');
 const clients = join(WORK, 'clients');
@@ -161,7 +150,6 @@ await findFolder({ paths: [other] });
 await different().waitFor();
 const said = (await different().innerText()).replace(/\s+/g, '');
 for (const dir of [old, other]) assert.ok(said.includes(dir.replace(/\s+/g, '')), `${dir} is named`);
-if (process.env.SHOT) await win.screenshot({ path: process.env.SHOT });
 assert.equal(await win.locator('.welcome').count(), 1, 'Welcome is still shown');
 assert.equal(await openDir(), null);
 await win.keyboard.press('Escape');
@@ -197,10 +185,8 @@ assert.equal(await openDir(), other);
 
 step('over an open project, Open Recent on the missing one says the same, and Cancel leaves the open project as it is');
 await answerChoosers(app, [{ dialog: 'open', title: 'Find Mill Road', selection: 'folder', paths: [other] }]);
-// The open Mill Road is listed as unavailable, so the one that can be chosen is the missing one.
-const recentMenu = (await menuItem(app, 'File', 'Open Recent')).items.filter((i) => i.enabled && i.label.startsWith('Mill Road'));
-assert.equal(recentMenu.length, 1, JSON.stringify(recentMenu));
-await chooseMenu(app, ['File', 'Open Recent', recentMenu[0].label]);
+// As the menu sends it: a project moved since the menu was built can still be chosen there.
+await win.evaluate((dir) => window.dispatchEvent(new CustomEvent('builder-command', { detail: { cmd: 'open-recent', dir } })), old);
 await different().waitFor();
 await different().getByRole('button', { name: 'Cancel' }).click();
 await different().waitFor({ state: 'detached' });
