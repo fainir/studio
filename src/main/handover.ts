@@ -79,7 +79,7 @@ type Use = { where: string; what: string };
 function signupsGo(sent: NewsletterSubmission): string {
   if (sent.mode !== 'provider-form') return `, ${sent.mode === 'native-post' ? 'posted' : 'sent'} to ${destination(sent.action)}`;
   const at = destination(sent.form.url);
-  return sent.form.kind === 'embed' ? `, through its own form embedded from ${at}` : `, on its own sign-up page at ${at}`;
+  return sent.form.kind === 'hosted' ? `, on its own sign-up page at ${at}` : `, through its own form embedded from ${at}`;
 }
 
 /** What each tree's code components reach outside the site, by where they are placed. */

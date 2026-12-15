@@ -14,6 +14,7 @@ import type { EndpointFile } from '@shared/endpoints';
 import { isBinding } from '@shared/types';
 import { BUTTONDOWN } from '@shared/newsletter-providers/buttondown';
 import { KIT } from '@shared/newsletter-providers/kit';
+import { MAILERLITE } from '@shared/newsletter-providers/mailerlite';
 
 /**
  * The theme's forms: the Contact form, a page section, and the Signup form, a block. They share one source, the same
@@ -307,12 +308,16 @@ export interface NewsletterSetting {
 /** A newsletter provider's settings as read (NewsletterSetting.read), by property. */
 export type NewsletterValues = Readonly<Record<string, string>>;
 
-/** A provider's own form: embedded in the page, or a hosted page of the provider's that the visitor goes to. */
+/**
+ * A provider's own form: framed in the page (`embed`), put in the page by the provider's script (`script`), or a hosted
+ * page of the provider's that the visitor goes to (`hosted`). A script runs on the published site alone, and the site
+ * writes its markup itself (generator/newsletter.ts knows MailerLite's): nothing an author pastes is run.
+ */
 export interface NewsletterProviderForm {
-  kind: 'embed' | 'hosted';
-  /** The embed's or the hosted page's address: https://, on one of the provider's hosts. */
+  kind: 'embed' | 'script' | 'hosted';
+  /** The frame's, the script's or the hosted page's address: https://, on one of the provider's hosts. */
   url: string;
-  /** Whatever else the embed needs to show the form, as read from the settings (an account and a form ID, say). */
+  /** Whatever else the form needs to show, as read from the settings (an account and a form ID, say). */
   data?: Readonly<Record<string, string>>;
 }
 
@@ -437,7 +442,7 @@ export function newsletterRegistry(providers: readonly NewsletterProvider[]): Ne
  * (formConnectionProblem), and no live-session guest or collection entry may change where it sends
  * (FORM_DESTINATIONS, engine/form-destinations.ts).
  */
-export const NEWSLETTER_PROVIDERS: NewsletterRegistry = newsletterRegistry([BUTTONDOWN, KIT]);
+export const NEWSLETTER_PROVIDERS: NewsletterRegistry = newsletterRegistry([BUTTONDOWN, KIT, MAILERLITE]);
 
 /**
  * The website's newsletter runtime (#5775, generator/newsletter.ts): a module of plain data that a Signup form looks its
@@ -1092,6 +1097,8 @@ export const NEWSLETTER_NOTES = {
     `Visitors go to ${label}’s own page when they sign up, which says whether it took them. The site can’t tell, so its analytics don’t count these sign-ups. The editor’s preview never sends one.`,
   embed: (label: string) =>
     `${label}’s own form takes the sign-up, framed in place of this form’s fields. Visitors load it from ${label} when they press Show, and only once they accept if the site asks for their consent; the editor’s preview doesn’t load it. The site can’t tell whether it took a sign-up, so its analytics don’t count them.`,
+  script: (label: string) =>
+    `${label}’s own form takes the sign-up, put in place of this form’s fields by ${label}’s script. Visitors load it when they press Show, and only once they accept if the site asks for their consent; the editor’s preview doesn’t load it. The site can’t tell whether it took a sign-up, so its analytics don’t count them.`,
   hosted: (label: string) =>
     `The button takes visitors to ${label}’s own sign-up page, which takes the sign-up in place of this form’s fields. The site can’t tell whether it took one, so its analytics don’t count them.`,
   'provider-form': (label: string) =>
@@ -1103,7 +1110,7 @@ export const NEWSLETTER_NOTES = {
  * The settings that do nothing while a newsletter provider sends a form's sign-ups: a provider's own page answers the
  * visitor (`native-post`), so the form says nothing of its own after sending, goes nowhere after it, and reports nothing
  * under its name; and a provider's own form (`provider-form`) takes the place of the form's fields too, and of its
- * button where it is embedded.
+ * button where it is shown in the page.
  */
 const NEWSLETTER_UNUSED: Record<NewsletterSubmitMode, readonly string[]> = {
   fetch: [],
@@ -1201,7 +1208,7 @@ export function formServiceSetup(
     const own = newsletter.settings.map((s) => s.prop);
     const shown = newsletterDestination(def, props, registry)?.destination;
     const kind = shown?.mode === 'provider-form' ? shown.form.kind : undefined;
-    const unused = [...NEWSLETTER_UNUSED[newsletter.mode], ...(kind === 'embed' ? ['submitLabel'] : [])];
+    const unused = [...NEWSLETTER_UNUSED[newsletter.mode], ...(kind === 'embed' || kind === 'script' ? ['submitLabel'] : [])];
     const note =
       newsletter.mode === 'native-post'
         ? NEWSLETTER_NOTES['native-post'](newsletter.label)
