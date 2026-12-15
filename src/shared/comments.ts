@@ -59,6 +59,8 @@ export interface CommentAdapter {
    * Studio's hidden windows send nothing to them or to any name under them.
    */
   domains?: readonly string[];
+  /** The origins a collection's own settings add (the account's subdomain), counted by consent as the rest are. */
+  settingOrigins?(settings: Readonly<Record<string, string>>): string[];
   fields: readonly CommentField[];
   /**
    * Every one of its settings out of the provider's whole embed code, pasted into any of its text fields, or null for
@@ -296,7 +298,8 @@ export function commentOrigins(comments: unknown): string[] {
   const replaced = adapter.fields.flatMap((f) =>
     f.kind === 'host' && f.replaces && own.includes(c.value.settings[f.key]) ? [f.replaces] : []
   );
-  return [...adapter.origins.filter((origin) => !replaced.includes(origin)), ...own];
+  const account = adapter.settingOrigins?.(c.value.settings) ?? [];
+  return [...adapter.origins.filter((origin) => !replaced.includes(origin)), ...account, ...own];
 }
 
 /**

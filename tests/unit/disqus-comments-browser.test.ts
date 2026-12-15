@@ -187,7 +187,9 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Disqus comments on the 
     await expect.poll(() => tab.evaluate('!!window.DISQUS')).toBe(true);
     await go(null);
     await tab.waitForTimeout(100);
+    // The stand-in drew after the thread was left: that goes at once.
     expect(await thread().isVisible()).toBe(false);
+    expect(await tab.locator('#disqus_thread p').count()).toBe(0);
     await go(entry('two'));
     await shows('two');
     expect((await log()).lost).toBe(0);

@@ -119,6 +119,8 @@ export function mount(target, context) {
 	if (!box) {
 		box = document.createElement('div');
 		box.id = ID;
+		// What Disqus draws late, with no thread on the page, goes at once.
+		new MutationObserver(() => live || box.replaceChildren()).observe(box, { childList: true });
 	}
 	target.append(box);
 	const thread = { forum, context, config: describe(context), had: Object.hasOwn(window, 'disqus_config'), previous: window.disqus_config };
@@ -179,5 +181,6 @@ export const DISQUS_COMMENTS: CommentAdapter = {
   ],
   origins: ['https://disqus.com', 'https://c.disquscdn.com'],
   domains: ['disqus.com', 'disquscdn.com'],
+  settingOrigins: ({ shortname }) => [`https://${shortname.toLowerCase()}.disqus.com`],
   client: CLIENT
 };

@@ -59,10 +59,12 @@ describe('Disqus’s settings', () => {
 });
 
 describe('Where Disqus loads from', () => {
-  it('is its own origins for consent, whatever the forum', () => {
+  it('is Disqus’s origins and the forum’s own for consent, so another forum asks again', () => {
     expect(commentAdapter('disqus')?.warning).toMatch(/cookies/);
-    expect(commentOrigins(on())).toEqual(ORIGINS);
-    expect(commentConsentHosts(journal(on()))).toEqual([['disqus', ...[...ORIGINS].sort()].join(' ')]);
+    const forum = 'https://my-blog.disqus.com';
+    expect(commentOrigins(on('My-Blog'))).toEqual([...ORIGINS, forum]);
+    expect(commentConsentHosts(journal(on()))).toEqual([['disqus', ...[...ORIGINS, forum].sort()].join(' ')]);
+    expect(commentConsentHosts(journal(on('other')))).not.toEqual(commentConsentHosts(journal(on())));
     expect(commentServices(journal(on()))).toMatchObject([{ provider: 'disqus', name: 'Disqus' }]);
   });
 
