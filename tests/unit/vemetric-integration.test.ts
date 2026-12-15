@@ -15,7 +15,7 @@ import { consentDenials, integration, integrationHead, integrationSettings, quie
 
 const TOKEN = 'AbCdEf0123456789';
 const SCRIPT = 'https://cdn.vemetric.com/main.js';
-const TAG = `<script defer src="${SCRIPT}" data-token="${TOKEN}"></script>`;
+const TAG = `<script defer src="${SCRIPT}" data-token="${TOKEN}" data-host="https://hub.vemetric.com" data-allow-cookies="false"></script>`;
 const QUEUE = 'window.vmtrcq = window.vmtrcq || [];';
 const LAYOUT = 'src/routes/+layout.svelte';
 
@@ -51,6 +51,7 @@ describe('Vemetric', () => {
       'has a space',
       snippet(' data-host="https://hub.riverside.test"'),
       snippet(` data-mask-paths='["/project/*"]'`),
+      snippet().replace('</script>', `window.vmtrcOptions = { token: '', maskPaths: ['/project/*'] };\n</script>`),
       TAG.replace('cdn.vemetric.com', 'cdn.riverside.test'),
       `${TAG}\n${TAG}`
     ])
@@ -63,7 +64,6 @@ describe('Vemetric', () => {
     const head = integrationHead(s.site);
     expect(head).toContain(QUEUE);
     expect(head.endsWith(TAG)).toBe(true);
-    expect(head).not.toContain('allow-cookies');
     expect(publishedHead(s)).toContain(head);
     expect(generateProject(s).get(LAYOUT)).toContain(SCRIPT);
     expect(generateProject(s, { instrument: true }).get(LAYOUT)).not.toContain('vemetric');
@@ -72,6 +72,21 @@ describe('Vemetric', () => {
     const parts = publishedHeadParts(asking.site);
     expect(parts.waits.analytics).toContain(TAG);
     expect([parts.now, parts.waits.marketing].join('')).not.toContain('vemetric');
+  });
+
+  it('queues what comes before its script, and hands a sent form the promise of its report', () => {
+    const s = run(fresh(), vemetric(TOKEN));
+    const window: { vmtrcq?: unknown[]; vmtrc?: (...args: unknown[]) => unknown } = {};
+    const queue = /<script>([\s\S]*?)<\/script>/.exec(integrationHead(s.site))![1];
+    // oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
+    new Function('window', queue)(window);
+    window.vmtrc!('trackEvent', 'Book');
+    expect(window.vmtrcq).toEqual([['trackEvent', 'Book']]);
+    const report = Promise.resolve();
+    window.vmtrc = () => report;
+    // oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
+    const send = new Function('window', `return ${integration('vemetric').formEvent!({})!.send};`)(window);
+    expect(send('contact')).toBe(report);
   });
 
   it('is never loaded or reported to by SiteOrigin Studio’s hidden windows', () => {

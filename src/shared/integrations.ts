@@ -783,25 +783,21 @@ const VEMETRIC_QUEUE = `<script>window.vmtrcq = window.vmtrcq || []; window.vmtr
 const VEMETRIC_QUEUE_PASTE = /^<script\b[^>]*>\s*window\.vmtrcq\s*=\s*window\.vmtrcq\s*\|\|[\s\S]*?<\/script\s*>/i;
 /**
  * What is typed for Vemetric's token, as kept: the token alone, also out of its `data-token` attribute or its snippet
- * (the script tag, the queue ahead of it or not). A tag that reports through a proxy (`data-host`) or hides paths
- * (`data-mask-paths`) is kept as pasted, for its check to refuse: the website would get neither, and would report
- * elsewhere, or more, than the author set up.
+ * (the script tag, the queue ahead of it or not). A snippet that reports through a proxy (`data-host`), hides paths
+ * (`data-mask-paths`) or sets options in its code (`vmtrcOptions`) is kept as pasted, for its check to refuse: the
+ * website would get none of them, and would report elsewhere, or more, than the author set up.
  */
 function vemetricTokenText(v: unknown): string {
   const t = trimmed(v);
   if (t.length > VEMETRIC_PASTE_MAX) return t;
   const alone = /^data-token\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+))$/i.exec(t);
   if (alone) return alone.slice(1).find(Boolean)?.trim() ?? t;
-  const tag = SCRIPT_TAG.exec(
-    t
-      .replace(/<!--[\s\S]*?(?:-->|$)/g, '')
-      .trim()
-      .replace(VEMETRIC_QUEUE_PASTE, '')
-      .trim()
-  );
+  const code = t.replace(/<!--[\s\S]*?(?:-->|$)/g, '').trim();
+  if (/\bvmtrcOptions\b/.test(code)) return t;
+  const tag = SCRIPT_TAG.exec(code.replace(VEMETRIC_QUEUE_PASTE, '').trim());
   const attributes = tag && tagAttributes(tag[1]);
   if (!attributes || !/^(?:https:)?\/\/cdn\.vemetric\.com\/main\.js$/i.test(attributes.get('src') ?? '')) return t;
-  if (attributes.has('data-host') || attributes.has('data-mask-paths')) return t;
+  if ((attributes.get('data-host') || VEMETRIC_HUB) !== VEMETRIC_HUB || attributes.has('data-mask-paths')) return t;
   return attributes.get('data-token') || t;
 }
 /** Where the Pinterest Tag's script is served from: a loader for the tag's own code (/ct/lib/main.<hash>.js) beside it. */
@@ -2384,11 +2380,13 @@ export const INTEGRATIONS: readonly Integration[] = [
         problem: (v) =>
           VEMETRIC_TOKEN.test(v)
             ? null
-            : 'A Vemetric project token is a short code of letters and digits, from its snippet’s data-token. A snippet with a proxy (data-host) or masked paths (data-mask-paths) is not supported.'
+            : 'A Vemetric project token is a short code of letters and digits, from its snippet’s data-token. A snippet with a proxy (data-host), masked paths (data-mask-paths) or vmtrcOptions is not supported.'
       }
     ],
-    // The token is letters and digits alone, so it needs no escaping. Without data-allow-cookies it sets none.
-    tags: (s) => `${VEMETRIC_QUEUE}\n<script defer src="${VEMETRIC_SCRIPT}" data-token="${s.token}"></script>`,
+    // The token is letters and digits alone, so it needs no escaping. Its hub and no cookies are said on the tag, over
+    // whatever the page's own code puts in window.vmtrcOptions.
+    tags: (s) =>
+      `${VEMETRIC_QUEUE}\n<script defer src="${VEMETRIC_SCRIPT}" data-token="${s.token}" data-host="${VEMETRIC_HUB}" data-allow-cookies="false"></script>`,
     // Its script has no opt-out, and its listeners stay while a reload is held up: so a yes taken back drops what goes to
     // its hub from this document (beacons and XHR, whether its script has loaded or not), and empties the queue.
     consent: () => ({
