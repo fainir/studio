@@ -9,6 +9,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
+import { migrationRedirects } from '@generator/migration-redirects';
 import { migrationParity } from '@generator/migration-parity';
 import { traceRedirect } from '@shared/redirects';
 import { newMigrationBatchId, WORDPRESS_MIGRATION_BATCH } from '@shared/wordpress-migration';
@@ -247,6 +248,21 @@ describe('the Redirection rules of a WordPress database (#6157)', () => {
     state.site.baseUrl = 'https://quay.example/elsewhere/';
     const outside = await imported(site, state);
     expect(outside.offers[0].preview.reason).toContain('outside /elsewhere/');
+  });
+
+  it('leaves a rule not confirmed in the inventory, for the scorecard to add its redirect later (#5795)', async () => {
+    // The second rule of an address never answers it, so it is no other claim to it.
+    const { after } = await imported(await siteOf([...ISSUE, { url: '/Line-Up', to: '/book/' }]), undefined, []);
+    const parity = migrationParity(after)!;
+    expect(parity.rows.filter((r) => r.kind === 'redirection').map((r) => [r.from, r.outcome])).toEqual([
+      ['/line-up/', 'unmapped'],
+      ['/reserve/', 'unmapped'],
+      ['/pots-and-poems/', 'unmapped']
+    ]);
+    const { ops, held } = migrationRedirects(after, parity);
+    expect([...ops.keys()]).toEqual(['/line-up/', '/reserve/', '/pots-and-poems/']);
+    expect([...held]).toEqual([]);
+    expect(lands(applyOperations(after, [ops.get('/line-up/')!]).state, '/line-up/').to).toBe('/programme/');
   });
 
   it('knows the rules an import before kept, and offers the rest on their own', async () => {

@@ -182,7 +182,7 @@ export function sourceRedirections(rows: readonly RedirectionRow[], hosts: reado
     if (!asked) return { ...rule, reason: 'What it answers is not an address of the old site.' };
     // One told apart by its query answers only with it, so it stands before no other.
     if (asked.extra) return { ...rule, reason: 'It answers an address with a query (“?”) or a section (“#”).' };
-    rule.path = asked.path;
+    if (!first.has(addressKey(asked.path))) rule.path = asked.path; // Only the first rule of an address answers it.
     rule.from = clip(shownAddress(asked.path));
     const to = reason === null ? destinationOf(row.actionData, own) : { reason };
     if ('reason' in to) rule.reason = to.reason;
