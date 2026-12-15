@@ -233,6 +233,10 @@ describe('a section reviewed in its own theme’s release (#6330)', () => {
     expect(rebuildRefusal(inside({ type: 'audio', label: 'Recording', default: null }))).toContain('in its own player');
     expect(rebuildRefusal(inside({ type: 'video', label: 'Video', default: null }, 'object'))).toContain('in its own player');
     expect(rebuildRefusal(inside({ type: 'shopify', label: 'Product', bindingKind: 'product', default: null }))).toContain('live products');
+    const group = { type: 'object', label: 'Group', default: {}, fields: { clip: { type: 'audio', label: 'Recording', default: null } } };
+    expect(rebuildRefusal(inside(group))).toContain('in its own player');
+    // Only a list and an object have fields, whatever else a manifest says of another.
+    expect(rebuildRefusal(inside({ type: 'string', label: 'Words', default: '', fields: null }))).toBeNull();
     use(pack);
     // The same declaration counts on a section one can be.
     expect(rebuildRefusal(heroOf(pack, 'hero.centered'))).toBeNull();
@@ -354,7 +358,13 @@ describe('what a theme’s author is told of its reviews (#6330)', () => {
     expect(errors).toEqual([]);
     // A refusal is printed with its reason, never as a declaration that would offer the section.
     const refused = rebuildReport(release({ id: 'tenure' }, ship('tenure', { refused: WHY })), ['hero.split']).lines.at(-1)!;
-    expect(JSON.parse(`{${refused}}`).rebuildReview).toMatchObject({ refused: WHY });
+    expect(JSON.parse(`{${refused}}`).rebuildReview).toEqual({ implementation: expect.stringMatching(/^[0-9a-f]{64}$/), refused: WHY });
+    // Nor is one printed that the loader would refuse.
+    const depends = release(
+      {},
+      hero(({ rebuildReview: _review, ...c }) => ({ ...c, dependencies: ['broadsheet.block.slideshow'] }))
+    );
+    expect(rebuildReport(depends, ['hero.split']).lines.at(-1)).toContain('depends on other components');
     const all = rebuildReport(broadsheet).lines;
     expect(all).toHaveLength(1 + rebuildRows(broadsheet).length);
     expect(all).toContain('  hero.split: offered');

@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import sharp from 'sharp';
 import { Session } from '../driver/session.ts';
 import { SPLIT_REBUILD } from '../unit/fixtures/rebuild-designs.ts';
-import { clickPreview, eventually, scratch, step } from './harness.mjs';
+import { clickPreview, copiesMade, eventually, scratch, step } from './harness.mjs';
 
 const { WORK, SHOTS, cleanup } = scratch('make-it-my-own');
 // The app as built here, with Broadsheet beside the releases committed to this checkout (fixtures/reviewed-theme.ts).
@@ -148,6 +148,8 @@ try {
     .toFile(photo);
   const imported = await page().evaluate((p) => window.builder.project.importAssets([p], 'image'), photo);
   assert.equal(imported.ok, true, imported.message);
+  // Its smaller copies are written after it, and each is a change to the project.
+  await copiesMade(page(), imported.assetIds);
   const withPicture = {
     ...SPLIT_REBUILD,
     properties: SPLIT_REBUILD.properties.map((p) =>

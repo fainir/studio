@@ -22,6 +22,8 @@ export interface RebuildRow {
   implementation: string;
   /** Whether the section declares a review, whatever it is worth. */
   declared: boolean;
+  /** Whether it depends on other components, whose code its hash doesn't read: it can't declare a review. */
+  depends: boolean;
   /** Why it says no design can reproduce it, when it does: kept in the declaration to paste. */
   refused?: string;
 }
@@ -32,6 +34,7 @@ const rowOf = (def: ComponentDefinition): RebuildRow => {
     name: def.name,
     implementation: rebuildImplementation(def),
     declared: def.rebuildReview !== undefined,
+    depends: !!def.dependencies?.length,
     refused: def.rebuildReview?.refused
   };
   const excluded = rebuildExclusion(def);
@@ -87,7 +90,11 @@ export function rebuildReport(
     lines.push(`  ${row.componentId}: ${SAYS[row.state]}${row.reason ? `. ${row.reason}` : ''}`);
     const refused = row.refused === undefined ? '' : `, "refused": ${JSON.stringify(row.refused)}`;
     if (named.length && row.state !== 'excluded')
-      lines.push(`    "rebuildReview": { "implementation": "${row.implementation}"${refused} }`);
+      lines.push(
+        row.depends
+          ? '    It depends on other components, so it can’t declare a review.'
+          : `    "rebuildReview": { "implementation": "${row.implementation}"${refused} }`
+      );
   }
   return { lines, errors: rebuildReviewStops(pack) };
 }

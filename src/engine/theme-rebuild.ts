@@ -13,7 +13,7 @@
  * section changes (rebuild-review.ts). It counts only on a definition that is exactly one a first-party release on this
  * computer ships: no theme's name, component ID or copied declaration grants anything.
  */
-import type { ComponentDefinition } from '@shared/types';
+import type { ComponentDefinition, PropSchema } from '@shared/types';
 import { isFormDefinition } from '@shared/form-contract';
 import { packsGeneration } from '@catalogue/index';
 import { shipsItsComponent, shippedExactly } from './shipped-copy';
@@ -80,6 +80,10 @@ const REVIEWED: Record<string, string> = {
 /** Whether Make it my own is for `def` at all: a theme's code component. A theme's managed design is duplicated instead. */
 export const rebuildApplies = (def: Pick<ComponentDefinition, 'owner' | 'kind'>): boolean => def.owner === 'theme' && def.kind === 'code';
 
+/** A section's properties with the fields of its lists and objects, at any depth: one in a list counts as the section's own. */
+const withFields = (props: Record<string, PropSchema>): PropSchema[] =>
+  Object.values(props).flatMap((p) => (p.type === 'list' || p.type === 'object' ? [p, ...withFields(p.fields)] : [p]));
+
 /**
  * Why no managed design can be the theme's code component `def`, whatever it declares, read from what its definition
  * says it is, as one sentence that starts with its name; null for a section only someone reading its code can answer for.
@@ -90,8 +94,7 @@ export function rebuildExclusion(def: ComponentDefinition): string | null {
     const part = def.componentId === 'shell.footer' ? 'footer' : def.componentId === 'shell.header' ? 'header' : 'header or footer';
     return `${name} is the site’s shared ${part}, which every page shows. Make it my own builds a section of your own.`;
   }
-  // A list's or an object's fields count as the section's own do.
-  const props = Object.values(def.properties ?? {}).flatMap((p) => ('fields' in p ? [p, ...Object.values(p.fields)] : [p]));
+  const props = withFields(def.properties ?? {});
   if (def.category === 'commerce' || props.some((p) => p.type === 'shopify'))
     return `${name} shows the store’s live products, prices and cart, which a design of your own can’t reproduce.`;
   if (isFormDefinition(def)) return `${name} sends what visitors type through the form’s service, which a design of your own can’t do.`;
