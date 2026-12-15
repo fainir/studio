@@ -1108,8 +1108,8 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       const ids = ((await page.getByRole('switch', { name }).getAttribute('aria-describedby')) ?? '').split(' ').filter(Boolean);
       return (await Promise.all(ids.map((id) => page.locator(`[id="${id}"]`).textContent()))).join(' ');
     };
-    expect(await described('Content mode')).toBe(
-      'Locks this project’s design now, not only the export. Words, pictures, SEO and posts stay editable.'
+    expect(await described('Lock design')).toBe(
+      'Locks this project’s design now, not only the export: only words, pictures, SEO and posts can change.'
     );
     expect(await described('Published content only')).not.toContain('this project');
   });

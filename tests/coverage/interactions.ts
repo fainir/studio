@@ -801,19 +801,15 @@ export const INTERACTIONS: Interaction[] = [
     area: 'projects',
     intent: 'Lock a project’s design before handing it to a client, so only its words, pictures, SEO and posts can change',
     start: 'A project open',
-    routes: [
-      'item:Toolbar:Lock design (Content mode)',
-      'command:content-mode',
-      'panel:Site settings › Project › Lock design (Content mode)'
-    ],
+    routes: ['item:Toolbar:Lock design…', 'command:content-mode', 'panel:Site settings › Project › Lock design'],
     outcome:
-      'The Project menu and Site settings’ Project group say what the lock means where it is chosen; locked, Site settings keeps only its Project group and the Content mode band offers Unlock design editing; a live-session guest never has the lock',
+      'The Project menu leads to Site settings’ Project group, which says what the lock means where it is chosen; locked, Site settings keeps only its Project group and the Design locked band offers Unlock design editing; a live-session guest never has the lock',
     scenario: 'Blank starter · none',
     proof: [
       {
         test: 'tests/unit/toolbar-place-browser.test.ts',
         kind: 'unit',
-        step: 'locks the design from the Project menu, saying what that means, and shows it locked'
+        step: 'leads from Lock design… to the lock in Project settings, and says Locked when it is on'
       },
       {
         test: 'tests/unit/site-settings-destinations-browser.test.ts',
@@ -827,11 +823,11 @@ export const INTERACTIONS: Interaction[] = [
     id: 'projects.view-as',
     area: 'projects',
     intent:
-      'See and use the editor as a client in Content mode or a live session’s copy editor would, without changing the project (#5206)',
+      'See and use the editor as the client of a locked design or a live session’s copy editor would, without changing the project (#5206)',
     start: 'A project of the author’s own open to edit',
     routes: ['item:Toolbar:Back to Author view', 'command:view-as:author', 'key:b'],
     outcome:
-      'The Project menu’s View as group shows the editor as the role chosen, held to its rules, with a pill naming it; Back to Author, the band, the command menu and Shift+Cmd+B give the author’s editor back with its panels, and nothing about the project or its settings changes',
+      'The Project menu’s View as submenu shows the editor as the role chosen, held to its rules, with a bar under the toolbar naming it and saying edits are still saved; Back to Author on that bar, the command menu and Shift+Cmd+B give the author’s editor back with its panels, and nothing about the project or its settings changes',
     scenario: 'Blank starter · none',
     proof: [
       {
@@ -843,6 +839,11 @@ export const INTERACTIONS: Interaction[] = [
         test: 'tests/unit/view-as.test.ts',
         kind: 'unit',
         step: 'never undoes or redoes a step it did not make, however it is asked'
+      },
+      {
+        test: 'tests/unit/toolbar-place-browser.test.ts',
+        kind: 'unit',
+        step: 'opens View as’s roles beside its row, one line each, with the role shown checked'
       }
     ],
     gaps: [{ missing: 'No e2e script enters and leaves a View as preview', owner: 'projects' }]
