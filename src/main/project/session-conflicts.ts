@@ -54,6 +54,7 @@ import {
   collectionPathOf,
   CUSTOM_SOURCE_RE,
   DOC_DIR,
+  entryOnDisk,
   foreignFormat,
   isCanonicalPath,
   ProjectFormatError,
@@ -80,6 +81,7 @@ import {
   assertKnownRollback,
   BACKUP_OWED,
   DiskConflictError,
+  EntryArrivedError,
   foreignJournal,
   historyRevision,
   historyText,
@@ -99,6 +101,9 @@ import type { RefusedSource } from './session-external-changes';
 /** A change stopped part way by a file saved outside the app: this change, not an earlier one, waits on Retry or reopening. */
 const STOPPED_PART_WAY =
   'A file was changed outside SiteOrigin Studio while this change was being saved, so the save did not finish. Choose Retry in Project health, or close and reopen the project, to finish it: Project health then shows the file in conflict.';
+/** The same, stopped by an entry added to a collection it was removing (#6486), which finishing it keeps: no conflict to show. */
+const ENTRY_KEPT_PART_WAY =
+  'An entry was added outside SiteOrigin Studio to a collection this change removes, so the save did not finish. Choose Retry in Project health, or close and reopen the project, to finish it: the collection is kept with that entry.';
 /** The same, stopped before anything of it was written, with its journal gone but its folder not confirmed: reopening finishes nothing of it. */
 const STOPPED_UNSAVED =
   'A file was changed outside SiteOrigin Studio while this change was being saved, so it was not saved, and nothing more is saved until you choose Retry in Project health, or close and reopen the project.';
@@ -1297,7 +1302,7 @@ export function diskConflict(session: ConflictsHost, e: DiskConflictError): NonN
   return session.unsettled
     ? {
         code: 'CONFLICT',
-        message: STOPPED_PART_WAY,
+        message: e instanceof EntryArrivedError ? ENTRY_KEPT_PART_WAY : STOPPED_PART_WAY,
         recoverable: false,
         ...(session.writeFailure(e) === 'unfinished' ? { details: { save: 'unfinished' } } : {})
       }
@@ -1632,14 +1637,15 @@ export async function recoverJournal(
     // A collection's settings stay while any of its entries is still there (one added outside the app since, or one
     // held above): an entry is never left without its collection, which would stop the project opening.
     const settingsOf = collectionPathOf(d.path);
-    if (settingsOf && settingsOf.entryId === undefined) {
-      // Entries that cannot be listed just now are never taken for none (#6409).
-      const entries = `${DOC_DIR}/collections/${settingsOf.collectionId}/entries`;
-      const left = await fs
-        .readdir(join(session.dir, entries))
-        .catch((e: NodeJS.ErrnoException) => (isMissing(e) ? ([] as string[]) : unread(entries, e)));
-      if (left.some((f) => isCanonicalPath(`${DOC_DIR}/collections/${settingsOf.collectionId}/entries/${f}`))) continue;
-    }
+    // Entries that cannot be listed just now are never taken for none (#6409).
+    if (
+      settingsOf &&
+      settingsOf.entryId === undefined &&
+      (await entryOnDisk(session.dir, settingsOf.collectionId).catch((err: NodeJS.ErrnoException) =>
+        unread(`${DOC_DIR}/collections/${settingsOf.collectionId}/entries`, err)
+      ))
+    )
+      continue;
     // Removed only while it is the file just looked at, checked again last thing: one synced in meanwhile is held, and
     // one gone meanwhile is removed already.
     const now = await onDisk(d.path);

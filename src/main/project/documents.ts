@@ -123,6 +123,22 @@ export function entryDocPath(collectionId: string, entryId: string): string {
 }
 
 /**
+ * An entry's file in a collection's folder on disk, or null when it has none: while one is there its settings stay, as
+ * an entry without its collection stops the project opening (#6486). A folder that cannot be read just now is an error,
+ * never taken for an empty one.
+ */
+export async function entryOnDisk(dir: string, collectionId: string): Promise<string | null> {
+  const names = await fs
+    .readdir(join(dir, DOC_DIR, 'collections', collectionId, 'entries'))
+    .catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? [] : Promise.reject(e)));
+  for (const name of names) {
+    const path = `${DOC_DIR}/collections/${collectionId}/entries/${name}`;
+    if (collectionPathOf(path)?.entryId !== undefined) return path;
+  }
+  return null;
+}
+
+/**
  * The collection (and, for an entry's file, the entry) a document path holds, or null for any other path. Only
  * well-formed IDs match, so a path from a journal or a saved version can never reach outside its folder.
  */

@@ -115,6 +115,12 @@ export class DiskConflictError extends Error {
   }
 }
 
+/**
+ * An entry (`path`) found in a collection's folder as a save was about to remove the collection's settings (#6486):
+ * added outside the app after the save read the project. The settings stay, and finishing the save keeps them.
+ */
+export class EntryArrivedError extends DiskConflictError {}
+
 /** Validation codes that make a project unsafe to generate from. */
 export const FATAL_CODES = new Set([
   'HOME_MISSING',
