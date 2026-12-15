@@ -311,7 +311,7 @@ const PRESSES = new Set(['click', 'dblclick', 'contextmenu']);
  */
 function layerOwner(target, x, y) {
   const sheet = layersPass?.sheet;
-  if (!sheet || !(target instanceof Element) || !target.querySelector('a, button, .so-stretched-link')) return target;
+  if (!sheet || !(target instanceof Element) || !QUERY.call(target, 'a, button, .so-stretched-link')) return target;
   let hit;
   sheet.disabled = true;
   try {
@@ -320,17 +320,26 @@ function layerOwner(target, x, y) {
     sheet.disabled = false;
   }
   const owner = hit instanceof Element ? hit.closest('a, button, .so-stretched-link') : null;
-  return owner && owner !== target && CONTAINS.call(target, owner) ? hit : target;
+  return owner && owner !== target && CONTAINS.call(target, owner) && drawsIcon(owner) ? hit : target;
 }
 const CONTAINS = Node.prototype.contains;
+const QUERY = Element.prototype.querySelector;
+/** Whether what `el` lays out of the flow is drawn (an icon), with no clear layer stretched over what is around it. */
+function drawsIcon(el) {
+  const layers = ['::before', '::after']
+    .map((pseudo) => getComputedStyle(el, pseudo))
+    .filter((s) => s.content !== 'none' && (s.position === 'absolute' || s.position === 'fixed'));
+  const drawn = (s) => s.content !== '""' || s.backgroundImage !== 'none' || s.backgroundColor !== 'rgba(0, 0, 0, 0)';
+  return layers.length > 0 && layers.every(drawn);
+}
 /**
  * What a pointer event in Edit is on (see layerOwner and frameAt). A click with no pointer (Enter or Space on a
  * control, or one the page's own code made) has no point: it is on its target.
  */
 export function eventTarget(e) {
   if (e.type === 'click' && !e.pointerType) return e.target;
-  const target = PRESSES.has(e.type) ? layerOwner(e.target, e.clientX, e.clientY) : e.target;
-  return frameAt(target, e.clientX, e.clientY);
+  const target = frameAt(e.target, e.clientX, e.clientY);
+  return target === e.target && PRESSES.has(e.type) ? layerOwner(target, e.clientX, e.clientY) : target;
 }
 /**
  * What the pointer is on, as the editor names it: the innermost marked part of a code placement or editor element

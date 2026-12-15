@@ -32,6 +32,8 @@ body{margin:0}section{padding:10px}
 .social{position:relative;width:300px;padding:30px}
 .icon{display:inline-block;width:1px;height:1px;overflow:hidden}
 .icon::after{content:'';position:absolute;left:0;top:0;width:44px;height:44px;background:#333}
+.icon + .icon::after{left:60px}
+.card iframe{display:block;width:300px;height:100px;border:0}
 .cover{position:relative;width:300px;height:200px}
 .cover img{display:block;width:100%;height:100%}
 .cover::after{content:'';position:absolute;inset:0;background:rgb(0 0 0 / 0.2)}
@@ -47,8 +49,13 @@ body{margin:0}section{padding:10px}
   )}</section>
   <section data-so-node="i" data-so-ctx="page:p">${code(
     'w',
-    `<div class="social" data-so-part="bar"><a class="icon" data-so-part="ig" href="/instagram">Instagram</a></div>`
+    `<div class="social" data-so-part="bar"><a class="icon" data-so-part="fb" href="/facebook">Facebook</a><a class="icon" data-so-part="ig" href="/instagram">Instagram</a></div>`
   )}</section>
+  <section data-so-node="v" data-so-ctx="page:p">${code(
+    'x',
+    `<article class="card" data-so-part="card"><iframe data-so-part="player" title="Player"></iframe><h3><a class="stretched so-stretched-link" href="/video">Video</a></h3></article>`
+  )}</section>
+  <form data-so-node="f" data-so-ctx="page:p" style="padding:20px"><input name="querySelector" /><button type="button">Send</button></form>
   <section data-so-node="c" data-so-ctx="page:p">${code(
     'q',
     `<div class="cover" data-so-part="cover"><img data-so-part="image" src="${PIXEL}" alt="" /></div>`
@@ -77,9 +84,18 @@ const centreOf = (selector: string) =>
     const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   })()`);
+type Press = 'select' | 'contextmenu' | 'dblclick';
 /** Press at the middle of `selector` (a click, a right-click or a double-click): the messages of that type sent. */
-async function pressAt(selector: string, type: 'select' | 'contextmenu' | 'dblclick'): Promise<Message[]> {
-  const at = await centreOf(selector);
+const pressAt = async (selector: string, type: Press) => press(await centreOf(selector), type);
+/** The same, `dx` and `dy` in from the top left corner of `selector`. */
+async function pressIn(selector: string, dx: number, dy: number, type: Press): Promise<Message[]> {
+  const at = await frame.evaluate<{ x: number; y: number }>(`(() => {
+    const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+    return { x: r.left + ${dx}, y: r.top + ${dy} };
+  })()`);
+  return press(at, type);
+}
+async function press(at: { x: number; y: number }, type: Press): Promise<Message[]> {
   await page.evaluate(`window.seen = []`);
   if (type === 'dblclick') await page.mouse.dblclick(at.x, at.y);
   else await page.mouse.click(at.x, at.y, { button: type === 'contextmenu' ? 'right' : 'left' });
@@ -99,7 +115,7 @@ const setMode = (mode: 'edit' | 'preview') =>
 describe.skipIf(!browserInstalled)('picking a picture under a stretched link', () => {
   beforeAll(async () => {
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
-    page = await browser.newPage({ viewport: { width: 800, height: 900 } });
+    page = await browser.newPage({ viewport: { width: 800, height: 1500 } });
     await page.route('**/*', (route) => {
       const url = new URL(route.request().url());
       if (url.origin === SITE && url.pathname === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
@@ -107,7 +123,7 @@ describe.skipIf(!browserInstalled)('picking a picture under a stretched link', (
       if (url.origin === HOST)
         return route.fulfill({
           contentType: 'text/html',
-          body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:700px;height:800px"></iframe></body>`
+          body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:700px;height:1450px"></iframe></body>`
         });
       return route.abort();
     });
@@ -165,17 +181,26 @@ describe.skipIf(!browserInstalled)('picking a picture under a stretched link', (
 
   it('picks a link by the icon it draws past its own box', async () => {
     // Nothing but the link's own surroundings is under the icon, so the press there is the link's.
-    const at = await frame.evaluate<{ x: number; y: number }>(`(() => {
-      const r = document.querySelector('[data-so-part="bar"]').getBoundingClientRect();
-      return { x: r.left + 22, y: r.top + 22 };
-    })()`);
     for (const type of ['select', 'dblclick', 'contextmenu'] as const) {
-      await page.evaluate(`window.seen = []`);
-      if (type === 'dblclick') await page.mouse.dblclick(at.x, at.y);
-      else await page.mouse.click(at.x, at.y, { button: type === 'contextmenu' ? 'right' : 'left' });
-      const [press] = (await flushed()).filter((m) => m.type === type);
+      const [press] = await pressIn('[data-so-part="bar"]', 82, 22, type);
       expect(press?.payload.chain?.[0]).toMatchObject({ node: 'w', part: 'ig' });
     }
+    // Beside the icons, the bar around them.
+    expect((await pressIn('[data-so-part="bar"]', 200, 22, 'select'))[0]?.payload.chain?.[0]).toMatchObject({ node: 'w', part: 'bar' });
+  });
+
+  it("picks the card by its padding, and a player under the link by the player's own box", async () => {
+    for (const node of ['k', 'x']) {
+      const [pad] = await pressIn(`[data-so-node="${node}"] .card`, 4, 4, 'dblclick');
+      expect(pad?.payload.chain?.[0]).toMatchObject({ node, part: 'card' });
+      expect(pad?.payload.bind).toBeUndefined();
+    }
+    const [player] = await pressAt('[data-so-part="player"]', 'select');
+    expect(player?.payload.chain?.[0]).toMatchObject({ node: 'x', part: 'player' });
+  });
+
+  it('picks a form with a field named like a method', async () => {
+    expect((await pressIn('form', 5, 5, 'select'))[0]?.payload.chain?.[0]?.node).toBe('f');
   });
 
   it("double-clicking the title's own words still edits the title", async () => {
