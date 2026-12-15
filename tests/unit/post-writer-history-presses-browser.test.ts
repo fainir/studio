@@ -63,9 +63,11 @@ const ENTRY = [
   '  if (window.held) await new Promise((r) => (window.releaseEdit = r));',
   '  else await new Promise((r) => setTimeout(r, 30));',
   '  const s = useStore.getState().snapshot;',
+  // As main answers (save-error.ts, session-writes.ts): the first left unfinished, the rest refused behind it.
+  "  if (window.fault && window.journal) return { ok: false, revision: s.revision, error: { code: 'CONFLICT', message: 'An earlier save did not finish.', recoverable: false, details: { save: 'blocked' } } };",
   '  if (window.fault) {',
-  '    window.journal ??= batch.operations;',
-  "    return { ok: false, revision: s.revision, error: { code: 'FAILED', message: 'There is no room left on the disk.' } };",
+  '    window.journal = batch.operations;',
+  "    return { ok: false, revision: s.revision, error: { code: 'SAVE_FAILED', message: 'There is no room left on the disk.', recoverable: false, details: { save: 'unfinished' } } };",
   '  }',
   "  if (batch.expectedRevision !== undefined && batch.expectedRevision !== s.revision) return { ok: false, revision: s.revision, error: { code: 'STALE_REVISION', message: 'Stale' } };",
   // An edit that changes nothing is no step of History, as main has it.

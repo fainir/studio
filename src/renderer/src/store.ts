@@ -5159,8 +5159,11 @@ export type CheckedOutcome =
   | { kind: 'busy'; message?: string }
   /** The project it was asked for in is no longer open. */
   | { kind: 'closed' }
-  /** Not saved. `refused`: the project turned the change itself down (it is not valid), before saving any of it. */
-  | { kind: 'failed'; message: string; refused?: true };
+  /**
+   * Not saved. `refused`: the project turned the change itself down (it is not valid), before saving any of it.
+   * `finishable`: its save did not finish, and finishing it (Project health's Retry, reopening) puts it in the project.
+   */
+  | { kind: 'failed'; message: string; refused?: true; finishable?: true };
 
 interface CheckedCommit {
   base: ProjectSnapshot;
@@ -5291,12 +5294,17 @@ async function checkAndApply(
         return { kind: 'applied', where };
       }
       if (r.error?.code === 'BUSY') return { kind: 'busy', message: r.error.message };
-      if (r.error?.code !== 'STALE_REVISION' || ++tries > 2)
+      if (r.error?.code !== 'STALE_REVISION' || ++tries > 2) {
+        // What became of a save that failed, as the project says (save-error.ts): left for Project health to finish, or
+        // already in the project as its own copy has it.
+        const save = (r.error?.details as { save?: unknown } | undefined)?.save;
         return {
           kind: 'failed',
           message: refusalNote(r.error, 'That change could not be applied.'),
-          ...(r.error?.code === 'VALIDATION_FAILED' || r.error?.code === 'INVALID_ARGUMENT' ? { refused: true as const } : {})
+          ...(r.error?.code === 'VALIDATION_FAILED' || r.error?.code === 'INVALID_ARGUMENT' ? { refused: true as const } : {}),
+          ...(save === 'unfinished' || save === 'landed' ? { finishable: true as const } : {})
         };
+      }
     }
     try {
       snap = await api.project.snapshot();

@@ -1247,8 +1247,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           if (o.kind === 'applied') agreed.current = body;
           // Where the project's History is once this save shows (see shownStep).
           if (landed?.ok && typeof landed.revision === 'number') savedAt.current = landed.revision;
-          // A save that failed may still land (Project health finishing it): the text it sent is how it is known then.
-          return o.kind === 'failed' && !o.refused ? { kind: 'failed', message: o.message, sent: body } : draftOutcome(o);
+          // A save left for Project health to finish lands later: the text it sent is how it is known then. One refused
+          // behind it (nothing more is saved until then) never lands, and is never taken for it.
+          return o.kind === 'failed' && o.finishable ? { kind: 'failed', message: o.message, sent: body } : draftOutcome(o);
         },
         // Every key tells the draft is unsaved: only a change of what it says draws the writer again.
         onChange: (s) => setStatus((was) => (was.dirty === s.dirty && was.saving === s.saving && was.problem === s.problem ? was : s))
@@ -1377,18 +1378,20 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       el.removeEventListener('beforeinput', onBeforeInput);
     };
   }, [bodyOn]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A save of the writer's own that did not finish has landed after all (Project health finished it, #6352): its text is
+  // what the writer and the project agree on now, never a change made somewhere else. The article already holds it, or
+  // what was typed after it, which is saved from here as usual. Checked again as its failure is heard, since the project
+  // can hold its text before the save answers. Before the effect below, which would otherwise take it as the project's.
+  useEffect(() => {
+    if (!root.current || !live || unreadable || sameRichText(entry.body, agreed.current)) return;
+    if (!draft.recovered((sent) => sameRichText(sent, entry.body))) return;
+    agreed.current = entry.body;
+    setReviewing(false);
+    void draft.flush();
+  }, [entry.body, status.problem]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const el = root.current;
     if (!el || !live || unreadable || sameRichText(entry.body, agreed.current)) return;
-    // A save of the writer's own that failed has landed after all (Project health finished it, #6352): its text is what
-    // the writer and the project agree on now, never a change made somewhere else. The article already holds it, or
-    // what was typed after it, which is saved from here as usual.
-    if (draft.recovered((sent) => sameRichText(sent, entry.body))) {
-      agreed.current = entry.body;
-      setReviewing(false);
-      void draft.flush();
-      return;
-    }
     if (draft.dirty || draft.isComposing) return;
     const focused = el.contains(document.activeElement) || document.activeElement === el;
     const caret = caretAfterHistory.current ?? (focused ? caretIn(el) : null);
