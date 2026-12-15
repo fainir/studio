@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { type ComponentDefinition, type ProjectState, SCHEMA_VERSION } from '@shared/types';
 import { type BriefWriteGrant, briefWriteRefusal } from '@shared/brief';
 import { isTaskOp, notesTickedOff, type TaskWriteGrant, taskWriteRefusal } from '@shared/tasks';
-import { authorWriteRefusal, isAuthorOp, isProfileCredit, type AuthorWriteGrant } from '@shared/authors';
+import { authorWriteRefusal, isAuthorOp, isProfileCredit, newAuthorReferencesProblem, type AuthorWriteGrant } from '@shared/authors';
 import { isWordpressMigrationOp } from '@shared/wordpress-migration';
 import { isShopifyOp, type ShopifyWriteGrant } from '@shared/shopify-setup';
 import { shopifyGrantRefusal, unverifiedShopifyBindings } from '@engine/shopify-bindings';
@@ -133,7 +133,7 @@ import {
 } from './saved-documents';
 import { perf, perfNow, timed } from '../perf';
 import { checkHeld, readFields, sameValue } from '@shared/held';
-import { archiveCloudCopy, cloudCopyFiles, comparedDigest, comparedText } from './cloud-copies';
+import { archiveCloudCopy, cloudCopyFiles, comparedDigest, comparedText, copiesOneFile, keptDocument } from './cloud-copies';
 import { hashFileAt, lookAt, readFileAt, readTextAt, stampOf, statTrusted } from './stable-read';
 import { damagedNote, historyKeptAside, parseRecord, RECORD_PATHS, type RecordName, setAsideDamagedRecords } from './damaged-records';
 import { type PendingOutcome, type SavedVersion, VersionStore } from './versions';
@@ -1765,8 +1765,7 @@ export class ProjectSession extends EventEmitter {
 
   /** The documents the project holds where `copy` stands, by path: its original's one, or each in the original folder. */
   private originalOf(copy: CloudCopy): Map<string, string> {
-    if (copy.kind === 'page' || copy.kind === 'entry')
-      return new Map(this.docs.has(copy.original) ? [[copy.original, this.docs.get(copy.original)!]] : []);
+    if (copiesOneFile(copy)) return new Map(this.docs.has(copy.original) ? [[copy.original, this.docs.get(copy.original)!]] : []);
     return new Map([...this.docs].filter(([p]) => p.startsWith(`${copy.original}/`)));
   }
 
@@ -1833,6 +1832,11 @@ export class ProjectSession extends EventEmitter {
           const only = new Map([...this.docs, ...stateToAuthoredSources(this.state)]);
           for (const p of original.keys()) if (!read.docs.has(p)) only.delete(p);
           for (const [p, text] of read.docs) only.set(p, text);
+          if (copy.kind === 'document') {
+            const kept = await keptDocument(this.dir, this.state, copy.original, read.text);
+            if (kept.problem !== undefined) return { ok: false, message: `The copy was not kept: ${kept.problem}` };
+            for (const [p, text] of kept.docs) only.set(p, text);
+          }
           // A page put back whose original was removed goes back where a new page goes: at the end of the page order.
           const pageId =
             copy.kind === 'page' && copy.originalMissing ? copy.original.slice(`${DOC_DIR}/pages/`.length, -'.json'.length) : null;
@@ -1855,6 +1859,8 @@ export class ProjectSession extends EventEmitter {
             };
           const pin = themePinProblem(next);
           if (pin) return { ok: false, message: `The copy was not kept: ${pin}` };
+          const uncredited = copy.kind === 'document' ? newAuthorReferencesProblem(this.state, next) : null;
+          if (uncredited) return { ok: false, message: `The copy was not kept: ${uncredited}` };
           // An older copy of a component can lack an option placements chose since: they would quietly show its default.
           const lost = choicesLost(this.state, next);
           if (lost.length)
@@ -1872,7 +1878,13 @@ export class ProjectSession extends EventEmitter {
           }
           const before = this.state;
           try {
-            await this.persist(next, { label: 'Keep cloud copy', source: 'user', wholeProject: true });
+            await this.persist(next, {
+              label: 'Keep cloud copy',
+              source: 'user',
+              wholeProject: true,
+              // A single document kept in Content mode passed its check (keptDocument), so Undo takes it back there too.
+              ...(copy.kind === 'document' && contentModeOn(this.state) ? { contentMode: true } : {})
+            });
           } catch (e) {
             const why = (e as Error).message;
             if (this.state !== before || this.unsettled)

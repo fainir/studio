@@ -379,7 +379,9 @@ const BRIEF_COPY_RE =
 
 /** Is `p` the project brief of the project in `root`, or a copy of it an editor left beside it? */
 export function isProjectBrief(root: string, p: string): boolean {
-  return BRIEF_COPY_RE.test(relative(root, p).split(sep).join('/'));
+  const rel = relative(root, p).split(sep).join('/');
+  // A cloud drive's conflict copy named for a computer (`brief-MOUNTAIN-PC.json`, #6446) is one too, told by a capital.
+  return BRIEF_COPY_RE.test(rel) || /[A-Z]/.test(/^siteorigin\/brief-([a-z0-9][a-z0-9-]*)\.json$/i.exec(rel)?.[1] ?? '');
 }
 
 /**
