@@ -612,7 +612,7 @@
   }
   /* Floated, a legend is laid out as any grid item, so its name sits on the review's name column. */
   .ps-match > legend {
-    float: left;
+    float: inline-start;
     flex-direction: column;
     align-self: start;
     padding: 0;
