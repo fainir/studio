@@ -1552,10 +1552,13 @@
     color: var(--text-2);
   }
   /* The WordPress migration scorecard (#5783): its counts choose the list below them. */
-  .wordpress-migration > h4 {
+  .wordpress-migration h4 {
     margin: 0 0 4px;
     font-size: 13px;
     font-weight: 600;
+  }
+  .migration-seo {
+    margin-top: 16px;
   }
   .migration-bar {
     display: flex;

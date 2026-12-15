@@ -98,6 +98,7 @@ import { CatalogueReleaseActions, CatalogueReleaseProblem, useCatalogueRelease }
 import { TurnedOffRules } from './HealthRules';
 import { UnusedStyles } from './UnusedStyles';
 import { useMigrationParity, WordpressMigration } from './WordpressMigration';
+import { migrationSeo } from '../../lib/migration-seo';
 import { contentModeOn } from '@shared/content-mode';
 import { ResponsiveLayout } from './ResponsiveLayout';
 import { useProjectAnswer } from '../../lib/project-worker/use-project-answer';
@@ -363,6 +364,14 @@ export function HealthModal() {
   // project worker and shared with every other surface that reads it (#4300): none until it is ready.
   const seoReport = useSeoReport();
   const seoAudit = projectState ? (seoReport?.report.audit ?? null) : null;
+  // How the search settings of what a WordPress import brought stand (#5796), read with the state its report is of, so the
+  // two never disagree: the last report's until the next is ready. Undefined until the first, when the import brought any.
+  const scored = !!migration;
+  const migrationItems = !!projectState?.wordpressMigration?.batches.some((b) => b.items.length);
+  const coverage = useMemo(
+    () => (!scored || !migrationItems ? null : seoReport ? migrationSeo(seoReport.state, seoReport.report.overview) : undefined),
+    [scored, migrationItems, seoReport]
+  );
   // An audit finding that is also one of the project's own (an entry's picture without a description) leads to the same place.
   const seoDestinations = useMemo(
     () =>
@@ -1898,6 +1907,8 @@ export function HealthModal() {
         {migration && (
           <WordpressMigration
             parity={migration}
+            seo={coverage}
+            seoUpdating={!!seoReport && seoReport.state !== projectState}
             readOnly={readOnly}
             focusOnOpen={atMigration}
             said={(text, undo) => setStatus(text, { undo })}

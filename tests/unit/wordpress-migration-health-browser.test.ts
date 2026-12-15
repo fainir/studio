@@ -22,11 +22,12 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { HealthModal } from ${renderer('panels/StatusBar')};`,
   `import { SiteSettingsView } from ${renderer('panels/SiteSettings')};`,
+  `import { SeoView } from ${renderer('panels/SeoView')};`,
   `import { RedirectsFields } from ${renderer('panels/RedirectsManager')};`,
   `import { useStore } from ${renderer('store')};`,
   `import { remoteOpening } from ${JSON.stringify(resolve('src/shared/remote-snapshot'))};`,
   'const snapshot = (revision) => ({ state: window.__project, revision, workspaceKey: "w1", conflicts: [], recentExports: [], savedCopies: [], assetUsage: {}, diagnostics: [], history: { entries: [] }, ...window.__snap });',
-  'const App = () => { const modal = useStore((s) => s.modal); const state = useStore((s) => s.snapshot.state); const settings = useStore((s) => s.workspace === "site"); return [settings && h(SiteSettingsView, { key: "s", shown: true }), h(RedirectsFields, { key: "r", state, problems: [] }), modal?.kind === "health" && h(HealthModal, { key: "h" })]; };',
+  'const App = () => { const modal = useStore((s) => s.modal); const state = useStore((s) => s.snapshot.state); const settings = useStore((s) => s.workspace === "site"); const seo = useStore((s) => s.workspace === "seo"); return [seo && h("div", { key: "v", className: "seo-view-holder", style: { position: "relative", height: "800px" } }, h(SeoView, { shown: true })), settings && h(SiteSettingsView, { key: "s", shown: true }), h(RedirectsFields, { key: "r", state, problems: [] }), modal?.kind === "health" && h(HealthModal, { key: "h" })]; };',
   "flushSync(() => useStore.setState({ screen: 'editor', modal: null, pageId: window.__project.site.homePageId, viewport: 1280, keptSampleContent: [], snapshot: snapshot(1) }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(App)));",
   'window.__health = () => flushSync(() => useStore.setState({ modal: { kind: "health" } }));',
@@ -214,6 +215,72 @@ describe.skipIf(!browserInstalled)('The WordPress migration scorecard (#5783)', 
     await row.getByRole('button', { name: 'Set Public URL' }).click();
     await expect.poll(() => page.locator('#site-public-url:focus').count()).toBe(1);
     expect(await card().count()).toBe(0);
+  });
+
+  it('says what of its SEO came across, is generated or is missing, and opens each gap in the SEO view at its field (#5796)', async () => {
+    const brought = run(
+      plain,
+      { type: 'site.update', baseUrl: 'https://riverside.example.com' },
+      { type: 'page.update', pageId: 'pg_pricing01', seoTitle: 'What a class costs' },
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_levain', title: 'Levain', draft: false, excerpt: 'A slow loaf.' },
+      {
+        type: 'wordpressMigration.record',
+        batch: {
+          id: 'wm_test0004',
+          importedAt: '2026-12-01T10:00:00.000Z',
+          items: [
+            {
+              key: 'wp:1',
+              target: { kind: 'page', pageId: 'pg_pricing01' },
+              seo: { title: { plugin: 'yoast', value: 'What a class costs' } }
+            },
+            { key: 'wp:2', target: { kind: 'entry', collectionId: 'posts', entryId: 'en_levain' }, seo: {} }
+          ],
+          urls: []
+        }
+      } as EditOperation
+    );
+    const seo = () => card().getByTestId('migration-seo');
+    const row = (key: string) => seo().locator(`[data-item="migration-seo:${key}"]`);
+    const states = () => seo().getByRole('radio').allTextContents();
+    await open(brought);
+    await link().click();
+    await expect.poll(states).toEqual(['Needs attention 3', 'Preserved 1', 'Generated 4']);
+    expect(await seo().locator('.health-note').first().textContent()).toBe(
+      '3 settings need attention, on 2 of 2 imported pages and posts.'
+    );
+    expect(await row('page:pg_pricing01').locator('.health-hint').textContent()).toBe(
+      'It has no search description of its own, so it shows the site’s. It has no sharing image.'
+    );
+    expect(await row('entry:posts:en_levain').locator('.health-hint').textContent()).toBe('It has no sharing image.');
+    if (process.env.SHOT) await seo().scrollIntoViewIfNeeded();
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/scorecard-seo.png` });
+    await seo().getByRole('radio', { name: 'Preserved' }).click();
+    expect(await row('page:pg_pricing01').locator('.health-hint').textContent()).toBe('Search title from Yoast SEO.');
+    await seo().getByRole('radio', { name: 'Generated' }).click();
+    expect(await row('page:pg_pricing01').locator('.health-hint').textContent()).toBe(
+      'Canonical URL, which is its own address on this website.'
+    );
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/scorecard-seo-generated.png` });
+
+    // A gap filled is counted at once, with the dialog open.
+    await seo().getByRole('radio', { name: 'Needs attention' }).click();
+    const filled = run(brought, { type: 'page.update', pageId: 'pg_pricing01', description: 'Prices for every class.' });
+    await page.evaluate(`window.__edit(${json(filled)}, 2)`);
+    await expect.poll(states).toEqual(['Needs attention 2', 'Preserved 1', 'Generated 4']);
+    await page.evaluate(`window.__edit(${json(brought)}, 3)`);
+    await expect.poll(states).toEqual(['Needs attention 3', 'Preserved 1', 'Generated 4']);
+
+    await row('page:pg_pricing01').getByRole('button', { name: 'Open in SEO view' }).click();
+    await expect.poll(() => page.locator('[data-seo-doc="page:pg_pricing01"] #seo-view-description:focus').count()).toBe(1);
+    expect(await card().count()).toBe(0);
+    await page.evaluate('window.__health()');
+    await expect.poll(states).toEqual(['Needs attention 3', 'Preserved 1', 'Generated 4']);
+    await row('entry:posts:en_levain').getByRole('button', { name: 'Open in SEO view' }).click();
+    await expect
+      .poll(() => page.locator('[data-seo-doc="entry:posts:en_levain"] [data-seo-field="socialImage"] button:focus').count())
+      .toBe(1);
   });
 
   it('says which page an address was imported for when another one answers it now, and still counts it as working (#6100)', async () => {

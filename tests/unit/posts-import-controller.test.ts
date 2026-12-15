@@ -1685,7 +1685,14 @@ describe('the WordPress migration record an import keeps (#5770)', { timeout: 60
     // Which plugin gave each search setting, the shortcodes removed, and the picture that could not be found, each by
     // what it became.
     expect(batch.items).toEqual([
-      { key: 'wp:12', target: entry('Winter workshop & tasting'), seo: { title: 'yoast', description: 'rank-math' } },
+      {
+        key: 'wp:12',
+        target: entry('Winter workshop & tasting'),
+        seo: {
+          title: { plugin: 'yoast', value: 'Winter bread workshop' },
+          description: { plugin: 'rank-math', value: 'Learn to bake.' }
+        }
+      },
       { key: 'wp:13', target: entry('Spring menu'), seo: {} },
       {
         key: 'wp:14',

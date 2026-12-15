@@ -1,7 +1,7 @@
 /**
  * What each WordPress import committed into the project left as evidence of the move (#5770): the old site's addresses
  * it found and how each was kept (at the same address, by a redirect, or not at all, with why), and for each post and
- * page it brought, which SEO plugin gave each search setting it brought, the shortcodes it removed and the pictures and
+ * page it brought, which SEO plugin gave each search setting it brought and its value, the shortcodes it removed and the pictures and
  * files that could not come. Kept in a document of its own (siteorigin/wordpress-migration.json), absent for a project
  * no WordPress import went into, one batch per import, appended by the import's own transaction (so undoing the import
  * takes its batch away) and never rewritten: a later import of the same site adds its own beside the earlier ones. It
@@ -15,6 +15,7 @@ import { SCHEMA_VERSION } from './types';
 import { isWordpressSiteKey } from './authors';
 import { isArchiveGrouping } from './collections';
 import { newId } from './ids';
+import { CANONICAL_URL_MAX } from './seo';
 
 /** Where the inventory is kept, relative to the project folder. */
 export const WORDPRESS_MIGRATION_FILE = 'siteorigin/wordpress-migration.json';
@@ -30,7 +31,17 @@ export type WordpressSeoPlugin = (typeof WORDPRESS_SEO_PLUGINS)[number];
 
 /** The search settings an inventory says the source of, each by the plugin it came from. */
 export const WORDPRESS_SEO_FIELDS = ['title', 'description', 'socialTitle', 'socialDescription', 'canonical', 'socialImage'] as const;
-export type WordpressSeoSources = Partial<Record<(typeof WORDPRESS_SEO_FIELDS)[number], WordpressSeoPlugin>>;
+export type WordpressSeoField = (typeof WORDPRESS_SEO_FIELDS)[number];
+export type WordpressSeoSources = Partial<Record<WordpressSeoField, WordpressSeoPlugin>>;
+
+/**
+ * A search setting as an import wrote it (#5796): the plugin it came from, and the value the project was given (a sharing
+ * image's is its library ID), so one the author has rewritten since is told from one that is still WordPress's.
+ */
+export interface WordpressSeoEvidence {
+  plugin: WordpressSeoPlugin;
+  value: string;
+}
 
 /** The most posts and pages one batch names: what a review brings, its new and updated items counted apart, and more. */
 export const MAX_MIGRATION_ITEMS = 2400;
@@ -60,8 +71,11 @@ export interface WordpressMigrationItem {
   /** The source's key for it (`wp:42`), unique in its batch. */
   key: string;
   target: MigrationItemTarget;
-  /** Each search setting the import gave it, by the plugin it came from: {} when it brought none. */
-  seo: WordpressSeoSources;
+  /**
+   * Each search setting the import gave it, with the plugin it came from and what it was: {} when it brought none. A
+   * canonical address that named the old page's own is none: the page gives its own new address.
+   */
+  seo: Partial<Record<WordpressSeoField, WordpressSeoEvidence>>;
   /** The shortcodes removed from its text, by name. */
   shortcodes?: string[];
   /** The pictures and files it shows or links to that did not come, each as the source named it. */
@@ -138,7 +152,8 @@ export interface WordpressMigrationDoc {
 export const newMigrationBatchId = (): string => newId('wm');
 
 const ID = z.string().min(1).max(200);
-const PLUGIN = z.enum(WORDPRESS_SEO_PLUGINS);
+/** The longest value kept is a canonical address's. */
+const SEO_EVIDENCE = z.object({ plugin: z.enum(WORDPRESS_SEO_PLUGINS), value: z.string().min(1).max(CANONICAL_URL_MAX) }).strict();
 const ITEM_TARGET = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('entry'), collectionId: ID, entryId: ID }).strict(),
   z.object({ kind: z.literal('page'), pageId: ID }).strict()
@@ -168,12 +183,12 @@ export const WORDPRESS_MIGRATION_ITEM = z
     target: ITEM_TARGET,
     seo: z
       .object({
-        title: PLUGIN.optional(),
-        description: PLUGIN.optional(),
-        socialTitle: PLUGIN.optional(),
-        socialDescription: PLUGIN.optional(),
-        canonical: PLUGIN.optional(),
-        socialImage: PLUGIN.optional()
+        title: SEO_EVIDENCE.optional(),
+        description: SEO_EVIDENCE.optional(),
+        socialTitle: SEO_EVIDENCE.optional(),
+        socialDescription: SEO_EVIDENCE.optional(),
+        canonical: SEO_EVIDENCE.optional(),
+        socialImage: SEO_EVIDENCE.optional()
       })
       .strict(),
     shortcodes: z.array(z.string().min(1).max(80)).min(1).max(MAX_MIGRATION_SHORTCODES).optional(),

@@ -9,6 +9,8 @@ import {
   siteSectionShown
 } from './site-settings';
 import type { SampleIdentityField } from '@shared/find-content';
+import type { SeoSubject } from '@shared/seo';
+import type { WordpressSeoField } from '@shared/wordpress-migration';
 import type { ElementDefaultTag, ElementRef, GraphNode, ProjectState, StyleScope } from '@shared/types';
 import {
   getState,
@@ -32,6 +34,7 @@ import {
   openComponentStudio,
   openLayout,
   openPost,
+  openSeoView,
   openSiteStyles,
   selectPage,
   setMode,
@@ -41,6 +44,7 @@ import { formDestinationField } from './destinations';
 import { treeFor } from '@shared/model';
 import { showAsset, showLibrary } from './place';
 import { showProjectTasks } from './project-tasks';
+import { seoDocument, seoSubjectKey } from './seo-view';
 import { contentMode } from './content-mode';
 import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 
@@ -63,6 +67,29 @@ const PAGE_SEO_FIELDS: Record<Extract<EditorDestination, { kind: 'pageSeo' }>['f
   // no changed version listed, the first still waiting to be checked against this page.
   translationReview: '[data-review-state="pending"], #page-translation-up-to-date, [data-waiting-review]'
 };
+
+/** The control each search setting of a page or post is reached by in the SEO view, whose fields both have alike. */
+const SEO_VIEW_FIELDS: Record<WordpressSeoField, string> = {
+  title: '#seo-view-title',
+  description: '#seo-view-description',
+  socialImage: '[data-seo-field="socialImage"] .insp-image-acts button:not(:disabled)',
+  canonical: '#seo-view-canonical',
+  socialTitle: '[data-seo-field="socialTitle"] textarea',
+  socialDescription: '[data-seo-field="socialDescription"] textarea'
+};
+
+/**
+ * Open the SEO view on a page or post at one of its settings (#5796), from a dialog: it closes, and the setting takes
+ * focus once it shows, or the search title where that one can't. One gone since is said, and the dialog stays.
+ */
+export function openInSeoView(subject: SeoSubject, field: WordpressSeoField): boolean {
+  const from = document.activeElement;
+  if (seoDocument(getState().snapshot?.state, subject)) claimDialogFocus();
+  if (!openSeoView(subject)) return false;
+  const shown = `.seo-view-holder:not([hidden]) [data-seo-doc="${CSS.escape(seoSubjectKey(subject))}"]`;
+  focusWhenShown([`${shown} ${SEO_VIEW_FIELDS[field]}`, `${shown} ${SEO_VIEW_FIELDS.title}`], from);
+  return true;
+}
 
 /** The page Inspector section each page setting is in. */
 const PAGE_SECTIONS: Partial<Record<Extract<EditorDestination, { kind: 'pageSeo' }>['field'], string>> = {
