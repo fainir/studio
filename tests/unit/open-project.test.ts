@@ -651,11 +651,13 @@ describe('opening a project ZIP file (#263)', () => {
     const rename = fsp.rename.bind(fsp);
     const answers: unknown[] = [];
     vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
+      // The private folder itself, not a file saved inside it.
+      const move = /\.siteorigin-open-[^/\\]+$/.test(String(from));
       // The unpacking dialog's Cancel, while the finished copy moves into its folder (a slow disk): past calling off.
-      if (String(from).includes('.siteorigin-open-')) answers.push(c.cancelUnpacking());
+      if (move) answers.push(c.cancelUnpacking());
       await rename(from, to);
       // And again once it is there, before the open has heard.
-      if (String(from).includes('.siteorigin-open-')) answers.push(c.cancelUnpacking());
+      if (move) answers.push(c.cancelUnpacking());
     });
     chooseFolder(parent);
     const r = await c.open(zip);

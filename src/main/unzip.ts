@@ -625,16 +625,18 @@ export async function unpackProject(
         throw e;
       }
       let prepared: Prepared | void = undefined;
+      let placing = false;
       try {
         prepared = await beforePublish?.(dest, tmp);
         // The last chance to call it off is just before the move (after Windows lets go of the claim): from the move
         // on, the project is in place.
         await replaceEmptyFolder(tmp, dest, () => {
           signal?.throwIfAborted();
+          placing = true;
           onPlacing?.(true);
         });
       } catch (e) {
-        onPlacing?.(false);
+        if (placing) onPlacing?.(false);
         if (prepared?.undo) undos.push(prepared.undo);
         // Someone else's files arrived in the claimed folder: they stay, and the next name is tried. A move that failed
         // with the name still free (Windows reports a file held open in the private folder as EPERM) is no collision.

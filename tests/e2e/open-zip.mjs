@@ -1,7 +1,8 @@
 // Opening an editable project ZIP (#263): a Business project with its sample images is exported as a ZIP file, and a
 // recipient opens that ZIP file from Welcome's Open project. They choose where the working copy goes, trust it, and
 // edit it with its pages and media intact. Opening the same ZIP file again makes a second copy beside the first
-// without touching it; cancelling while it unpacks leaves nothing behind; a website ZIP is explained instead. The
+// without touching it; cancelling while it unpacks leaves nothing behind, and a cancel once the finished copy is moving
+// into its folder says it is kept (#6450); a website ZIP is explained instead. The
 // app's chooser fixtures answer its native choosers, so nothing appears on screen.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -177,6 +178,49 @@ if (zipTool.status === 0) {
   );
   assert.deepEqual(readdirSync(recipient).sort(), ['harbour-lane-studio', 'harbour-lane-studio-2'], 'nothing is unpacked');
 } else console.log('(no zip command here: skipping the website ZIP)');
+
+step('a cancel once the finished copy is moving into its folder says it is kept, and it is (#6450)');
+// The move of the finished copy into its folder waits until Cancel has been answered: a slow disk.
+await app.evaluate(() => {
+  const fsp = process.getBuiltinModule('node:fs').promises;
+  const rename = fsp.rename;
+  let release;
+  const gate = new Promise((r) => (release = r));
+  globalThis.__moveGate = { reached: false, release, restore: () => (fsp.rename = rename) };
+  fsp.rename = async function (from, to) {
+    // The private folder itself, not a file saved inside it.
+    if (/\.siteorigin-open-[^/\\]+$/.test(String(from))) {
+      globalThis.__moveGate.reached = true;
+      await gate;
+    }
+    return rename.call(this, from, to);
+  };
+});
+await answerPickers([zip, recipient]);
+await openProjectCommand();
+const moving = win.getByRole('dialog', { name: `Unpacking ${name}` });
+await moving.waitFor({ timeout: 30000 });
+await eventually(async () => assert.equal(await app.evaluate(() => globalThis.__moveGate.reached), true, 'the move has begun'), 60000);
+await moving.getByRole('button', { name: 'Cancel' }).click();
+await moving.getByText('It’s too late to cancel').waitFor({ timeout: 30000 });
+assert.equal(await moving.getByText('Nothing unpacked is kept').count(), 0, 'nothing is promised that will not happen');
+await app.evaluate(() => globalThis.__moveGate.release());
+await moving.waitFor({ state: 'detached', timeout: 30000 });
+await app.evaluate(() => globalThis.__moveGate.restore());
+// The copy is where Trust this project says, and stays there when it is not opened.
+const third = join(realpathSync(recipient), 'harbour-lane-studio-3');
+await trust.waitFor({ timeout: 30000 });
+assert.equal(await trust.locator('.trust-path').textContent(), third, 'the trust prompt names the folder the copy is kept in');
+await trust.getByRole('button', { name: 'Cancel' }).click();
+await trust.waitFor({ state: 'detached', timeout: 30000 });
+assert.ok(existsSync(join(third, 'siteorigin.project.json')), 'the copy is kept');
+assert.deepEqual(
+  readdirSync(recipient).sort(),
+  ['harbour-lane-studio', 'harbour-lane-studio-2', 'harbour-lane-studio-3'],
+  'no partial files beside it'
+);
+assert.equal(sha(zip), zipHash, 'the ZIP file is unchanged');
+assert.equal((await snapshot()).dir, first, 'the first copy is still the project open');
 
 assert.deepEqual(
   (await choosersShown(app)).filter((c) => c.outcome !== 'chosen').map((c) => `${c.title}: ${c.outcome}`),
