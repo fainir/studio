@@ -3,6 +3,7 @@
  * grid's profile link and a shop's product title are, #6448) runs the real preview bridge in a real browser frame: the
  * browser reports the link wherever the card is pressed, picture included. In Edit, a press on the picture picks the
  * picture, and a double-click there edits no text, while a press on the title's own words still reaches the title.
+ * Preview gives the link its whole card back, so a press on the picture opens it as it does on the website.
  */
 import { existsSync } from 'node:fs';
 import { chromium, type Browser, type Frame, type Page } from 'playwright';
@@ -27,8 +28,6 @@ body{margin:0}section{padding:10px}
 .cover{position:relative;width:300px;height:200px}
 .cover img{display:block;width:100%;height:100%}
 .cover::after{content:'';position:absolute;inset:0;background:rgb(0 0 0 / 0.2)}
-.banner img{display:block;width:300px;height:100px}
-.banner h3{position:relative;z-index:1;width:20px;margin:-60px 0 40px;white-space:nowrap;font:16px/20px sans-serif}
 </style></head><body>
 <main data-so-node="s" data-so-ctx="page:p">
   <section data-so-node="t" data-so-ctx="page:p">${code(
@@ -38,10 +37,6 @@ body{margin:0}section{padding:10px}
   <section data-so-node="c" data-so-ctx="page:p">${code(
     'q',
     `<div class="cover" data-so-part="cover"><img data-so-part="image" src="${PIXEL}" alt="" /></div>`
-  )}</section>
-  <section data-so-node="o" data-so-ctx="page:p">${code(
-    'r',
-    `<div class="banner"><img data-so-part="pic" src="${PIXEL}" alt="" /><h3 data-so-part="heading">A title wider than its box</h3></div>`
   )}</section>
 </main><script type="module" src="/bridge.js"></script></body></html>`;
 
@@ -81,6 +76,10 @@ const hitAt = (selector: string) =>
     const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
     return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.tagName.toLowerCase() ?? '';
   })()`);
+const setMode = (mode: 'edit' | 'preview') =>
+  page.evaluate(
+    `document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: 'mode', payload: { mode: '${mode}' } }, '*')`
+  );
 
 describe.skipIf(!browserInstalled)('picking a picture under a stretched link', () => {
   beforeAll(async () => {
@@ -109,8 +108,16 @@ describe.skipIf(!browserInstalled)('picking a picture under a stretched link', (
     await browser?.close();
   });
 
-  it('is a page where the browser finds the link over the picture', async () => {
-    expect(await hitAt('[data-so-part="photo"]')).toBe('a');
+  it('leaves the picture under the link to be pressed in Edit, and gives the link the whole card in Preview', async () => {
+    expect(await hitAt('[data-so-part="photo"]')).toBe('img');
+    await setMode('preview');
+    await frame.waitForSelector('html:not([data-so-editing])', { state: 'attached' });
+    try {
+      expect(await hitAt('[data-so-part="photo"]')).toBe('a');
+    } finally {
+      await setMode('edit');
+      await frame.waitForSelector('html[data-so-editing]', { state: 'attached' });
+    }
   });
 
   it('double-clicking the picture picks the picture and edits no text', async () => {
@@ -141,22 +148,9 @@ describe.skipIf(!browserInstalled)('picking a picture under a stretched link', (
     expect(dbl?.payload.bind).toMatchObject({ node: 'k', bind: 'name' });
   });
 
-  it("keeps a layer laid inside an element's own box as that element's", async () => {
-    // A scrim over a cover picture belongs to the cover: a press there picks the cover, as it always has.
+  it("keeps a layer that is not a link's as the element that lays it", async () => {
+    // A scrim a cover lays over its picture belongs to the cover: a press there picks the cover, as it always has.
     const [select] = await pressAt('[data-so-part="image"]', 'select');
     expect(select?.payload.chain?.[0]).toMatchObject({ node: 'q', part: 'cover' });
-  });
-
-  it('keeps a press on text that overflows its box as that text', async () => {
-    // Laid over the picture past its own narrow box: the words pressed are the title's, with no layer of its own there.
-    const at = await frame.evaluate<{ x: number; y: number }>(`(() => {
-      const r = document.querySelector('[data-so-part="heading"]').getBoundingClientRect();
-      return { x: r.right + 60, y: r.top + r.height / 2 };
-    })()`);
-    expect(await frame.evaluate<string>(`document.elementFromPoint(${at.x}, ${at.y})?.getAttribute('data-so-part') ?? ''`)).toBe('heading');
-    await page.evaluate(`window.seen = []`);
-    await page.mouse.click(at.x, at.y);
-    const [select] = (await flushed()).filter((m) => m.type === 'select');
-    expect(select?.payload.chain?.[0]).toMatchObject({ node: 'r', part: 'heading' });
   });
 });

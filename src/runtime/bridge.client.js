@@ -126,9 +126,11 @@ const style = document.createElement('style');
 // A placement's styles for a code component are important, so hiding takes the weight of an id no element has.
 style.textContent =
   'html[data-so-editing] a, html[data-so-editing] summary, html[data-so-editing] button { cursor: default; } html[data-so-editing] [contenteditable] { cursor: text; }' +
-  // A link a theme stretches over its card (`so-stretched-link`, a whole-card tap for touch) takes no click in Edit
-  // beyond its own box, so the card's picture and text stay pickable on a touch-screen computer too.
-  ' html[data-so-editing] .so-stretched-link::before, html[data-so-editing] .so-stretched-link::after { pointer-events: none; }' +
+  // A link or button a theme stretches over its card (`a::after { position: absolute; inset: 0 }`, a whole-card tap)
+  // takes no click in Edit beyond its own box, marked `so-stretched-link` or not (#6448): the browser would report the
+  // link over the card's picture, and a double-click there would edit the title. So the picture and the card's text
+  // stay pickable, and the title is picked by its own words. Preview, which sets nothing, keeps the whole-card link.
+  ' html[data-so-editing] :is(a, button, .so-stretched-link)::before, html[data-so-editing] :is(a, button, .so-stretched-link)::after { pointer-events: none; }' +
   // A frame embedded in the page (a video, a map, another site's embed) is a document of its own, which would take the
   // pointer from the bridge: in Edit it takes none, so a hover outlines its component and a click selects it. Preview
   // hands it back, so the author can play the video or move the map.
