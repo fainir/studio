@@ -176,7 +176,10 @@ function sectionName({ state, shownPageId, onlyShownPage = false }: LabelContext
  * back to showing its own name.
  */
 const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
-  read_builder_help: () => 'Checking SiteOrigin Studio help',
+  // A topic is about the open project's own setup; a section is the installed manual's (#5810).
+  read_builder_help: (a) =>
+    a.section !== undefined && a.section !== null ? 'Reading SiteOrigin Studio Help' : 'Checking SiteOrigin Studio help',
+  search_builder_help: () => 'Searching SiteOrigin Studio Help',
   read_project: (a) =>
     Array.isArray(a.sections) && a.sections.includes('tasks') ? 'Reading the project to-do list' : 'Reading the project',
   read_page: (a, { state }) => `Reading ${pageTitle(state, a.pageId) ?? 'the page'}`,
@@ -230,6 +233,8 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
     if (ops.some((o) => o.type === 'token.set' || o.type === 'token.resetAll')) return 'Updating site styles';
     if (ops.some((o) => o.type === 'node.insert')) return 'Adding sections';
     if (ops.some((o) => o.type === 'node.setStyle')) return 'Adjusting styles';
+    if (ops.some((o) => o.type === 'component.setPartVariable' || o.type === 'component.removePartVariable'))
+      return 'Changing layout controls';
     return 'Updating content';
   },
   read_source: (a, { state }) => `Reading the ${componentName(state, a.definitionId) ?? 'component'} source`,

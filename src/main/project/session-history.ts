@@ -10,7 +10,7 @@ import type { ProjectState } from '@shared/types';
 import type { ApplyResult } from '@shared/ops';
 import { HISTORY_LIMIT, type StorageInfo } from '@shared/api';
 import { assetSearchText, assetToken, IMPORTED_MEDIA_FILE, IMPORTED_WHOLE_FILE, libraryFiles } from './asset-files';
-import { atomicWrite, readIfExists, safeJoin, sha } from './fsutil';
+import { atomicWrite, safeJoin, sha } from './fsutil';
 import { ASSETS_DOC, DOC_DIR } from './documents';
 import { isRecordedPath, SAVED_DOCUMENTS_FILE } from './saved-documents';
 import { perf, timed } from '../perf';
@@ -29,7 +29,17 @@ import type {
   ReadOnlyInfo,
   SessionEvent
 } from './session-types';
-import { DiskConflictError, HISTORY_UNREADABLE, historyText, LOCAL_DIR, stepsSavedAs, UNSETTLED, withNotesPending } from './session-shared';
+import {
+  DiskConflictError,
+  HISTORY_BEHIND,
+  HISTORY_UNREADABLE,
+  historyText,
+  LOCAL_DIR,
+  readPresent,
+  stepsSavedAs,
+  UNSETTLED,
+  withNotesPending
+} from './session-shared';
 
 /** How many let-go AI runs History remembers the standing of (see HistoryFile.droppedRuns). */
 const DROPPED_RUN_LIMIT = 200;
@@ -204,6 +214,10 @@ export interface HistoryHost {
   readonly historyByteLimit: number;
   /** History's file could not be read as the project opened (#6424): it is never written, and nothing is collected. */
   readonly historyUnread: boolean;
+  /** History's file was read as an earlier list than the one last saved (#6532): held as historyUnread is. */
+  readonly historyBehind: boolean;
+  /** The revision History's file was written at as the session last read or wrote it (#6532). */
+  listedRevision: number;
   /** The versions in History's store as the project opened with no History file (#6424): none is collected. */
   readonly storedUnlisted: ReadonlySet<string> | null;
   importing: number;
@@ -405,7 +419,10 @@ export async function installHistory(session: HistoryHost, history: HistoryFile)
   session.history = history;
   // Never over a list that could not be read (#6424): it may hold every earlier step.
   if (session.historyUnread) return;
-  await atomicWrite(session.local('history', 'history.json'), historyText(history, session.savedRevision));
+  // At the revision as it stands, which a step recorded before its revision is saved (an outside change's) is already
+  // at: a list written earlier never carries the same one (#6532). Whatever reads it takes the later of it and the rest.
+  await atomicWrite(session.local('history', 'history.json'), historyText(history, session.revision));
+  session.listedRevision = session.revision;
 }
 
 /** Record a step for a change already on disk (one made outside the app, or a settled conflict). */
@@ -571,7 +588,8 @@ export function pinnedBlobs(session: HistoryHost): Set<string> {
 
 /**
  * Blobs a journal, a run marker, a conflict list or the record of the documents as saved (#6376) on disk names
- * (written by this session or a crash).
+ * (written by this session or a crash). One that is there but can't be read just now may name any: the fault is thrown,
+ * so nothing is collected for it (#6469).
  */
 export async function blobsNamedOnDisk(
   session: HistoryHost,
@@ -586,7 +604,7 @@ export async function blobsNamedOnDisk(
 ): Promise<Set<string>> {
   const named = new Set<string>();
   for (const f of files) {
-    const t = await readIfExists(f);
+    const t = await readPresent(f);
     if (t) for (const m of t.matchAll(/[a-f0-9]{64}/g)) named.add(m[0]);
   }
   return named;
@@ -629,6 +647,7 @@ export async function collectGarbageNow(session: HistoryHost) {
   const trimmed = gone.size ? withoutTurns(next, (t) => gone.has(t.runId)) : next;
   if (dropped || trimmed !== next) {
     await atomicWrite(session.local('history', 'history.json'), historyText(trimmed, session.savedRevision));
+    session.listedRevision = session.savedRevision;
     session.history = trimmed;
     session.emit('history');
   }
@@ -923,7 +942,7 @@ export function reclaimBlocked(session: HistoryHost): string | undefined {
   if (session.unsettled) return UNSETTLED;
   if (session.activeRun) return 'Wait for the AI to finish, then try again.';
   if (session.pending.size) return 'Resolve the file conflicts in Project health first.';
-  if (session.historyUnread) return HISTORY_UNREADABLE;
+  if (session.historyUnread) return session.historyBehind ? HISTORY_BEHIND : HISTORY_UNREADABLE;
   return undefined;
 }
 
@@ -1061,6 +1080,7 @@ export function reclaimStorage(session: HistoryHost, key: string): Promise<{ ok:
       noteDropped(next, h.entries.slice(0, drop.from), 'applied');
       noteDropped(next, h.entries.slice(drop.to), 'undone');
       await atomicWrite(session.local('history', 'history.json'), historyText(next, session.savedRevision));
+      session.listedRevision = session.savedRevision;
       session.history = next;
       session.emit('history');
       // Another app may have saved a file naming one of them while the plan was worked out: that file stays.

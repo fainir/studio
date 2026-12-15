@@ -251,6 +251,23 @@ describe('a project another app is editing', () => {
     expect(snapshotTree(dir)).toEqual(before);
   }, 60_000);
 
+  it('says an unlock that could not take the project did not unlock it, and stays read-only (#6473)', async () => {
+    const dir = await makeProject();
+    lockByAnother(dir);
+    const { c } = controller();
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    expect(c.session?.readOnly?.canUnlock).toBe(true);
+    // Another app takes the project before the author confirms Unlock: the owner shown is no longer the one there.
+    writeFileSync(
+      join(dir, '.siteorigin/lock.json'),
+      JSON.stringify({ pid: process.pid, host: hostname(), instance: 'third-window', token: 'ffff', started: new Date().toISOString() })
+    );
+    const r = await c.unlock();
+    expect(r).toMatchObject({ ok: false, message: expect.stringMatching(/^The project was not unlocked\. .*unlock the project/) });
+    expect(c.session?.readOnly?.canUnlock).toBe(true);
+    expect(c.session?.readOnly?.lockToken).toBe('ffff');
+  }, 60_000);
+
   it('refuses both direct exports and leaves the folder byte-identical', async () => {
     const dir = await makeProject();
     lockByAnother(dir);
