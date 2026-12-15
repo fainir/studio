@@ -334,6 +334,12 @@ describe('the newsletter writer’s signup forms (#5878)', () => {
     for (const n of [home, subscribe, layout]) n.props = { ...n.props, provider: 'beehiiv', beehiivForm: code };
     const route = visitorRoute(s, upToDate(s, { goal: 'signup' }), 'live', HOST);
     expect([...new Set(route.places.map((p) => p.destination))]).toEqual([`Beehiiv, subscribe-forms.beehiiv.com/v3/forms/${id}`]);
+    // The same form pasted as its address is the same destination, confirmed already; another form is not.
+    const confirmed = upToDate(s, { goal: 'signup' });
+    for (const n of [home, layout]) n.props = { ...n.props, beehiivForm: `https://subscribe-forms.beehiiv.com/v3/forms/${id}` };
+    expect(visitorPrints(s, 'netlify')).toEqual(confirmed.live);
+    home.props = { ...home.props, beehiivForm: 'https://harbour-notes.beehiiv.com/subscribe' };
+    expect(visitorPrints(s, 'netlify')).not.toEqual(confirmed.live);
   });
 
   it('opens the Subscribe page on an unverified deployment, before the home page the receipt already opens', () => {
