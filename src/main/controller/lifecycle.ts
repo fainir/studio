@@ -91,7 +91,13 @@ import {
   writeExportedSources
 } from '../export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type AiTurnCommitted } from '../project/session';
-import { otherProjectIn, replacedInfo, replacedReopenMessage } from '../project/replaced-project';
+import {
+  DUPLICATE_FOLDER_REPLACED,
+  otherProjectIn,
+  replacedDuplicateMessage,
+  replacedInfo,
+  replacedReopenMessage
+} from '../project/replaced-project';
 import type { DesignPin } from '../project/session-branches';
 import { KeptScan } from '../project/settled-scan';
 import { cliChangeCutShort } from '../project-cli/transaction';
@@ -865,6 +871,32 @@ function createOptions(opts: unknown): opts is CreateProjectOptions {
     (o.wordpressStart === undefined ||
       (typeof o.wordpressStart === 'string' && isAbsolute(o.wordpressStart) && o.wordpressStart.length <= 4096))
   );
+}
+
+/**
+ * The folder at `dir` as it stands (#6454): its identity on its disk, when the disk gives one, and its status time,
+ * which a move of the folder changes, away and back again included. Null when it isn't a folder.
+ */
+function folderStamp(dir: string): string | null {
+  try {
+    const st = statSync(dir, { bigint: true, throwIfNoEntry: false });
+    if (!st?.isDirectory()) return null;
+    // A disk that gives no file numbers is told by the time alone.
+    const known = st.ino !== 0n && st.ino !== 0xffffffffffffffffn;
+    return `${known ? `${st.dev}:${st.ino}` : ''}@${st.ctimeNs}`;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether the manifest in `dir` names the project `projectId`: a copy that can't be read as this project's isn't one. */
+async function namesProject(dir: string, projectId: string): Promise<boolean> {
+  try {
+    const manifest: unknown = JSON.parse(await fs.readFile(join(dir, MANIFEST_FILE), 'utf8'));
+    return !!manifest && typeof manifest === 'object' && (manifest as { projectId?: unknown }).projectId === projectId;
+  } catch {
+    return false;
+  }
 }
 
 /** A folder's identity on its disk (device and inode), or null when it isn't a folder or its disk gives none. */
@@ -6751,11 +6783,25 @@ export class ProjectLifecycle {
         // brief and to-do list, and rewrites the documents its client's details were in.
         const sources = await this.peers.sources.sourcesCopyProblem(s);
         if (sources) throw Object.assign(new Error(sources), { code: 'SOURCES' });
+        // Before the manifest says whose it is: a folder put in its place from here on is told once the files are copied.
+        const folder = folderStamp(s.dir);
         // Never another project put in its folder (#6368), which a project open read-only here can't tell from its own.
-        const other = await otherProjectIn(s.dir, s.state.manifest.projectId);
-        if (other) throw Object.assign(new Error(replacedInfo(other.name, projectDisplayName(s.state)).reason), { code: 'REPLACED' });
+        const id = s.state.manifest.projectId;
+        const own = projectDisplayName(s.state);
+        const other = await otherProjectIn(s.dir, id);
+        if (other) throw Object.assign(new Error(replacedInfo(other.name, own).reason), { code: 'REPLACED' });
         const freshSite = opts.mode === 'fresh';
         await copyProjectSource(s.dir, tmp, { keepPrivate: !freshSite });
+        // Nor one put there as the files were copied (#6454), which would be offered under the new name as this one's
+        // copy: told by the copy's project (one there only while it was made), the folder's own, and the folder itself
+        // (an older copy of this project under its ID, or one moved in and out again while the files were read). Both
+        // projects are left as they are.
+        for (const dir of [tmp, s.dir]) {
+          const put = await otherProjectIn(dir, id);
+          if (put) throw Object.assign(new Error(replacedDuplicateMessage(put.name, own)), { code: 'REPLACED' });
+        }
+        if (!folder || folderStamp(s.dir) !== folder || !(await namesProject(tmp, id)))
+          throw Object.assign(new Error(DUPLICATE_FOLDER_REPLACED), { code: 'REPLACED' });
         copiedPin = lockPins(s.state);
         await writeExportedSources(tmp, s.state, { keep: true });
         let kept = s.state;
