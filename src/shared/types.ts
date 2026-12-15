@@ -3184,6 +3184,11 @@ export interface CollectionTerm {
    * whatever either is called, and never another term's of its name.
    */
   wordpressSlug?: string;
+  /**
+   * The IDs it had before its renames (#6418), oldest first, at most MAX_FORMER_TERM_IDS: a visitor's shared view of
+   * the collection's index that names one still selects it, unless another term has that ID now. Absent: never renamed.
+   */
+  formerIds?: string[];
 }
 
 /**

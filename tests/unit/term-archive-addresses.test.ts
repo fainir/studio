@@ -98,10 +98,13 @@ describe("a renamed term's archive", () => {
 
   it('keeps none when no export delivered the archive, and none for a term without one', () => {
     const unexported = run(journal(), renameTerm('tags', 'reading', 'Book reviews'));
-    expect(unexported.collections.posts.settings.taxonomies!.tags.terms['book-reviews']).toEqual({ label: 'Book reviews' });
+    expect(unexported.collections.posts.settings.taxonomies!.tags.terms['book-reviews']).toEqual({
+      label: 'Book reviews',
+      formerIds: ['reading']
+    });
     expect(unexported.site.redirects).toBeUndefined();
     const roadmap = run(exported(journal()), renameTerm('tags', 'plans', 'Roadmap'));
-    expect(roadmap.collections.posts.settings.taxonomies!.tags.terms.roadmap).toEqual({ label: 'Roadmap' });
+    expect(roadmap.collections.posts.settings.taxonomies!.tags.terms.roadmap).toEqual({ label: 'Roadmap', formerIds: ['plans'] });
     expect(roadmap.site.redirects).toBeUndefined();
     // A new name keeping the ID moves nothing.
     const books = run(exported(journal()), { ...renameTerm('tags', 'reading', 'Books'), newTermId: 'reading' } as EditOperation);

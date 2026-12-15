@@ -325,7 +325,9 @@ describe('collections on disk', () => {
         { label: 'Rename category' }
       )
     );
-    expect(read(dir, `${POSTS}/collection.json`).taxonomies.categories.terms).toEqual({ 'studio-news': { label: 'Studio news' } });
+    expect(read(dir, `${POSTS}/collection.json`).taxonomies.categories.terms).toEqual({
+      'studio-news': { label: 'Studio news', formerIds: ['news'] }
+    });
     expect(read(dir, `${POSTS}/entries/en_spring.json`).terms).toEqual({ categories: ['studio-news'] });
     expect(read(dir, `siteorigin/pages/${pageFile}`).nodes[nodeId].props.category).toBe('studio-news');
     const after = shown();
@@ -367,7 +369,7 @@ describe('collections on disk', () => {
       read(dir, `${POSTS}/collection.json`).taxonomies.categories.terms,
       read(dir, `${POSTS}/entries/en_winter.json`).terms
     ];
-    const renamed = [{ 'studio-news': { label: 'Studio news' } }, { categories: ['studio-news'] }];
+    const renamed = [{ 'studio-news': { label: 'Studio news', formerIds: ['news'] } }, { categories: ['studio-news'] }];
     expect(site()).toEqual(kept);
     expect(terms()).toEqual(renamed);
     await ok(s.undo());
