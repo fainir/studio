@@ -28,8 +28,10 @@ import {
   collectionIndexRoutes,
   deliveredArchives,
   isIndexArchive,
-  linkRoutes
+  linkRoutes,
+  redirectedAuthorSlugs
 } from '@shared/archives';
+import { freeAuthorSlug } from '@shared/authors';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 /** The project once the website has been exported as it is now (#3093). */
@@ -711,6 +713,20 @@ describe("an author's archive's old addresses", () => {
     // Reusing it on purpose is still theirs to do.
     const typed = run(renamed, { type: 'author.create', authorId: 'au_new1', name: 'Ana', slug: 'ana' } as EditOperation);
     expect(typed.authors!.authors.au_new1.slug).toBe('ana');
+  });
+
+  it('are read however the collection’s address is spelled, later pages too, for a new author’s address (#6513)', () => {
+    // One collection at ガ, its old addresses kept with the accent as a character of its own.
+    const redirected = redirectedAuthorSlugs({
+      collections: { posts: { settings: { route: '/\u30ac/' } } },
+      site: {
+        redirects: [
+          { from: '/\u30ab\u3099/author/ana/', to: '/' },
+          { from: '/\u30ab\u3099/author/ana-2/page/2/', to: '/' }
+        ]
+      }
+    } as unknown as ProjectState);
+    expect(freeAuthorSlug({}, 'Ana', redirected)).toBe('ana-3');
   });
 
   it('give way to another author who takes the slug, and follow the newest occupant once it was delivered', () => {

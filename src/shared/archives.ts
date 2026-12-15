@@ -33,7 +33,7 @@ import {
 } from './collections';
 import { hasTerm } from './entry-feed';
 import { archiveEntries, datedArchiveEntries } from './archive-sort';
-import { validateRoute, validateSegment } from './routes';
+import { addressKey, validateRoute, validateSegment } from './routes';
 import { entryAuthorIds, projectAuthors } from './authors';
 import { collectionLanguage } from './languages';
 import { builtInVisitorText, visitorTextFor, type VisitorText } from './visitor-text';
@@ -129,11 +129,13 @@ export function authorArchiveTail(prefix: string, route: string): { slug: string
  */
 export function redirectedAuthorSlugs(state: Pick<ProjectState, 'site' | 'collections'>): Set<string> {
   const slugs = new Set<string>();
-  const prefixes = Object.values(state.collections).flatMap((c) => (typeof c?.settings.route === 'string' ? [c.settings.route] : []));
+  const prefixes = Object.values(state.collections).flatMap((c) =>
+    typeof c?.settings.route === 'string' ? [addressKey(c.settings.route)] : []
+  );
   for (const r of state.site.redirects ?? []) {
     if (typeof r?.from !== 'string') continue;
     for (const prefix of prefixes) {
-      const at = authorArchiveTail(prefix, r.from);
+      const at = authorArchiveTail(prefix, addressKey(r.from));
       if (at) slugs.add(at.slug);
     }
   }
