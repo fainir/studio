@@ -237,6 +237,7 @@ import {
   readArticle,
   renderArticle,
   settleListStarts,
+  wrapLooseLines,
   revealWords,
   scrollToSelection,
   setBlock,
@@ -1700,6 +1701,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       run();
     } finally {
       commanding.current = false;
+      // A paste can leave words loose under the root: they get their paragraph before the step is taken.
+      wrapLooseLines(el);
       settleListStarts(el);
       draft.checkpoint(true);
     }
@@ -1827,6 +1830,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const onTyped = (e: InputEvent) => {
     const el = root.current;
     if (el) settleListStarts(el);
+    // A command puts its own lines in paragraphs once it has run, and words being composed once they are.
+    if (el && !commanding.current && !draft.isComposing && !e.isComposing) wrapLooseLines(el);
     endShown();
     draft.input();
     if (!el || commanding.current || draft.isComposing) return;
@@ -4524,6 +4529,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                       draft.compositionEnd();
                       if (composed.current?.(e.data)) draft.input();
                       composed.current = null;
+                      wrapLooseLines(e.currentTarget);
                     }}
                     // Coming back to the text starts an undo step of its own; leaving it saves.
                     onFocus={() => draft.newStep()}

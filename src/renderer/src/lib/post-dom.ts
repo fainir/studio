@@ -1885,6 +1885,50 @@ export function setBlock(root: HTMLElement, tag: ArticleBlockTag): boolean {
   return true;
 }
 
+/** What may stand directly under the writer's root; any other node there is part of a line not yet in a paragraph. */
+const ROOT_BLOCKS = new Set(['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'PRE', 'UL', 'OL', 'TABLE', 'FIGURE', 'HR']);
+
+/**
+ * Put each line standing loose under the root in a paragraph of its own, keeping the selection where it was. Typing over
+ * everything, when a table or a rule comes first, leaves the browser's words directly under the root (and deleting
+ * everything leaves a bare line break, or nothing): no block for a style, a list or a Markdown marker to change (#6519).
+ * Never while words are being composed, which moving them would end.
+ */
+export function wrapLooseLines(root: HTMLElement): void {
+  const loose = (n: Node) => !(n instanceof Element && ROOT_BLOCKS.has(n.tagName)) && n.nodeType !== Node.COMMENT_NODE;
+  const nodes = [...root.childNodes];
+  if (nodes.length && !nodes.some((n) => loose(n) && (n instanceof Element || !!n.textContent))) return;
+  const sel = root.ownerDocument.getSelection();
+  // An end of the selection given as a place among the root's children is kept by the child beside it.
+  const hold = (node: Node | null, offset: number) => {
+    if (!node || !root.contains(node)) return null;
+    if (node !== root) return () => [node, offset] as const;
+    const prev = root.childNodes[offset - 1];
+    const next = root.childNodes[offset];
+    // Before a line break that ends the line, never after it: words typed there would start a second line.
+    const before = next ?? (prev?.nodeName === 'BR' ? prev : undefined);
+    const beside = before ?? prev;
+    if (!beside) return () => [root.firstChild ?? root, 0] as const;
+    return () => {
+      const parent = beside.parentNode!;
+      return [parent, [...parent.childNodes].indexOf(beside as ChildNode) + (before ? 0 : 1)] as const;
+    };
+  };
+  const anchor = hold(sel?.anchorNode ?? null, sel?.anchorOffset ?? 0);
+  const focus = hold(sel?.focusNode ?? null, sel?.focusOffset ?? 0);
+  if (!nodes.length) root.appendChild(emptyParagraph(root.ownerDocument));
+  let p: HTMLElement | null = null;
+  for (const n of nodes) {
+    // An empty text node starts no line of its own.
+    if (!loose(n)) p = null;
+    else if (p || n instanceof Element || n.textContent) {
+      if (!p) root.insertBefore((p = root.ownerDocument.createElement('p')), n);
+      p.appendChild(n);
+    }
+  }
+  if (sel && anchor && focus) sel.setBaseAndExtent(...anchor(), ...focus());
+}
+
 /** The blocks setBlock turns into another kind: never a picture, a table or a rule. */
 const SETS = new Set(['P', 'DIV', 'H2', 'H3', 'H4', 'BLOCKQUOTE', 'PRE']);
 
