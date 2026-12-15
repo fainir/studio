@@ -1812,8 +1812,7 @@ function restore(...args) {
 	if (held && numeric) {
 		asked = { left: left0, top: top0 };
 		native.call(window, { left: left0, top: top0, behavior: 'instant' });
-	}
-	else native.apply(window, args);
+	} else native.apply(window, args);
 	// Held, only a smooth scroll asked for is smooth; after the holds, only an instant one is instant.
 	const instant = held ? behavior !== 'smooth' : behavior === 'instant';
 	if (!stopped || !instant) return putBack();
