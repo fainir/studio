@@ -853,7 +853,7 @@ function selineTokenText(v: unknown): string {
   const attributes = tag && tagAttributes(tag[1]);
   if (!attributes || !/^(?:https:)?\/\/cdn\.seline\.com\/seline\.js$/i.test(attributes.get('src') ?? '')) return t;
   if (['data-api-host', 'data-skip-patterns', 'data-mask-patterns'].some((name) => attributes.has(name))) return t;
-  if (attributes.get('data-auto-page-view') === 'false' || attributes.get('data-outbound') === 'true') return t;
+  if ((attributes.get('data-auto-page-view') || 'true') !== 'true' || (attributes.get('data-outbound') || 'false') !== 'false') return t;
   return attributes.get('data-token') || t;
 }
 /** Where Clicky's script is served from, by site ID, and where it reports. */

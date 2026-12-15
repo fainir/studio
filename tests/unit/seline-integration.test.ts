@@ -63,6 +63,7 @@ describe('Seline', () => {
       snippet(' data-mask-patterns="/project/*"'),
       snippet(' data-outbound="true"'),
       snippet(' data-auto-page-view="false"'),
+      snippet(' data-auto-page-view="fal&#115;e"'),
       snippet(' data-token="another0123456"'),
       TAG.replace('cdn.seline.com', 'cdn.riverside.test'),
       `${TAG}\n${TAG}`
