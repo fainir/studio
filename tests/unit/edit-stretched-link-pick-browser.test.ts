@@ -25,6 +25,10 @@ body{margin:0}section{padding:10px}
 .card img{display:block;width:300px;height:200px}
 .card h3{margin:10px 0;font:16px/20px sans-serif}
 .stretched::after{content:'';position:absolute;inset:0}
+/* A theme's own rule for the layer, weightier than the bridge's, and a button stretched by its ::before. */
+.card h3 a.stretched.stretched::after{pointer-events:auto}
+.card button{font:inherit;border:0;padding:0;background:none}
+.card button::before{content:'';position:absolute;inset:0}
 .cover{position:relative;width:300px;height:200px}
 .cover img{display:block;width:100%;height:100%}
 .cover::after{content:'';position:absolute;inset:0;background:rgb(0 0 0 / 0.2)}
@@ -33,6 +37,10 @@ body{margin:0}section{padding:10px}
   <section data-so-node="t" data-so-ctx="page:p">${code(
     'k',
     `<article class="card" data-so-part="card"><img data-so-part="photo" src="${PIXEL}" alt="" /><h3 data-so-part="title"><a class="stretched" href="/people/james" data-so-text="name">James Whitlow</a></h3></article>`
+  )}</section>
+  <section data-so-node="b" data-so-ctx="page:p">${code(
+    'u',
+    `<article class="card" data-so-part="card"><img data-so-part="shot" src="${PIXEL}" alt="" /><h3 data-so-part="name"><button type="button" data-so-text="label">Quick view</button></h3></article>`
   )}</section>
   <section data-so-node="c" data-so-ctx="page:p">${code(
     'q',
@@ -140,6 +148,12 @@ describe.skipIf(!browserInstalled)('picking a picture under a stretched link', (
     expect(hover?.payload.chain?.[0]).toMatchObject({ node: 'k', part: 'photo' });
     const [menu] = await pressAt('[data-so-part="photo"]', 'contextmenu');
     expect(menu?.payload.chain?.[0]).toMatchObject({ node: 'k', part: 'photo' });
+  });
+
+  it('picks the picture under a button stretched by its ::before', async () => {
+    const [dbl] = await pressAt('[data-so-part="shot"]', 'dblclick');
+    expect(dbl?.payload.chain?.[0]).toMatchObject({ node: 'u', part: 'shot' });
+    expect(dbl?.payload.bind).toBeUndefined();
   });
 
   it("double-clicking the title's own words still edits the title", async () => {

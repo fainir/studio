@@ -130,7 +130,8 @@ style.textContent =
   // takes no click in Edit beyond its own box, marked `so-stretched-link` or not (#6448): the browser would report the
   // link over the card's picture, and a double-click there would edit the title. So the picture and the card's text
   // stay pickable, and the title is picked by its own words. Preview, which sets nothing, keeps the whole-card link.
-  ' html[data-so-editing] :is(a, button, .so-stretched-link)::before, html[data-so-editing] :is(a, button, .so-stretched-link)::after { pointer-events: none; }' +
+  // Important, so a theme's own rule for the layer cannot hand it the pointer back in Edit.
+  ' html[data-so-editing] :is(a, button, .so-stretched-link)::before, html[data-so-editing] :is(a, button, .so-stretched-link)::after { pointer-events: none !important; }' +
   // A frame embedded in the page (a video, a map, another site's embed) is a document of its own, which would take the
   // pointer from the bridge: in Edit it takes none, so a hover outlines its component and a click selects it. Preview
   // hands it back, so the author can play the video or move the map.
