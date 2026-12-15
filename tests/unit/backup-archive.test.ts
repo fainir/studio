@@ -43,11 +43,8 @@ const {
   changedDuringCopy,
   clearStaging,
   folderProblem,
-<<<<<<< HEAD
   lastWith,
-=======
   markUnpacked,
->>>>>>> 30ad48cb1c (fix(backups): keep a project's backups across a stop before a ZIP lands)
   pruneBackups,
   writeBackup
 } = await import('../../src/main/project/backup-archive');
