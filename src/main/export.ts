@@ -668,6 +668,23 @@ export async function leaveOutRetiredAssets(copy: string, state: ProjectState, o
 }
 
 /**
+ * The project file as the retired-asset scan reads it (#6461): without the marks of what its starter made (its pages,
+ * parts and whole site, and the hash of each sample picture it gave), which are hashes, never files, and would keep
+ * a removed sample photo for the eight characters its name shares with its own hash. The rest of the file still counts;
+ * one that can't be read as a project file is read as it is, so it keeps whatever it names.
+ */
+function withoutStarterMarks(text: string): string {
+  try {
+    const doc = JSON.parse(text) as unknown;
+    if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return text;
+    const { starterPages: _pages, starterParts: _parts, starterSite: _site, ...rest } = doc as Record<string, unknown>;
+    return JSON.stringify(rest);
+  } catch {
+    return text;
+  }
+}
+
+/**
  * leaveOutRetiredAssets, once the copy's static/assets/ can be read: `listed` and `shared` are its library's files and
  * their hash characters, and `authoring` whether the authoring documents count.
  */
@@ -696,8 +713,9 @@ async function leaveOutRetired(copy: string, dir: string, listed: Set<string>, s
   let unreadable = false;
   let done = false;
   const look = async (rel: string) => {
-    const text = await fs.readFile(join(copy, rel), 'utf8').catch(() => null);
-    if (text === null) return void (unreadable = true);
+    const raw = await fs.readFile(join(copy, rel), 'utf8').catch(() => null);
+    if (raw === null) return void (unreadable = true);
+    const text = rel.toLowerCase() === 'siteorigin.project.json' ? withoutStarterMarks(raw) : raw;
     for (const t of tokens) if (!found.has(t) && text.includes(t)) found.add(t);
     named.scan(text);
     done = candidates.every(kept);
