@@ -346,16 +346,19 @@ export async function applySiteFolderUpdate(
     if (swept.has(dir)) return;
     swept.add(dir);
     const at = dir === '.' ? root : join(root, dir);
-    const names = await fs
-      .readdir(at)
-      .catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? [] : null));
+    const names = await fs.readdir(at).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? [] : null));
     if (!names) {
       leftovers.add(`${dir}/`);
       return;
     }
     for (const name of names) {
       if (!TMP.test(name)) continue;
-      if (await fs.rm(join(at, name), { force: true }).then(() => true, () => false)) {
+      if (
+        await fs.rm(join(at, name), { force: true }).then(
+          () => true,
+          () => false
+        )
+      ) {
         touched.add(at);
         for (let d = dir; d !== '.'; d = dirname(d)) emptied.add(d);
       } else leftovers.add(dir === '.' ? name : `${dir}/${name}`);
