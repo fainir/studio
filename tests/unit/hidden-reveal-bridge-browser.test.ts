@@ -541,7 +541,8 @@ describe.skipIf(!browserInstalled)('an element selected inside something that hi
   });
 
   it('keeps an answer edited on the page shown while it stays selected, as the page closes it after the save (#6423)', async () => {
-    const box = (node: string) => frame.evaluate(`(() => { const r = ${q(node)}.getBoundingClientRect(); return { y: r.top, height: r.height }; })()`);
+    const box = (node: string) =>
+      frame.evaluate(`(() => { const r = ${q(node)}.getBoundingClientRect(); return { y: r.top, height: r.height }; })()`);
     // Opened by the author on the page, as a visitor opens it, then the answer selected and edited there.
     await frame.evaluate(`${q('faq-edit')}.querySelector('summary').click()`);
     await expect.poll(() => isOpen('faq-edit')).toBe(true);
