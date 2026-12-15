@@ -1490,6 +1490,27 @@ export function collectionCreate(state: ProjectState, op: Op<'collection.create'
   return { collectionId: op.collectionId, ...(route !== undefined ? { route } : {}) };
 }
 
+/**
+ * Every one of `uses` by its text and where it is, for a refusal to name them all: the author clears them in one pass,
+ * not one refused save at a time (#6498).
+ */
+function everyLink(state: ProjectState, uses: PageLinkUse[]): string {
+  const named = uses.map((u) => ({ u, name: `“${u.label}” in ${u.where}`, holder: JSON.stringify(u.owner) }));
+  const counts = new Map<string, number>();
+  for (const { u, name, holder } of named) {
+    // Two pages or entries of one title are told apart by where each one is.
+    let at: string | undefined;
+    if (named.some((o) => o.name === name && o.holder !== holder)) {
+      if (u.owner.kind === 'page') at = `at ${state.pages[u.owner.id]?.route}`;
+      else if (u.owner.kind === 'entry' && 'collectionId' in u.owner)
+        at = `with the slug ${state.collections[u.owner.collectionId]?.entries[u.owner.id]?.slug}`;
+    }
+    const full = at ? `${name} ${at}` : name;
+    counts.set(full, (counts.get(full) ?? 0) + 1);
+  }
+  return [...counts].map(([name, n]) => (n > 1 ? `${name} (${n} links)` : name)).join(', ');
+}
+
 export function collectionUpdate(
   state: ProjectState,
   op: Op<'collection.update'>,
@@ -1518,7 +1539,8 @@ export function collectionUpdate(
     const held = collectionLinkUses(state, c.settings.id);
     if (held.length)
       fail(
-        `${held.length} link${held.length === 1 ? '' : 's'} go${held.length === 1 ? 'es' : ''} to the ${name} index (in ${[...new Set(held.map((u) => u.where))].slice(0, 3).join(', ')}). Point ${held.length === 1 ? 'it' : 'them'} elsewhere before turning the index off.`
+        `${held.length} link${held.length === 1 ? '' : 's'} go${held.length === 1 ? 'es' : ''} to the ${name} index: ${everyLink(state, held)}. Point ${held.length === 1 ? 'it' : 'them'} elsewhere before turning the index off.`,
+        { references: held.length, linksTo: c.settings.route }
       );
   }
   if (pages.detail && route === undefined) fail(`The ${name} collection needs an address for its pages, such as "/${c.settings.id}/".`);
@@ -1962,8 +1984,8 @@ export function collectionRemove(
     const n = outside.length;
     throw new EngineError(
       'VALIDATION_FAILED',
-      `${n} link${n === 1 ? '' : 's'} outside the ${c.settings.name} collection point to ${toIndex.length ? 'its list or its entries' : 'its entries'} (in ${[...new Set(outside.map((u) => u.where))].slice(0, 3).join(', ')}). Point them elsewhere first.`,
-      { references: n }
+      `${n} link${n === 1 ? '' : 's'} outside the ${c.settings.name} collection point${n === 1 ? 's' : ''} to ${toIndex.length ? 'its list or its entries' : 'its entries'}: ${everyLink(state, outside)}. Point ${n === 1 ? 'it' : 'them'} elsewhere first.`,
+      { references: n, linksTo: c.settings.route }
     );
   }
   // Its versions in other languages, and its entries', are no longer translations of it.

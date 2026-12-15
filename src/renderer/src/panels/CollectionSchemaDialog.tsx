@@ -321,9 +321,15 @@ export function CollectionSchemaDialog({
     }
     setBusy(true);
     let refused: string | null = null;
+    // A refusal that names the links in the way is not about a field, whatever words their names hold.
+    let linksHold = false;
     // Only at the revision the draft was checked against: a change made meanwhile is never written over.
     const r = await claimRefusals(
-      (e) => ((refused = e.message), true),
+      (e) => {
+        refused = e.message;
+        linksHold = !!(e.details as { references?: number } | undefined)?.references;
+        return true;
+      },
       () => commitOps([op], `Change ${c.settings.name} settings`, undefined, at.revision)
     );
     setBusy(false);
@@ -332,7 +338,7 @@ export function CollectionSchemaDialog({
     const said = refused as string | null;
     // The engine refuses an address taken, too deep or the Home page's by naming it: said at the Address field, in view
     // and focused, so the next keystrokes put it right.
-    if (said && draft.detail && /\baddress\b/i.test(said)) {
+    if (said && !linksHold && draft.detail && /\baddress\b/i.test(said)) {
       setAddressRefusal(said);
       setError(null);
       // Pages comes into view from its title, which the footer names, with the field; then the field takes focus.
