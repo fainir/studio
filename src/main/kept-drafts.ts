@@ -79,14 +79,28 @@ interface Kept {
   drafts: Map<string, KeptDraftRecord>;
   /** The newest version of each draft dropped, so a write of it still on its way never brings it back. */
   dropped: Map<string, number>;
-  /** Read from the file: once, before the first change. */
+  /**
+   * Read from the file before the first change: once it has worked, again on the next call while it has not (#6495). A
+   * file that could not be read is never written over, since that would lose the drafts in it.
+   */
   loaded: Promise<void> | null;
+  /** The file has been read (or found missing): until then nothing is put and no write is made. */
+  ready: boolean;
   /** The file is behind what is kept: a write is wanted. */
   dirty: boolean;
   /** The writes, one at a time and in order. */
   writes: Promise<void>;
   /** Writes asked for and not finished. */
   pending: number;
+}
+
+/**
+ * Only the latest few drops are remembered: a write on its way arrives within moments of the drop it follows. While the
+ * file is still to be read, every one is kept, since each may name a draft in it.
+ */
+function trimDropped(k: Kept) {
+  if (!k.ready) return;
+  while (k.dropped.size > 256) k.dropped.delete(k.dropped.keys().next().value!);
 }
 
 export class KeptDraftStore {
@@ -112,6 +126,7 @@ export class KeptDraftStore {
         drafts: new Map(),
         dropped: new Map(),
         loaded: null,
+        ready: false,
         dirty: false,
         writes: Promise.resolve(),
         pending: 0
@@ -120,23 +135,45 @@ export class KeptDraftStore {
     }
     if (!k.loaded) {
       const into = k;
-      k.loaded = this.read(key, project).then((found) => {
-        // Changes made while the file was read are newer than it.
-        for (const d of found) if (!into.drafts.has(d.id) && (into.dropped.get(d.id) ?? -1) < d.seq) into.drafts.set(d.id, d);
-      });
+      // With drops made while the file could not be read, counted as under way, so that closing or quitting waits for
+      // what it writes. Otherwise nothing waits on it but the puts and drops that are already counted.
+      k.loaded = this.track(
+        (async () => {
+          // A moment's failure (a disk or a permission briefly withheld) is tried again at once.
+          const found = (await this.read(key, project)) ?? (await this.read(key, project));
+          if (!found) {
+            // Nothing is known of what the file keeps: the next call reads it again, and nothing writes over it meanwhile.
+            into.loaded = null;
+            return;
+          }
+          into.ready = true;
+          // Drafts dropped while the file could not be read stay dropped, in the file too.
+          let gone = false;
+          for (const d of found) {
+            if ((into.dropped.get(d.id) ?? -1) >= d.seq) gone = true;
+            else if (!into.drafts.has(d.id)) into.drafts.set(d.id, d);
+          }
+          trimDropped(into);
+          if (gone) void this.write(into).catch(() => undefined);
+        })(),
+        k.dropped.size > 0
+      );
     }
     return k;
   }
 
-  /** The drafts in the project's file; a file that is not one of the store's (cut short, another project's) is none. */
-  private async read(key: string, project: KeptProject): Promise<KeptDraftRecord[]> {
+  /**
+   * The drafts in the project's file; none when it has none (no file, or one that is not the store's: cut short,
+   * another project's). Null when it could not be read, so what it keeps is not known.
+   */
+  private async read(key: string, project: KeptProject): Promise<KeptDraftRecord[] | null> {
     let text: string;
     try {
       // A file larger than every draft a project keeps is not one of the store's.
       if ((await fs.stat(this.file(key))).size > this.limits.drafts * this.limits.bytes + 64 * 1024) return [];
       text = await fs.readFile(this.file(key), 'utf8');
-    } catch {
-      return [];
+    } catch (e) {
+      return (e as NodeJS.ErrnoException)?.code === 'ENOENT' ? [] : null;
     }
     try {
       const v = JSON.parse(text) as { dir?: unknown; projectId?: unknown; drafts?: unknown };
@@ -182,11 +219,13 @@ export class KeptDraftStore {
   async list(project: KeptProject): Promise<KeptDraftRecord[]> {
     const k = this.kept(project);
     await k.loaded;
+    if (!k.ready) return [];
     return [...k.drafts.values()].sort((a, b) => a.at - b.at);
   }
 
   /** Counted from the moment it is asked for (before its project's file is read) until it has finished. */
-  private track<T>(op: Promise<T>): Promise<T> {
+  private track<T>(op: Promise<T>, counted = true): Promise<T> {
+    if (!counted) return op;
     this.ops.add(op);
     const done = () => void this.ops.delete(op);
     op.then(done, done);
@@ -203,6 +242,8 @@ export class KeptDraftStore {
     if (!d) return false;
     const k = this.kept(project);
     await k.loaded;
+    // Kept only once the file's own drafts are known, so that writing it keeps them too.
+    if (!k.ready) return false;
     if ((k.drafts.get(d.id)?.seq ?? -1) >= d.seq || (k.dropped.get(d.id) ?? -1) >= d.seq) return false;
     k.drafts.delete(d.id);
     k.drafts.set(d.id, d);
@@ -233,10 +274,15 @@ export class KeptDraftStore {
     const was = k.dropped.get(id) ?? -1;
     k.dropped.delete(id);
     k.dropped.set(id, Math.max(was, limit));
-    // Only the latest few are remembered: a write on its way arrives within moments of the drop it follows.
-    if (k.dropped.size > 256) k.dropped.delete(k.dropped.keys().next().value!);
+    trimDropped(k);
+    // The file is read again before any change: the drop is applied to what it finds then.
+    if (!k.ready) return;
     const d = k.drafts.get(id);
-    if (!d || d.seq > limit) return;
+    if (!d || d.seq > limit) {
+      // A write that failed before (taking a draft dropped meanwhile out of the file) is tried again.
+      if (!d && k.dirty) await this.write(k).catch(() => undefined);
+      return;
+    }
     k.drafts.delete(id);
     await this.write(k).catch(() => undefined);
   }
