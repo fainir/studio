@@ -6,7 +6,7 @@
  * or the project does; one made before the project changed says so, with the way to check again.
  */
 import { useEffect, useId, useRef, useState } from 'react';
-import { CircleCheck, Info, TriangleAlert } from 'lucide-react';
+import { CircleCheck, Eye, Info, TriangleAlert } from 'lucide-react';
 import type { ElementRef, ProjectState } from '@shared/types';
 import type { InspectionRef } from '@shared/inspection';
 import { refExists } from '@shared/model';
@@ -14,9 +14,11 @@ import { pageName } from '@shared/chatSuggestions';
 import {
   RESPONSIVE_KINDS,
   RESPONSIVE_VIEWPORTS,
+  needsLook,
   responsiveName,
   responsiveRows,
   responsiveWidth,
+  unlistedContrast,
   type ResponsiveCheckResult,
   type ResponsiveRow,
   type ResponsiveViewport
@@ -86,19 +88,21 @@ export function responsiveHandoff(state: ProjectState, pageId: string, row: Resp
   const quote = row.text ? ` (“${row.text.length > 80 ? `${row.text.slice(0, 79).trimEnd()}…` : row.text}”)` : '';
   const widths = row.viewports.length === 1 ? 'that width' : 'those widths';
   const found = `${what}${quote}. ${measuredWords(row)}`;
+  // Text only to be looked at has no measured fault to fix.
+  const ask = needsLook(row.kind) ? 'Make sure the text reads well, changing it only if it may not,' : null;
   const shell =
     row.ref?.owner.kind === 'shell' && (row.ref.owner.id === 'header' || row.ref.owner.id === 'footer') ? row.ref.owner.id : null;
   if (shell)
     return {
       mode: 'edit',
       scope: 'site',
-      text: `In the site ${shell}, as the ${pageName(state, page)} page shows it: ${found} Fix it so the ${shell} works at ${widths}`
+      text: `In the site ${shell}, as the ${pageName(state, page)} page shows it: ${found} ${ask ?? `Fix it so the ${shell} works`} at ${widths}`
     };
   return {
     mode: 'edit',
     scope: 'page',
     pageId,
-    text: `On the ${pageName(state, page)} page: ${found} Fix it so the page works at ${widths}`
+    text: `On the ${pageName(state, page)} page: ${found} ${ask ?? 'Fix it so the page works'} at ${widths}`
   };
 }
 
@@ -176,7 +180,12 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
   const running = run.status === 'running';
   const done = run.status === 'done' ? run : null;
   const measured = done?.result.ok ? done.result : null;
-  const rows = measured ? responsiveRows(measured.widths) : [];
+  const found = measured ? responsiveRows(measured.widths) : [];
+  // Problems measured, then text whose contrast couldn't be: the second is for the author to judge, and counts as none.
+  const problems = found.filter((r) => !needsLook(r.kind));
+  const rows = [...problems, ...found.filter((r) => needsLook(r.kind))];
+  const unlisted = measured ? measured.widths.filter((w) => unlistedContrast(w) > 0) : [];
+  const toLook = rows.length > problems.length || unlisted.length > 0;
   const failed = measured ? measured.widths.filter((w) => w.error) : [];
   const incomplete = !!measured?.widths.some((w) => w.checks && Object.values(w.checks).some((c) => c?.incomplete));
   // Measured before the project's latest change: it says so, and Check again measures it as it is. Each width says
@@ -208,7 +217,7 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
       ? `Couldn’t check the page. ${done.result.message}`
       : failed.length === measured!.widths.length
         ? 'Couldn’t measure the page at any width.'
-        : `${rows.length ? `${rows.length} layout ${rows.length === 1 ? 'problem' : 'problems'} found` : 'No layout problems found'}${failed.length ? `, and ${failed.length === 1 ? 'one width' : `${failed.length} widths`} couldn’t be measured` : ''}.`;
+        : `${problems.length ? `${problems.length} layout ${problems.length === 1 ? 'problem' : 'problems'} found` : 'No layout problems found'}${failed.length ? `, and ${failed.length === 1 ? 'one width' : `${failed.length} widths`} couldn’t be measured` : ''}.${toLook ? ' Some text’s contrast couldn’t be measured, so check it by eye.' : ''}`;
 
   return (
     <section
@@ -219,7 +228,7 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
     >
       <div className="health-group-head">
         <h3 id={headId} tabIndex={-1}>
-          Responsive layout {measured && rows.length > 0 && <span className="health-count">{rows.length}</span>}
+          Responsive layout {measured && problems.length > 0 && <span className="health-count">{problems.length}</span>}
         </h3>
       </div>
       <p className="health-note">
@@ -281,8 +290,8 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
                   return (
                     <HealthRow
                       key={row.key}
-                      tone="warn"
-                      icon={<TriangleAlert />}
+                      tone={needsLook(row.kind) ? 'quiet' : 'warn'}
+                      icon={needsLook(row.kind) ? <Eye /> : <TriangleAlert />}
                       actions={
                         gone ? undefined : (
                           <>
@@ -291,7 +300,7 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
                             </button>
                             {fix && (
                               <AiHandoffButton
-                                label="Fix with AI"
+                                label={needsLook(row.kind) ? 'Review with AI' : 'Fix with AI'}
                                 request={() => responsiveHandoff(getState().snapshot?.state ?? state, done.pageId, row)}
                               />
                             )}
@@ -306,12 +315,19 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
                     </HealthRow>
                   );
                 })}
+                {unlisted.map((w) => (
+                  <HealthRow key={`unlisted-${w.viewport}`} tone="quiet" icon={<Eye />}>
+                    <strong>More text to check at {responsiveName(w.viewport).toLowerCase()} width.</strong> The contrast of{' '}
+                    {unlistedContrast(w)} more {unlistedContrast(w) === 1 ? 'piece' : 'pieces'} of text couldn’t be measured, more than one
+                    check lists.
+                  </HealthRow>
+                ))}
                 {failed.map((w) => (
                   <HealthRow key={`failed-${w.viewport}`} tone="warn" icon={<TriangleAlert />}>
                     <strong>Couldn’t measure at {responsiveName(w.viewport).toLowerCase()} width.</strong> {w.error}
                   </HealthRow>
                 ))}
-                {rows.length === 0 && failed.length === 0 && (
+                {rows.length === 0 && failed.length === 0 && !toLook && (
                   <HealthRow tone="quiet" icon={<CircleCheck />}>
                     No layout problems found at phone, tablet or desktop width.
                   </HealthRow>

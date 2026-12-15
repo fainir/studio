@@ -26,7 +26,9 @@ export const RESPONSIVE_KINDS = {
   overlap: 'Overlaps another element',
   'small-tap-target': 'Too small to tap',
   'low-contrast': 'Text too close to its background',
-  'broken-image': 'Picture didn’t load'
+  'broken-image': 'Picture didn’t load',
+  // Not a fault found: text over a picture or an effect, whose contrast only the author can judge.
+  'contrast-unverified': 'Check this text’s contrast by eye'
 } as const;
 export type ResponsiveKind = keyof typeof RESPONSIVE_KINDS;
 
@@ -93,6 +95,18 @@ export function responsiveWidthResult(viewport: ResponsiveViewport, report: unkn
   };
 }
 
+/** Whether a finding is something to look at, not a problem measured. */
+export const needsLook = (kind: ResponsiveKind): boolean => kind === 'contrast-unverified';
+
+/**
+ * The text whose contrast a width couldn't measure beyond what its findings stand for: an inspection lists only so
+ * many findings, while its counts take in everything.
+ */
+export function unlistedContrast(w: ResponsiveWidthResult): number {
+  const listed = w.findings.reduce((n, f) => (f.kind === 'contrast-unverified' ? n + (f.count ?? 1) : n), 0);
+  return Math.max(0, (w.checks?.contrast?.unverified ?? 0) - listed);
+}
+
 /** A finding as it is listed: found once, at each width it appeared at, with what each width measured. */
 export interface ResponsiveRow extends ResponsiveFinding {
   key: string;
@@ -107,6 +121,8 @@ function identity(f: ResponsiveFinding): string {
   const about = f.ref ? JSON.stringify(f.ref) : `${f.text ?? ''}`;
   if (f.kind === 'broken-image') return `${about}\u0000${f.message}`;
   if (f.kind === 'overlap') return `${about}\u0000${f.withRef ? JSON.stringify(f.withRef) : ''}`;
+  // Unmeasured text is something to read, so other words of one element (a component's phone and wide copy) are another.
+  if (f.kind === 'contrast-unverified') return `${about}\u0000${f.text ?? ''}`;
   // With no element named, its words tell it apart.
   return f.ref ? about : `${about}\u0000${f.message}`;
 }
