@@ -103,7 +103,7 @@ export function PicturePlaces({
       <p className="muted insp-note">
         {places.length > 1
           ? `This picture can come from more than one place in ${parentName}. Choose the one to change.`
-          : `This picture is changed in ${parentName}.`}
+          : `Choose the picture to change it in ${parentName}.`}
       </p>
       <div className="insp-picture-places">
         {places.map((place) => {
