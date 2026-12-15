@@ -477,7 +477,7 @@ function wrappedWord(content: string): { word: RegExpExecArray; prop: RegExpExec
 const ELSEWHERE_WORDS =
   /(?<![\w$])(?:location|href|window|document|history|globalThis|self|top|parent|opener|event|arguments|eval|goto|import|new)(?![\w$])|\)\s*\(/;
 /** Words that read like a call but call nothing (`if (open)`). */
-const NOT_CALLS = new Set(['if', 'while', 'for', 'switch', 'return', 'catch', 'typeof', 'void', 'await', 'in', 'of', 'do', 'else']);
+const NOT_CALLS = new Set(['if', 'while', 'for', 'switch', 'return', 'catch', 'typeof', 'void', 'await', 'in', 'do', 'else']);
 
 /**
  * Whether a link's click handler only tidies up and leaves the visit to the link (`onclick={chose}`, a function that
@@ -487,22 +487,22 @@ const NOT_CALLS = new Set(['if', 'while', 'for', 'switch', 'return', 'catch', 't
  */
 function tidyHandlers(source: string): (handler: string) => boolean {
   let script: string | undefined;
-  // Where the body of each function that takes nothing starts (-1 for a name declared twice), and every name assigned
+  // Where each function that takes nothing starts its body (-1 for others and names declared twice), and every name assigned
   // again: read once, so a source with many handlers is still scanned once.
   const starts = new Map<string, number>();
   const assigned = new Set<string>();
   const known = new Map<string, boolean>();
-  const check = (name: string, seen: Set<string>): boolean => {
-    if (seen.has(name)) return true;
-    if (seen.size > 8) return false;
-    seen.add(name);
+  const check = (name: string, level = 0): boolean => {
+    // Each function is read once; one that calls itself, however far round, is refused.
+    if (known.has(name) || level > 100) return known.get(name) ?? false;
+    known.set(name, false);
     if (script === undefined) {
       script = [...source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)]
         .map((m) => m[1])
         .join('\n')
         .replace(/\/\*[\s\S]*?\*\/|(?<![:'"`\\])\/\/[^\n]*/g, ' ');
-      for (const m of script.matchAll(/(?<![\w$.])function\s+([\w$]+)\s*\(\s*\)\s*\{/g))
-        starts.set(m[1], starts.has(m[1]) ? -1 : m.index + m[0].length);
+      for (const m of script.matchAll(/(?<![\w$.])function(?:\s+|\s*\*\s*)([\w$]+)(\s*\(\s*\)\s*\{)?/g))
+        starts.set(m[1], starts.has(m[1]) || !m[2] ? -1 : m.index + m[0].length);
       for (const m of script.matchAll(/(?<![\w$.])([\w$]+)\s*(?:[-+*/|&?]{0,2})=(?![=>])/g)) assigned.add(m[1]);
     }
     const start = starts.get(name) ?? -1;
@@ -520,16 +520,16 @@ function tidyHandlers(source: string): (handler: string) => boolean {
     const body = script.slice(start, i - 1);
     if (ELSEWHERE_WORDS.test(body)) return false;
     for (const m of body.matchAll(/(?<![\w$.?])([\w$.?]+)\s*\(/g)) {
-      const called = m[1].replace(/\?\.$/, '');
-      if (!NOT_CALLS.has(called) && !check(called, seen)) return false;
+      if (!NOT_CALLS.has(m[1]) && !check(m[1], level + 1)) return false;
     }
+    known.set(name, true);
     return true;
   };
   return (handler) => {
     const name = PROP_NAME.exec(handler)?.[1];
     if (!name) return false;
     let ok = known.get(name);
-    if (ok === undefined) known.set(name, (ok = check(name, new Set())));
+    if (ok === undefined) known.set(name, (ok = check(name)));
     return ok;
   };
 }
@@ -633,7 +633,7 @@ function snippetSeen(source: string, name: string, at: number): boolean {
   const open: number[] = [];
   const declared: number[][] = [];
   let here: number[] | undefined;
-  for (const m of markup.matchAll(/\{([#:/])([a-z]+)(?:\s+([\w$]+))?/g)) {
+  for (const m of markup.matchAll(/\{([#:/])([a-z]+)(?:\s+([\w$]+)(?=\s*[(<]))?/g)) {
     if (m.index > at) here ??= [...open];
     if (m[2] === 'snippet' && m[1] === '#' && m[3] === name) declared.push([...open]);
     if (m[1] !== '#') open.pop();

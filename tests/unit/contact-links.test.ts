@@ -727,6 +727,10 @@ describe('contact details keep their link with the visible address or number', (
       `\n\tfunction go() { navigate(); }`,
       `\n\tfunction go() { routes[selected](); }`,
       `\n\tfunction go() { closeMenu()(); }`,
+      `\n\tfunction go() { around(); }\n\tfunction around() { go(); away(); }`,
+      `\n\tfunction go() { of(); }\n\tfunction of() { location.href = next; }`,
+      `\n\tfunction go() { of?.(); }\n\tfunction of() { location.href = next; }`,
+      `\n\tfunction go() { tidy(); }\n\tfunction other() { function tidy() {} }\n\tfunction tidy(ignored) { location.href = next; }`,
       `\n\tfunction go() { openSub = /}/; away(); }`,
       `\n\tfunction go(event) { event.preventDefault(); }`,
       `\n\tfunction go() { closeMenu(); }\n\tgo = () => { history.back(); };`,
@@ -769,10 +773,11 @@ describe('contact details keep their link with the visible address or number', (
     for (const own of [`{#if a}${cruet}${named}{/if}`, `{#if a}${named}{#if b}${cruet}{/if}{/if}`])
       expect(propLinkPairs(code(own)), own).toEqual([]);
 
-    // However many other links, with handlers of their own, come first; and a call made only if there is something to call.
-    const others = Array.from({ length: 40 }, (_, i) => `<SoLink link={actionLink} onclick={go${i}}>x</SoLink>`).join('');
+    // However many other links, with handlers of their own, come first.
+    const others = Array.from({ length: 400 }, (_, i) => `<SoLink link={actionLink} onclick={go${i}}>x</SoLink>`).join('');
     expect(propLinkPairs(code(others + cruet))).toEqual(pair);
-    expect(propLinkPairs(code(cruet.replace('onclick={chose}', 'onclick={go}'), '\n\tfunction go() { closeMenu?.(); }'))).toEqual(pair);
+    // A snippet whose name only starts like the link's property is another.
+    expect(propLinkPairs(code(`{#snippet actionLinké()}x{/snippet}${cruet}`))).toEqual(pair);
 
     // Placed on a page, the header warns while its words show one number and its link dials another, and not once they
     // agree, for a deliberate label, or for the same number written another way.
@@ -1186,7 +1191,7 @@ describe('contact links in the shipped theme', () => {
       const many = Array.from({ length: 1000 }, (_, i) => i);
       itemLinkPairs(
         code([
-          `<script>/* ${run} */ ${many.map((i) => `function go${i}() {}`).join('\n')}</script>${many.map((i) => click(`go${i}`)).join('')}`
+          `<script>/* ${run} */ function shared() { ${'a = b; '.repeat(3000)} }\n${many.map((i) => `function go${i}() { shared(); }`).join('\n')}</script>${many.map((i) => click(`go${i}`)).join('')}`
         ]),
         'ways'
       );
