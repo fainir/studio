@@ -481,6 +481,66 @@ describe('a backup ZIP file', () => {
     expect(readdirSync(folder).sort()).toEqual([fresh, ...others, name].sort());
   });
 
+  // Its final file damaged or replaced just as it was named (#6477): no backup, so none older makes way for it.
+  for (const [what, damage] of [
+    ['emptied', (final: string) => writeFileSync(final, '')],
+    ['cut short', (final: string) => writeFileSync(final, readFileSync(final).subarray(0, Math.floor(statSync(final).size / 2)))],
+    ['replaced by an older backup', (final: string, earlier: string) => writeFileSync(final, readFileSync(earlier))],
+    // Its size as it was, so only what it holds tells.
+    [
+      'changed in one byte',
+      (final: string) =>
+        writeFileSync(
+          final,
+          readFileSync(final).map((b, i) => (i === 100 ? b ^ 0xff : b))
+        )
+    ]
+  ] as const)
+    it(`is not kept when its file is ${what} as it is named`, async () => {
+      const project = await makeProject();
+      const folder = temp('folder');
+      const scratch = temp('scratch');
+      const earlier = await writeBackup({ folder, name: 'storefront-backup-a.zip', capture: capture(project), scratch });
+      writeFileSync(join(project, 'siteorigin', 'notes.txt'), 'Confirmed line 798.');
+      const real = fsp.rename.bind(fsp);
+      const spy = vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
+        await real(from, to);
+        if (String(to) === join(folder, 'storefront-backup-b.zip')) damage(String(to), join(folder, earlier.name));
+      });
+      try {
+        await expect(writeBackup({ folder, name: 'storefront-backup-b.zip', capture: capture(project), scratch })).rejects.toThrow(
+          /changed as it was saved, so it doesn’t count as a backup/
+        );
+      } finally {
+        spy.mockRestore();
+      }
+      // The earlier backup is as it was. The changed file is left as it is (it may be another's by then), for nothing
+      // records it: it is never counted, kept to the number, or removed.
+      expect(readdirSync(folder).sort()).toEqual([earlier.name, 'storefront-backup-b.zip']);
+      expect(digest(join(folder, earlier.name))).toBe(earlier.sha256);
+    });
+
+  it('is not kept when its file changes as it is read back', async () => {
+    const project = await makeProject();
+    const folder = temp('folder');
+    const final = join(folder, 'x.zip');
+    const real = fsp.lstat.bind(fsp);
+    let looks = 0;
+    // Read back whole as it was, then a byte added before it is looked at again.
+    const spy = vi.spyOn(fsp, 'lstat').mockImplementation((async (p: string, ...rest: unknown[]) => {
+      if (String(p) === final && existsSync(final) && ++looks === 2) writeFileSync(final, 'x', { flag: 'a' });
+      return (real as (...a: unknown[]) => Promise<unknown>)(p, ...rest);
+    }) as typeof fsp.lstat);
+    try {
+      await expect(writeBackup({ folder, name: 'x.zip', scratch: temp('scratch'), capture: capture(project) })).rejects.toThrow(
+        /changed as it was saved/
+      );
+    } finally {
+      spy.mockRestore();
+    }
+    expect(looks).toBe(2);
+  });
+
   it('is not kept when what was copied is no project at all', async () => {
     const folder = temp('folder');
     await expect(
