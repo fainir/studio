@@ -70,8 +70,8 @@ function narrow(part: Partial<Omit<ContentScope, 'key'>>) {
 export const setScopeQuery = (query: string) => narrow({ query });
 export const setScopeStatus = (status: PostStatus) => narrow({ status });
 export const setScopeGroup = (group: string) => narrow({ group });
-/** Just the collection's drafts, as a jump from a section asks (#3018): no words, no category or tag. */
-export const showScopeDrafts = () => narrow({ query: '', status: 'drafts', group: '' });
+/** Just the collection's drafts or scheduled entries, as a jump from a section asks (#3018): no words, no category or tag. */
+export const showScopeOnly = (status: 'drafts' | 'scheduled') => narrow({ query: '', status, group: '' });
 /** The whole collection again: no words, every status, no category or tag. */
 export const clearScope = () => narrow({ query: '', status: 'all', group: '' });
 

@@ -57,7 +57,7 @@ import {
   setScopeGroup,
   setScopeQuery,
   setScopeStatus,
-  showScopeDrafts,
+  showScopeOnly,
   useContentScope,
   usePicked
 } from '../lib/content-scope';
@@ -235,13 +235,13 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   const anchor = pickAnchor;
   /** Something was picked here: letting go of the last is said too. */
   const pickedOnce = useRef(false);
-  // What a jump from a section on the page asks of the collection's list (#3018), its drafts: shown here as in the
+  // What a jump from a section on the page asks of the collection's list (#3018), its drafts or scheduled entries: shown here as in the
   // sidebar, which may be put away for the Table view (#5308). Taken once, as the sidebar takes it.
   const request = useStore((s) => s.contentRequest);
   useEffect(() => {
     if (!request || request.opening !== opening || request.collectionId !== collection.settings.id) return;
     if (getState().contentRequest?.seq === request.seq) setState({ contentRequest: null });
-    showScopeDrafts();
+    showScopeOnly(request.kind);
   }, [request?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
   /** List or Table (#5202), as this collection was last shown here. */
   const projectId = useStore((s) => s.snapshot?.state.manifest.projectId);

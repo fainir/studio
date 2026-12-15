@@ -39,11 +39,11 @@ export interface ContentReturn {
   item?: { ref: ElementRef; entryId: string };
 }
 
-/** What a jump asks of Content's list once it shows the collection: its drafts (a new entry is begun as one, lib/new-entry). */
+/** What a jump asks of Content's list once it shows the collection: its drafts or its scheduled entries (a new entry is begun as one, lib/new-entry). */
 export interface ContentRequest {
   opening: string;
   collectionId: string;
-  kind: 'drafts';
+  kind: 'drafts' | 'scheduled';
   seq: number;
 }
 

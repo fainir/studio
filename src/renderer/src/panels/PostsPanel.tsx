@@ -93,7 +93,7 @@ import {
   setScopeGroup,
   setScopeQuery,
   setScopeStatus,
-  showScopeDrafts,
+  showScopeOnly,
   useContentScope,
   usePicked
 } from '../lib/content-scope';
@@ -1103,7 +1103,7 @@ export function PostsPanel() {
     // Its words and filters were the last collection's, and are let go of with it (lib/content-scope).
   }, [listedId]);
   // What a jump from a section on the page asks of the list once it shows that collection (#3018), taken once: its
-  // drafts. A jump's new entry is begun as one (lib/new-entry), whose form the main list shows.
+  // drafts or scheduled entries. A jump's new entry is begun as one (lib/new-entry), whose form the main list shows.
   const request = useStore((s) => s.contentRequest);
   useEffect(() => {
     const now = getState().snapshot?.workspaceKey;
@@ -1111,7 +1111,7 @@ export function PostsPanel() {
     if (request.opening !== now) return void setState({ contentRequest: null });
     if (request.collectionId !== listedId) return;
     setState({ contentRequest: null });
-    showScopeDrafts();
+    showScopeOnly(request.kind);
   }, [request?.seq, listedId]); // eslint-disable-line react-hooks/exhaustive-deps
   // The date dialog goes with the collection it was opened for: with none shown, it is not kept to come back later.
   useEffect(() => {
