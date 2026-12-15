@@ -115,7 +115,7 @@ describe.skipIf(!browserInstalled)('the crop editor coming into view', { timeout
 
   const settle = () => page.evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`);
   const update = async (patch: Props) => {
-    await page.evaluate((p) => (window as unknown as { update: (p: Props) => void }).update(p), patch);
+    await page.evaluate(`window.update(${JSON.stringify(patch)})`);
     await settle();
   };
   const scrolled = () => page.evaluate<number>(`document.getElementById('panel').scrollTop`);

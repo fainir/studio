@@ -699,9 +699,9 @@ export function StyleControls({
   inherited,
   allowed,
   tokens,
-  onSet: setStyle,
-  onSetMany: setStyles,
-  onReset: resetStyles,
+  onSet,
+  onSetMany,
+  onReset,
   resetLabel,
   target,
   designSizesWin,
@@ -724,7 +724,7 @@ export function StyleControls({
   statePart,
   properties,
   onNewProperty,
-  onPreview: previewStyle,
+  onPreview,
   onPoint,
   hoverPresets,
   start,
@@ -874,32 +874,6 @@ export function StyleControls({
   /** The variables a code component's part declares (shared/part-variables.ts), set at rest in the Layout group. */
   variables?: Array<[string, PartVariable]>;
 }) {
-  // Every change made here, counted: a crop that starts just after one was the author's doing, so Image focus may bring
-  // itself into view (see FocusEditor's revealKey). A box measured after the picture is selected moves nothing.
-  const edits = useRef(0);
-  const onSet: typeof setStyle = (...args) => {
-    edits.current++;
-    return setStyle(...args);
-  };
-  const onSetMany =
-    setStyles &&
-    ((...args: Parameters<typeof setStyles>) => {
-      edits.current++;
-      return setStyles(...args);
-    });
-  const onReset =
-    resetStyles &&
-    ((...args: Parameters<typeof resetStyles>) => {
-      edits.current++;
-      return resetStyles(...args);
-    });
-  const onPreview =
-    previewStyle &&
-    ((prop: string, value: StyleValue | null) => {
-      // Taking a preview off (as the selection moves on, say) is not a change.
-      if (value !== null) edits.current++;
-      previewStyle(prop, value);
-    });
   const scope = useEditedScope();
   const fixedScope = useContext(FixedStyleScope) !== null;
   const chosenState = useStore((s) => s.styleState);
@@ -1715,6 +1689,7 @@ export function StyleControls({
               previewed={
                 (scope === preview || !!range || (scope === 'base' && !exceptions.includes(preview))) && !lines.some((l) => l.previewed)
               }
+              revealKey={JSON.stringify(styles)}
               onSet={(v, rev) => onSet(p.id, v, rev, state ?? undefined)}
               onPreview={onPreview && !state ? (v) => onPreview(p.id, v as StyleValue | null) : undefined}
             />
@@ -2019,10 +1994,11 @@ export function StyleControls({
       (current !== undefined && validFocus(current) ? current : undefined) ??
       rangeUnderFocus ??
       cascadedStyle([[scope === 'base' ? undefined : ownUnder(own, scope)], ...below], size, p.id, validFocus);
-    // What only the author changes about the crop: a change made here, or a ratio or fit set at any size (an undo
-    // brings one back). The picture's size and the box the canvas measures are left out, since both arrive after the
-    // picture is selected (#6468), and so is which size the crop is shown at, which the picture's size can choose.
-    const revealKey = JSON.stringify([edits.current, TRAY_SIZES.map((z) => [declaredAt(z), fitCrops(fitAt(z))])]);
+    // What only the author changes about the crop: this element's own styles (a height that gives its box a new shape,
+    // from here or a handle on the canvas, or an undo) and the ratio and fit that reach each size. The picture's size
+    // and the box the canvas measures are left out, since both arrive after the picture is selected (#6468), and so is
+    // which size the crop is shown at, which the picture's size can choose.
+    const revealKey = JSON.stringify([own, TRAY_SIZES.map((z) => [declaredAt(z), fitCrops(fitAt(z))])]);
     return (
       <FocusEditor
         label={label}
