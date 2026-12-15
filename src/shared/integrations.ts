@@ -613,6 +613,8 @@ function datafastValue(v: unknown, key: 'websiteId' | 'domain'): string {
 /** Betterloop serves the browser SDK and receives events on the same origin. */
 export const BETTERLOOP_SCRIPT = 'https://betterloopai.com/sdk.js';
 const BETTERLOOP_ID = 'so-betterloop-sdk';
+/** Where Betterloop's script keeps the visit's session ID, in sessionStorage: a withdrawal clears it. */
+const BETTERLOOP_SESSION = '_fp_sid';
 // Betterloop's ingest accepts bl_ and legacy fp_ write keys up to 64 characters.
 const BETTERLOOP_WRITE_KEY = /^(?:bl_|fp_)[A-Za-z0-9_-]{1,61}$/;
 
@@ -1983,7 +1985,9 @@ export const INTEGRATIONS: readonly Integration[] = [
     ],
     tags: (s) => `<script defer id="${BETTERLOOP_ID}" src="${BETTERLOOP_SCRIPT}" data-key="${s.writeKey}"></script>`,
     consent: () => ({
-      denied: `document.getElementById('${BETTERLOOP_ID}')?.removeAttribute('data-key'); window.Betterloop?.shutdown({ discard: true });`
+      denied: `document.getElementById('${BETTERLOOP_ID}')?.removeAttribute('data-key');
+			try { sessionStorage.removeItem(${JSON.stringify(BETTERLOOP_SESSION)}); } catch {}
+			window.Betterloop?.shutdown({ discard: true });`
     }),
     origins: [new URL(BETTERLOOP_SCRIPT).origin],
     formEvent: () => ({

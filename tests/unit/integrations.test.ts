@@ -4,6 +4,7 @@
  * keeps and refuses, the tags the published website gets, what SiteOrigin Studio's hidden windows leave out, and the consent
  * banner a site can ask with: what waits for it, and where the layout puts it.
  */
+import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { compile } from 'svelte/compiler';
 import type { ProjectState, SiteDoc } from '@shared/types';
@@ -25,6 +26,7 @@ import {
 import {
   addedIntegrations,
   BETTERLOOP_SCRIPT,
+  consentDenials,
   forgetOwnIntegrations,
   googleTag,
   integration,
@@ -379,6 +381,33 @@ describe('the analytics services', () => {
     expect(waits.marketing).not.toContain(BETTERLOOP_SCRIPT);
     expect(publishedHead(withConsent)).toContain('window.Betterloop?.shutdown({ discard: true });');
     expect(integrationHead(run(s, integrations({ betterloop: null })).site)).toBe('');
+  });
+
+  it('stops Betterloop on withdrawal and forgets the session ID its script keeps', () => {
+    const s = run(fresh(), integrations({ betterloop: { writeKey: 'bl_0123456789abcdefghijklmn' } }), {
+      type: 'site.update',
+      privacyConsent: true
+    });
+    const [denied] = consentDenials(s.site, 'analytics');
+    const calls: string[] = [];
+    const stored = new Map([
+      ['_fp_sid', 'a1b2c3'],
+      ['visitor-own', 'kept']
+    ]);
+    const script = { removeAttribute: (name: string) => calls.push(`removeAttribute ${name}`) };
+    const document = { getElementById: (id: string) => (id === 'so-betterloop-sdk' ? script : null) };
+    const sessionStorage = { removeItem: (key: string) => stored.delete(key) };
+    const window = { Betterloop: { shutdown: (o: unknown) => calls.push(`shutdown ${JSON.stringify(o)}`) } };
+    runInNewContext(denied, { window, document, sessionStorage });
+    expect(calls).toEqual(['removeAttribute data-key', 'shutdown {"discard":true}']);
+    expect([...stored.keys()]).toEqual(['visitor-own']);
+    // Before its script has run, there is nothing to shut down, and storage that throws stops nothing else.
+    const throwing = {
+      removeItem: () => {
+        throw new Error('blocked');
+      }
+    };
+    expect(() => runInNewContext(denied, { window: {}, document, sessionStorage: throwing })).not.toThrow();
   });
 
   it('keeps legacy Betterloop write keys and refuses API keys or pasted HTML', () => {
