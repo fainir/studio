@@ -119,7 +119,16 @@ describe('opening with a damaged record', () => {
     writeFileSync(list, readFileSync(list, 'utf8').slice(0, 10));
     const s = await open(dir);
     await s.collectGarbage();
+    // A new list is written, and the next opening still keeps them while the damaged one is kept.
+    const after = await s.apply(
+      { operations: [{ type: 'entry.update', collectionId: 'posts', entryId: DRAFT, title: 'Ticket order 701' }] },
+      { label: 'Rename post' }
+    );
+    expect(after.ok).toBe(true);
     await close(s);
+    const again = await open(dir);
+    await again.collectGarbage();
+    await close(again);
     expect(readdirSync(blobDir)).toEqual(expect.arrayContaining(stored));
   });
 
