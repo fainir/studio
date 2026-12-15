@@ -127,7 +127,10 @@ function patreonCheckout(url: URL, path: string[]): Checkout | null {
   const account = legacy ? [...url.searchParams.getAll('u'), ...url.searchParams.getAll('c')] : [];
   const tier = url.searchParams.getAll('rid');
   if (tier.length !== 1 || (legacy && account.length !== 1)) return null;
-  if (!tier.concat(account).every((id) => itemId(id, /^\d+$/) || PATREON_STAND_IN.test(id))) return null;
+  // A creator's name or number (never a space or a slash), a user or campaign number, and a tier's.
+  const read = (id: string, form: RegExp) => itemId(id, form) || PATREON_STAND_IN.test(id);
+  if (creator && !read(creator, /^[\p{L}\p{N}_.-]+$/u)) return null;
+  if (!account.every((id) => read(id, /^[1-9]\d*$/)) || !read(tier[0], /^\d+$/)) return null;
   const ids = [creator, ...account, ...tier];
   // The query is read for an unfilled template too.
   return { provider: 'patreon', ids: [...ids, url.search], standIn: ids.some((id) => PATREON_STAND_IN.test(id)) };
