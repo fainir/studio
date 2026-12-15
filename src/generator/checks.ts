@@ -342,6 +342,12 @@ export interface Visit {
    * list whose link fails it are left out where the list is filled, before any design hands the list on.
    */
   listed?: (link: unknown) => boolean;
+  /**
+   * Walk a collection's layout as filled in by an entry: a property a placement binds to an entry's field holds that
+   * binding, which shows as any value does, so what it fills renders and names its field. Without it such a property
+   * has no value, and what shows only with one is left out.
+   */
+  entryValues?: boolean;
 }
 
 /** Where the walk is: the tree being read and, inside a component, the placement that put it there. */
@@ -490,6 +496,12 @@ export function effectiveProps(
  * evaluated properties, and the placement's slot content where the definition places that slot. Callbacks
  * report against the page node (the outermost instance for anything inside a component).
  */
+
+/**
+ * Whether an entry's field shows in this property as content once filled in. A yes/no one may be either way, and an
+ * object's fields each have values of their own.
+ */
+const fillsWith = (schema: PropSchema | undefined) => !!schema && schema.type !== 'boolean' && schema.type !== 'object';
 
 /** Whether a property is a computed list (a list of posts). */
 const isFeed = (schema: PropSchema | undefined) => schema?.type === 'list' && !!schema.feed;
@@ -726,6 +738,9 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
         if (!def || frame.defs.has(def.id)) break;
         // Designs placed from a page get that page's rows handed down (`so_pages`), as the generator writes them.
         const props = effectiveProps(state, def, n, frame.scope, entry, visit.listed, archive, frame.def ? undefined : frame.tree);
+        if (visit.entryValues && !frame.def)
+          for (const [k, v] of Object.entries(n.props))
+            if (isEntryBinding(v) && Object.hasOwn(props, k) && props[k] === undefined && fillsWith(def.properties[k])) props[k] = v;
         if (def.kind === 'managed' && def.tree) {
           const trail = `${frame.scope.trail ?? ''}/${n.id}${frame.scope.item ? `[${String(frame.scope.item.id ?? '')}]` : ''}`;
           // A component inside a design reads the placement's own fields only through the bindings it is given.
