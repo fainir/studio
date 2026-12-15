@@ -13,6 +13,13 @@ import { comparePackVersions, type ThemePack } from './pack';
 
 /** The index format this version of the app reads. */
 export const CATALOGUE_INDEX_FORMAT = 1;
+/**
+ * The most covers of one kit the index lists for a release whose pictures are in a previews file (#5877): openingCovers
+ * (kit-covers.ts) picks three, and one more leaves room to pick another without an app refusing the index.
+ */
+export const CATALOGUE_OPENING_COVERS_MAX = 4;
+/** The format of a release's previews file (CataloguePreviews) this version of the app reads. */
+export const CATALOGUE_PREVIEWS_FORMAT = 1;
 
 /**
  * The most the pictures an index lists may be (#5139), which the picture fetcher (main/packs/catalogue-images.ts) reads
@@ -157,7 +164,14 @@ export interface CatalogueOffers {
   styleVariations: CatalogueVariation[];
   /** The names of the fonts its tokens use, as a person reads them. */
   fonts: string[];
+  /** Its covers: every one of them, or with `previews` only those a gallery opens with (openingCovers, kit-covers.ts). */
   covers: CatalogueCover[];
+  /**
+   * The file that lists every picture of the release (#5877, CataloguePreviews), fetched when a person looks past a
+   * kit's opening covers, so the index grows with the number of kits and not with their pages, styles and screens. With
+   * it, the index lists no `renders`. Absent when the index itself lists all the pictures the release has.
+   */
+  previews?: CatalogueFile;
   /**
    * What the release brings, counted (#5139): its components (shell parts aside, as Settings → Themes counts an
    * installed theme's), page layouts and patterns. Absent when the index doesn't say; a zero is a count.
@@ -170,6 +184,30 @@ export interface CatalogueOffers {
    */
   renders?: CatalogueRender[];
 }
+
+/**
+ * Every picture of one release (#5877): the file the index names as its `offers.previews`, published once under its
+ * SHA-256 and never changed. It carries no signature of its own: the signed index gives its size and SHA-256, and the
+ * theme, version and manifest digest in it must be those of the release that names it (readCataloguePreviews,
+ * main/packs/catalogue-index.ts).
+ */
+export interface CataloguePreviews {
+  format: typeof CATALOGUE_PREVIEWS_FORMAT;
+  theme: string;
+  version: string;
+  /** SHA-256 of the release's `pack.json`. */
+  digest: string;
+  /** Every cover, those the index lists included. */
+  covers: CatalogueCover[];
+  renders?: CatalogueRender[];
+}
+
+/** The pictures of a release: its own listing's, or its previews file's. */
+export type CataloguePictures = Pick<CatalogueOffers, 'covers' | 'renders'>;
+
+/** Every file of `pictures`, each cover and render at its full size and in each of its smaller ones (#5652). */
+export const pictureFiles = ({ covers, renders = [] }: CataloguePictures): CatalogueFile[] =>
+  [...covers, ...renders].flatMap((p) => [p, ...(p.sizes ?? [])]).map(({ url, size, sha256 }) => ({ url, size, sha256 }));
 
 /** How much a release brings: each a count of what installing it adds. */
 export interface CatalogueCounts {

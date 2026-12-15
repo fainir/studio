@@ -503,6 +503,7 @@ export const IPC = {
   'app:checkThemeCatalogue': ch('app.checkThemeCatalogue'),
   'app:welcomeShown': ch('app.welcomeShown'),
   'app:catalogueImage': ch('app.catalogueImage', str, opt(oneOf('open', 'gallery'))),
+  'app:cataloguePreviews': ch('app.cataloguePreviews', str),
   'app:savedPreviews': ch('app.savedPreviews'),
   'app:savedFonts': ch('app.savedFonts'),
   'app:download': ch('app.download', appDownload),

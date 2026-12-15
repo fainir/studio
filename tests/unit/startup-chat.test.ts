@@ -514,6 +514,7 @@ describe('a startup chat run', () => {
         designs,
         packFile: readPackFile,
         cataloguePicture: async () => ({ state: 'offline', reason: 'No connection.' }),
+        cataloguePreviews: async () => ({ state: 'offline', reason: 'No connection.' }),
         coverCopy: async (bytes) => ({ ok: true, copy: await renderCoverCopy(bytes) })
       });
 

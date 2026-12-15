@@ -1670,6 +1670,7 @@ const startupChat = createStartupChat({
       packFile: readPackFile,
       // Asked for as the open design's: the author is waiting on the answer.
       cataloguePicture: (sha256) => catalogueImagesService().get(sha256, 'open'),
+      cataloguePreviews: (sha256) => catalogueImagesService().previews(sha256),
       coverCopy: coverCopyInWorker
     }),
     ...startupHelpTools({ help, locale: editorLocale })
@@ -2431,6 +2432,8 @@ function registerIpc() {
     perf.count('catalogue.images');
     return catalogueImagesService().get(sha256, priority);
   });
+  // Every picture of a release that lists them in a file of its own (#5877): asked for when a person looks past its covers.
+  handle('app:cataloguePreviews', (sha256: string) => catalogueImagesService().previews(sha256));
   handle('app:savedPreviews', () => appDownloads.previews());
   handle('app:savedFonts', () => appDownloads.fonts());
   handle('app:download', (item) => appDownloads.run(item));
@@ -5579,6 +5582,7 @@ function catalogueImagesService(): CatalogueImages {
   catalogueImages ??= createCatalogueImages({
     source: launchCatalogueSource(),
     offered: (sha256) => themeCatalogueService().offeredPicture(sha256),
+    offeredPreviews: (sha256) => themeCatalogueService().offeredPreviews(sha256),
     offline: () => !net.isOnline(),
     fetch: safeFetch,
     dir: join(app.getPath('userData'), CATALOGUE_IMAGES_DIR),

@@ -9,6 +9,7 @@ import type { FigmaFrameFetch, FigmaTokenStatus } from '../figma';
 import type {
   CatalogueImage,
   CatalogueImagePriority,
+  CataloguePreviewsAnswer,
   CatalogueReleaseInfo,
   DesignMatches,
   DesignSearchScope,
@@ -68,6 +69,13 @@ export type BuilderAppApi = {
    * still waiting for a turn (#5144).
    */
   catalogueImage(sha256: string, priority?: CatalogueImagePriority): Promise<CatalogueImage>;
+  /**
+   * Every picture of one of the catalogue's releases (#5877), by the SHA-256 of the previews file it names
+   * (`offers.previews`), which the index lists only the opening covers of: fetched by the main process and checked
+   * against the index and the release, or kept from an earlier fetch. Each picture is then asked for as
+   * `catalogueImage`. useCataloguePreviews (renderer/src/lib/catalogue-previews.ts) asks for one.
+   */
+  cataloguePreviews(sha256: string): Promise<CataloguePreviewsAnswer>;
   /** App-wide copies for offline work. Installing and removing actual themes uses the normal theme installer. */
   savedPreviews(): Promise<SavedPreviews[]>;
   savedFonts(): Promise<SavedFont[]>;
