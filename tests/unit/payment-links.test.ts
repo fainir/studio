@@ -38,6 +38,12 @@ const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops
 const STRIPE = 'https://buy.stripe.com/9AQ5mN1gH2aB3cD4eF';
 // A checkout link's secret as Polar makes one: `polar_cl_` and 43 letters and digits.
 const POLAR_SECRET = 'polar_cl_Xk3pQ9vRt2LmN8sWb4HcY6dJf1GaZe7TuKo5Bn0Ui3M';
+// Paddle's documented examples: a hosted checkout's ID, and the IDs of two prices and a transaction to open it with.
+const PADDLE_ID = 'hsc_01jt8s46kx4nv91002z7vy4ecj_1as3scas9cascascasasx23dsa3asd2a';
+const PADDLE_PRICE = 'pri_01h1vjg3sqjj1y9tvazkdqe5vt';
+const PADDLE_PRICE_2 = 'pri_01hv0vax6rv18t4tamj848ne4d';
+const PADDLE_TXN = 'txn_01gp3z8cfkqgdq07hcr3ja0q95';
+const PADDLE = `https://pay.paddle.io/checkout/${PADDLE_ID}`;
 
 /** The Business starter with a "Pay deposit" button on Home linked to `link`. */
 function withButton(link: unknown): ProjectState {
@@ -110,6 +116,22 @@ describe('which addresses are checkout links', () => {
     ['polar', `HTTPS://BUY.POLAR.SH/${POLAR_SECRET}/`],
     // A link made before Polar's secrets took a checksum: URL-safe base64, `-` and `_` included.
     ['polar', 'https://buy.polar.sh/polar_cl_q-7Hn_2LxVb9KpR4tYc-8WmE1sDf_6GjZa3NuQo0Ti5'],
+    ['paddle', PADDLE],
+    ['paddle', `${PADDLE}?price_id=${PADDLE_PRICE}`],
+    ['paddle', `${PADDLE}?price_id=${PADDLE_PRICE},${PADDLE_PRICE_2}`],
+    ['paddle', `${PADDLE}?price_id=${PADDLE_PRICE}%2C${PADDLE_PRICE_2}`],
+    ['paddle', `${PADDLE}?price_id=${PADDLE_PRICE}&user_email=sam%40example.com`],
+    ['paddle', `${PADDLE}?price_id=${PADDLE_PRICE}&discount_code=BF20OFF`],
+    ['paddle', `${PADDLE}?price_id=${PADDLE_PRICE}&variant=express`],
+    ['paddle', `${PADDLE}?transaction_id=${PADDLE_TXN}&locale=pt-BR&theme=dark`],
+    ['paddle', `${PADDLE}?discount_id=dsc_01gtf15svsqzgp9325ss4ebmwt&paddle_customer_id=ctm_01gm82kny0ad1tk358gxmsq87m`],
+    ['paddle', `HTTPS://PAY.PADDLE.IO/checkout/${PADDLE_ID}/`],
+    // The rest of the query Paddle documents, and a key with capitals: its form isn't given.
+    ['paddle', `${PADDLE}?country_code=US&postal_code=10021&app_user_id=u42&allowed_payment_methods=card,paypal&show_add_tax_id=false`],
+    ['paddle', 'https://pay.paddle.io/checkout/hsc_01jt8s46kx4nv91002z7vy4ecj_1As3sCas9c'],
+    // A seller's own subdomain, as Paddle's guide gives it.
+    ['paddle', `https://aeroedit.paddle.io/pay/${PADDLE_ID}`],
+    ['paddle', `https://aeroedit.paddle.io/pay/${PADDLE_ID}?price_id=${PADDLE_PRICE}`],
     // Patreon's checkout of one tier: its current address, the older join form and the legacy pledge link.
     ['patreon', 'https://www.patreon.com/checkout/riversidestudio?rid=10010522'],
     ['patreon', 'https://patreon.com/checkout/1750261?rid=935796'],
@@ -144,6 +166,9 @@ describe('which addresses are checkout links', () => {
     'https://[bad/9AQ5',
     `http://buy.polar.sh/polar_cl_Xk3pQ9vRt2LmN8sWb4HcY6dJf1GaZe7TuKo5Bn0Ui3M`,
     'https://user@buy.polar.sh/polar_cl_Xk3pQ9vRt2LmN8sWb4HcY6dJf1GaZe7TuKo5Bn0Ui3M',
+    `http://pay.paddle.io/checkout/${PADDLE_ID}`,
+    `//pay.paddle.io/checkout/${PADDLE_ID}`,
+    `https://user@pay.paddle.io/checkout/${PADDLE_ID}`,
     'https://localhost/pay',
     'https://127.0.0.1/checkout'
   ])('refuses an unsafe address: %s', (address) => {
@@ -242,6 +267,44 @@ describe('which addresses are checkout links', () => {
     `https://api.polar.sh/v1//checkout-links/${POLAR_SECRET}/redirect`,
     `https://api.polar.sh/v1/checkout-links/${POLAR_SECRET}/details`,
     `https://api.polar.sh.evil.io/v1/checkout-links/${POLAR_SECRET}/redirect`,
+    // Paddle's other pages, and a seller's default payment link, which is their own page running Paddle.js.
+    'https://www.paddle.com/pricing',
+    'https://vendors.paddle.com/',
+    'https://pay.paddle.io/',
+    'https://pay.paddle.io/checkout',
+    'https://aeroedit.paddle.io/pay',
+    `https://aeroedit.com/pay?_ptxn=${PADDLE_TXN}`,
+    // Not where Paddle puts a checkout on that host.
+    `https://pay.paddle.io/${PADDLE_ID}`,
+    `https://pay.paddle.io/pay/${PADDLE_ID}`,
+    `https://aeroedit.paddle.io/checkout/${PADDLE_ID}`,
+    `https://sandbox.paddle.io/pay/${PADDLE_ID}`,
+    `${PADDLE}/extra`,
+    `https://pay.paddle.io//checkout/${PADDLE_ID}`,
+    // Lookalike hosts.
+    `https://pay.paddle.io.evil.io/checkout/${PADDLE_ID}`,
+    `https://pay-paddle.io/checkout/${PADDLE_ID}`,
+    `https://paypaddle.io/checkout/${PADDLE_ID}`,
+    `https://pay.paddle.com/checkout/${PADDLE_ID}`,
+    `https://a.aeroedit.paddle.io/pay/${PADDLE_ID}`,
+    // An ID cut short, or of another kind.
+    'https://pay.paddle.io/checkout/hsc_',
+    'https://pay.paddle.io/checkout/hsc_01jt8s46kx4nv91002z7vy4ecj',
+    'https://pay.paddle.io/checkout/hsc_01jt8s46kx4nv91002z7vy4ec_1as3scas9cascascasasx23dsa3asd2a',
+    `https://pay.paddle.io/checkout/${PADDLE_PRICE}`,
+    // A query Paddle doesn't document for a hosted checkout, or an ID in it that isn't one.
+    `${PADDLE}?_ptxn=${PADDLE_TXN}`,
+    `${PADDLE}?_pp=${PADDLE_PRICE}`,
+    `${PADDLE}?prices[]=${PADDLE_PRICE}`,
+    `${PADDLE}?price_id[]=${PADDLE_PRICE}`,
+    `${PADDLE}?priceId=${PADDLE_PRICE}`,
+    `${PADDLE}?price_id=${PADDLE_PRICE}&quantity=2`,
+    `${PADDLE}?price_id=`,
+    `${PADDLE}?price_id=${PADDLE_PRICE},`,
+    `${PADDLE}?price_id=${PADDLE_PRICE}&price_id=${PADDLE_PRICE_2}`,
+    `${PADDLE}?price_id=${PADDLE_PRICE.slice(0, -1)}`,
+    `${PADDLE}?price_id=${PADDLE_TXN}`,
+    `${PADDLE}?transaction_id=${PADDLE_TXN},${PADDLE_TXN}`,
     // Patreon's own pages, a creator's pages and tier list, and a post: none of them enters a checkout.
     'https://www.patreon.com/',
     'https://www.patreon.com/login',
@@ -275,7 +338,7 @@ describe('which addresses are checkout links', () => {
     'https://shop.patreon.com/checkout/riversidestudio?rid=935796'
   ])('refuses an address that is no provider’s checkout: %s', (address) => {
     expect(checkPaymentLink(address)).toEqual({ status: 'unsupported' });
-    expect(paymentLinkProblem(address)).toMatch(/Stripe, PayPal, Square, Gumroad, Polar, Patreon, Ko-fi or Buy Me a Coffee/);
+    expect(paymentLinkProblem(address)).toMatch(/Stripe, PayPal, Square, Gumroad, Polar, Paddle, Patreon, Ko-fi or Buy Me a Coffee/);
   });
 
   it.each([
@@ -303,6 +366,22 @@ describe('which addresses are checkout links', () => {
     ['polar', 'https://buy.polar.sh/polar_cl_{client_secret}'],
     ['polar', 'https://buy.polar.sh/{client_secret}'],
     ['polar', 'https://sandbox-api.polar.sh/v1/checkout-links/<client_secret>/redirect'],
+    ['paddle', 'https://pay.paddle.io/checkout/hsc_...'],
+    ['paddle', 'https://pay.paddle.io/checkout/hsc_xxxx'],
+    ['paddle', 'https://pay.paddle.io/checkout/hsc_xxxx_xxxx'],
+    ['paddle', `https://pay.paddle.io/checkout/hsc_${'x'.repeat(26)}_${'x'.repeat(32)}`],
+    ['paddle', 'https://pay.paddle.io/checkout/hsc_01jt8s46kx4nv91002z7vy4ecj_xxxx'],
+    ['paddle', 'https://pay.paddle.io/checkout/YOUR_CHECKOUT_ID'],
+    ['paddle', 'https://pay.paddle.io/checkout/hsc_YOUR_CHECKOUT_ID'],
+    ['paddle', 'https://pay.paddle.io/checkout/{hosted_checkout_id}'],
+    ['paddle', 'https://sandbox-pay.paddle.io/checkout/hsc_TODO'],
+    ['paddle', `https://your-company-name.paddle.io/pay/${PADDLE_ID}`],
+    ['paddle', `${PADDLE}?price_id=YOUR_PRICE_ID`],
+    ['paddle', `${PADDLE}?price_id=pri_xxxx`],
+    ['paddle', `${PADDLE}?price_id=${PADDLE_PRICE},pri_YOUR_PRICE_ID`],
+    ['paddle', `${PADDLE}?price_id={PRICE_ID}`],
+    ['paddle', `${PADDLE}?transaction_id=%7Btransaction_id%7D`],
+    ['paddle', `${PADDLE}?price_id=${PADDLE_PRICE}&user_email=<email>`],
     ['patreon', 'https://www.patreon.com/checkout/yourname?rid=935796'],
     ['patreon', 'https://www.patreon.com/checkout/CREATOR_NAME?rid=0'],
     ['patreon', 'https://www.patreon.com/checkout/riversidestudio?rid=TIER_ID'],
@@ -358,6 +437,16 @@ describe('which addresses are checkout links', () => {
     expect(checkPaymentLink(polarSandbox)).toEqual({ status: 'test', provider: 'polar' });
     expect(paymentLinkProblem(polarSandbox)).toBeNull();
     expect(paymentLinkCaution(polarSandbox)).toMatch(/Polar test-mode link/);
+    for (const address of [
+      `https://sandbox-pay.paddle.io/checkout/${PADDLE_ID}`,
+      `https://sandbox-pay.paddle.io/checkout/${PADDLE_ID}?price_id=${PADDLE_PRICE}`,
+      `https://sandbox.pay.paddle.io/checkout/${PADDLE_ID}`,
+      `https://aeroedit.sandbox.paddle.io/pay/${PADDLE_ID}`
+    ]) {
+      expect(checkPaymentLink(address), address).toEqual({ status: 'test', provider: 'paddle' });
+      expect(paymentLinkProblem(address), address).toBeNull();
+      expect(paymentLinkCaution(address), address).toMatch(/Paddle test-mode link/);
+    }
     expect(checkPaymentLink('https://www.paypal.com/donate/?hosted_button_id=YOUR_LINK_ID')).toEqual({
       status: 'placeholder',
       provider: 'paypal'
@@ -519,6 +608,14 @@ describe('a payment link on the website', () => {
     expect(home).toContain(JSON.stringify({ href: STRIPE, newTab: true, rel: 'noopener noreferrer', price: 'USD 50' }));
     expect(home).not.toMatch(/stripe\.js|js\.stripe\.com/);
   });
+
+  it('links a Paddle checkout as a plain anchor, with nothing of Paddle’s loaded', () => {
+    const address = `${PADDLE}?price_id=${PADDLE_PRICE},${PADDLE_PRICE_2}&variant=express`;
+    const s = withButton({ type: 'payment', target: address });
+    const files = generateProject(s);
+    expect(files.get(pageFile(s.pages[s.site.homePageId]))).toContain(JSON.stringify({ href: address, rel: 'noopener noreferrer' }));
+    for (const [path, content] of files) if (typeof content === 'string') expect(content, path).not.toMatch(/cdn\.paddle\.com|paddle\.js/i);
+  });
 });
 
 describe('payment links before publishing', () => {
@@ -536,6 +633,17 @@ describe('payment links before publishing', () => {
     ]);
     expect(paymentLinkDiagnostics(handEdited(live, { type: 'payment', target: 'https://buy.polar.sh/YOUR_CHECKOUT_LINK' }))).toEqual([
       expect.objectContaining({ code: PAYMENT_LINK_CODE, message: expect.stringMatching(/placeholder/) })
+    ]);
+  });
+
+  it('flags a Paddle sandbox, unfilled or unsupported checkout link, and nothing on a live one', () => {
+    const live = withButton({ type: 'payment', target: `${PADDLE}?price_id=${PADDLE_PRICE}` });
+    expect(paymentLinkDiagnostics(live)).toEqual([]);
+    const messageFor = (target: string) => paymentLinkDiagnostics(handEdited(live, { type: 'payment', target })).map((d) => d.message);
+    expect(messageFor(`https://sandbox-pay.paddle.io/checkout/${PADDLE_ID}`)).toEqual([expect.stringMatching(/Paddle test-mode link/)]);
+    expect(messageFor(`${PADDLE}?price_id=YOUR_PRICE_ID`)).toEqual([expect.stringMatching(/placeholder/)]);
+    expect(messageFor(`https://aeroedit.com/pay?_ptxn=${PADDLE_TXN}`)).toEqual([
+      expect.stringMatching(/isn’t a checkout link from .*Paddle/)
     ]);
   });
 
