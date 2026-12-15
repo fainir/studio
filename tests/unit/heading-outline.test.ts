@@ -25,7 +25,20 @@ import { themeUpdates } from '@engine/theme-updates';
 import { definitionHash } from '@shared/definition-hash';
 import { headingOutline, pageHeadings } from '@generator/checks';
 import { generateProject } from '@generator/index';
-import { headingLevelOps, headingTarget, headingWords, levelField, pageOutline, selectionPlace, warningPreset } from '@shared/outline';
+import {
+  atSetting,
+  groupAdvice,
+  groupItems,
+  groupRule,
+  headingLevelOps,
+  headingTarget,
+  headingWords,
+  levelField,
+  pageOutline,
+  selectionGroup,
+  selectionPlace,
+  warningPreset
+} from '@shared/outline';
 import { removeRendered, serverHtml } from './generated-site';
 import { destinationForDiagnostic } from '../../src/renderer/src/lib/destinations';
 import { diagnosticHandoff } from '@shared/seoHandoff';
@@ -900,6 +913,116 @@ describe('a release section’s item titles under its heading (#2884)', () => {
       props: { heading: 'Shapes', headingLevel: 'h1', steps: [{ id: 'a', title: 'Circle', description: 'Round.' }] }
     });
     expect(rows(s, pageId)).toEqual([[1, 'Shapes']]);
+  });
+});
+
+describe('a section setting that chooses several headings’ levels together (#6256)', () => {
+  const cards = [
+    { id: 'piano', title: 'Piano lessons', description: 'Mondays.' },
+    { id: 'guitar', title: 'Guitar club', description: 'Thursdays.' },
+    { id: 'singing', title: 'Singing circle', description: 'Sundays.' }
+  ];
+  /** An About page titled "About" with a Services grid after it, as the issue's page has. */
+  const withGrid = (props: Record<string, unknown>) => {
+    const s = fresh();
+    const about = pageAt(s, '/about/');
+    withHeadings(s, about.id, [{ id: 'n_title', tag: 'h1', text: 'About' }]);
+    const r = applyOperations(s, [
+      { type: 'node.insert', owner: { kind: 'page', id: about.id }, componentId: 'features.grid', props: { items: cards, ...props } }
+    ]).state;
+    return { s: r, pageId: about.id, grid: r.pages[about.id].rootIds[1] };
+  };
+
+  it('groups an untitled section’s card titles under its Heading level, and leads a flagged one there', () => {
+    const { s, pageId, grid } = withGrid({ heading: '', headingLevel: 'h2' });
+    const outline = pageOutline(s, pageId);
+    const [g] = Object.values(outline.groups);
+    expect(Object.keys(outline.groups)).toHaveLength(1);
+    expect(g).toMatchObject({ nodeId: grid, prop: 'headingLevel', level: 2, noun: 'card title' });
+    expect(g.own).toBeUndefined();
+    const titles = outline.rows.filter((r) => r.heading.levelFromSection);
+    expect(titles.map((r) => r.heading.text)).toEqual(['Piano lessons', 'Guitar club', 'Singing circle']);
+    expect(g.items).toEqual(titles.map((r) => r.key));
+    expect(titles.every((r) => r.group === g.key && r.sharedLevel)).toBe(true);
+    const piano = titles[0];
+    // The skip is fixed at the section, never with a one-click change to one title.
+    expect(piano.skip).toBeDefined();
+    expect(piano.fix).toBeUndefined();
+    expect(levelField(s, piano.heading)).toEqual({
+      owner: { kind: 'page', id: pageId },
+      nodeId: grid,
+      prop: 'headingLevel',
+      label: 'Heading level'
+    });
+    expect(groupAdvice(outline, g)).toMatchObject({ row: { key: piano.key }, level: 1, items: 2 });
+    expect(groupItems(g)).toBe('all 3 card titles');
+    expect(groupRule(g)).toBe('With no heading of its own, only its card titles show, one level below the level chosen here.');
+  });
+
+  it('advises the level that settles it, and nothing once it is settled', () => {
+    const { s, pageId, grid } = withGrid({ heading: '', headingLevel: 'h2' });
+    const settled = applyOperations(s, [
+      { type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId: grid, prop: 'headingLevel', value: 'h1' }
+    ]).state;
+    const outline = pageOutline(settled, pageId);
+    const [g] = Object.values(outline.groups);
+    expect(g.level).toBe(1);
+    expect(groupAdvice(outline, g)).toBeNull();
+    expect(outline.rows.filter((r) => r.heading.levelFromSection).map((r) => r.heading.level)).toEqual([2, 2, 2]);
+  });
+
+  it('counts a titled section’s own heading in its group, with no silent fix when it is a second title', () => {
+    const { s, pageId } = withGrid({ heading: 'Choose an instrument', headingLevel: 'h1' });
+    const outline = pageOutline(s, pageId);
+    const [g] = Object.values(outline.groups);
+    const own = outline.rows.find((r) => r.key === g.own)!;
+    expect(own.heading.text).toBe('Choose an instrument');
+    expect(own.group).toBe(g.key);
+    expect(own.extraTitle).toBe(true);
+    // Lowering it moves every card title too, so it is never a one-click fix on its row.
+    expect(own.fix).toBeUndefined();
+    expect(groupAdvice(outline, g)).toMatchObject({ row: { key: own.key }, level: 2, items: 3 });
+    expect(groupRule(g)).toBe('Its card titles sit one level below its heading.');
+  });
+
+  it('says where the levels stop: Heading 6 for the titles at Heading 5, and for both at Heading 6', () => {
+    const at5 = withGrid({ heading: 'Choose an instrument', headingLevel: 'h5' });
+    const [five] = Object.values(pageOutline(at5.s, at5.pageId).groups);
+    expect(groupRule(five)).toBe('Its card titles are Heading 6, the lowest level, so choosing Heading 6 here leaves them there.');
+    const at6 = withGrid({ heading: 'Choose an instrument', headingLevel: 'h6' });
+    const [six] = Object.values(pageOutline(at6.s, at6.pageId).groups);
+    expect(groupRule(six)).toBe('Heading 6 is the lowest level, so its card titles are Heading 6 too.');
+  });
+
+  it('speaks of one card title as one', () => {
+    const s = fresh();
+    const about = pageAt(s, '/about/');
+    withHeadings(s, about.id, [{ id: 'n_title', tag: 'h1', text: 'About' }]);
+    const r = applyOperations(s, [
+      {
+        type: 'node.insert',
+        owner: { kind: 'page', id: about.id },
+        componentId: 'features.grid',
+        props: { heading: '', headingLevel: 'h1', items: [cards[0]] }
+      }
+    ]).state;
+    const [g] = Object.values(pageOutline(r, about.id).groups);
+    expect(groupItems(g)).toBe('its card title');
+    expect(groupRule(g)).toBe('With no heading of its own, only its card title shows, one level below the level chosen here.');
+  });
+
+  it('knows the section from its placement, a card title in it, or neither', () => {
+    const { s, pageId, grid } = withGrid({ heading: 'Choose an instrument', headingLevel: 'h2' });
+    const outline = pageOutline(s, pageId);
+    const [g] = Object.values(outline.groups);
+    const section = { owner: { kind: 'page' as const, id: pageId }, instancePath: [], nodeId: grid };
+    const guitar = outline.rows.find((r) => r.heading.text === 'Guitar club')!;
+    const title = headingTarget(s, guitar.heading);
+    expect(selectionGroup(outline, section)).toBe(g);
+    expect(atSetting(g, section)).toBe(true);
+    expect(selectionGroup(outline, title)).toBe(g);
+    expect(atSetting(g, title)).toBe(false);
+    expect(selectionGroup(outline, { owner: { kind: 'page', id: pageId }, instancePath: [], nodeId: 'n_title' })).toBeNull();
   });
 });
 

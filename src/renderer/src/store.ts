@@ -1854,6 +1854,9 @@ export interface OverlayState {
   treeDrop: TreeDrop | null;
   /** The slot whose row in Layers the pointer is over (#6066): its region is drawn on the page, as the picked one is. */
   slotHover: SlotTarget | null;
+  /** The headings one section setting chooses the level of (#6256), marked on the page while that setting is in view:
+   *  its row chosen in Headings, or the setting itself pointed at or focused in the Inspector (lib/level-scope.ts). */
+  levelScope: ElementRef[];
 }
 
 /**
@@ -1892,6 +1895,7 @@ const overlay = create<OverlayState>(() => ({
   rects: { selected: [], hovered: [], revealed: [], headers: [] },
   treeDrop: null,
   slotHover: null,
+  levelScope: [],
   ...NO_MEASURES
 }));
 export const getOverlay = overlay.getState;

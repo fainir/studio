@@ -2,7 +2,7 @@ import { placementRuleFields, ruleHiddenProps } from '@shared/prop-rules';
 import { useState, useEffect, useId } from 'react';
 import { Code, Component, List } from 'lucide-react';
 import type { ProjectState, ElementRef, ListProp, ListItem, PropSchema } from '@shared/types';
-import { isBinding, isEntryBinding, styleScopeKey } from '@shared/types';
+import { isBinding, isEntryBinding, sameRef, styleScopeKey } from '@shared/types';
 import { usePanelHidden } from '../../lib/hideable';
 import { placementStyleControls, partStacksInCode } from '@shared/styles';
 import { offeredVariables } from '@shared/part-variables';
@@ -58,6 +58,8 @@ import { focusName, openList, selectAndFocus } from './reveal';
 import { SectionLayoutNote } from './layout-note';
 import { PicturePlaces } from './picture-sources';
 import { OwnerScope, PartsButton } from './scopes';
+import { HeadingFromSection, useLevelGroup } from './heading-level';
+import { headingTarget, headingWords } from '@shared/outline';
 import { nodeAlive, propAlive, readProp, rowAlive } from './edits';
 
 /**
@@ -255,6 +257,17 @@ export function CodePartInspector({
         : undefined
     };
   };
+  // A heading whose level its section's Heading level sets with others (#6256), a card's title or the section's own
+  // heading: where that is, what moves with it, and the step there. The heading this part is, on the card selected: by
+  // what selecting it selects, else by the part alone.
+  const levelHere = useLevelGroup(state, owner, inst.id);
+  const levelKeys = levelHere ? [...(levelHere.group.own ? [levelHere.group.own] : []), ...levelHere.group.items] : [];
+  const levelRow = levelHere
+    ? (levelHere.outline.rows.find((r) => levelKeys.includes(r.key) && sameRef(headingTarget(state, r.heading), selection)) ??
+      (selection.itemPath?.length
+        ? undefined
+        : levelHere.outline.rows.find((r) => levelKeys.includes(r.key) && r.heading.partId === partId)))
+    : undefined;
   const siblings = Object.keys(def.parts).filter((p) => p !== 'root');
   // A part repeated over the same list stays on the same item, so moving from one card's title to its price never
   // widens the edit to every card.
@@ -433,6 +446,18 @@ export function CodePartInspector({
               </div>
             </div>
           )}
+        </Section>
+      )}
+      {levelHere && levelRow && (
+        <Section title="Heading level" id="part-heading-level" level={LEVEL} scope={`Set in ${levelHere.group.name}`}>
+          <HeadingFromSection
+            state={state}
+            group={levelHere.group}
+            outline={levelHere.outline}
+            row={levelRow}
+            selection={selection}
+            words={selection.itemPath?.length || levelRow.key === levelHere.group.own ? headingWords(levelRow.heading) : part.label}
+          />
         </Section>
       )}
       <Section

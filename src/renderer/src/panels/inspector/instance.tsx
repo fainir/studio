@@ -163,6 +163,8 @@ import { ListSourceSwitch } from '../CollectionListControls';
 import { loopMembers } from '@engine/collection-sources';
 import { formServiceHostWarning } from '@pipeline/website-forms';
 import { placementOrder, isHeadingLevel, motionLast } from '../../lib/component-contract';
+import { HeadingTextNote, LevelReach, LevelReachField, headingTextProp, secondTitleAhead, useLevelGroup } from './heading-level';
+import { groupAdvice } from '@shared/outline';
 import {
   CodeImportantNote,
   codeDefault,
@@ -345,6 +347,16 @@ export function InstanceInspector({
   tokens: Tokens;
   selection: ElementRef;
 }) {
+  // A Heading level that also sets its cards' titles one level below (#6256): what it sets is said under it.
+  const levelGroup = useLevelGroup(state, owner, node.id);
+  // Its own heading's words at Heading 1 on a page with its main heading already (#6256): empty, what to choose once
+  // they are given; given, the second Heading 1 they make. Null where neither applies, or the field isn't known.
+  const headingNote = (key: string): { live: boolean } | null => {
+    if (!levelGroup || key !== headingTextProp(def, levelGroup.group, levelGroup.outline)) return null;
+    if (!String(node.props[key] ?? '').trim()) return secondTitleAhead(levelGroup.group, levelGroup.outline) ? { live: false } : null;
+    const advice = groupAdvice(levelGroup.outline, levelGroup.group);
+    return advice && advice.row.key === levelGroup.group.own && advice.row.extraTitle ? { live: true } : null;
+  };
   // A section repeated by a collection loop shows each entry's fields where they are bound (see EntryFields).
   const inCollectionLoop = useMemo(() => {
     const tree = treeFor(state, owner);
@@ -1179,7 +1191,19 @@ export function InstanceInspector({
                     label={label}
                     tooLong={key === TURNSTILE_PROP ? (text) => siteKeyTooLong(def, key, text) : undefined}
                     hint={
-                      hostWarning && key === 'provider' ? (
+                      levelGroup && isHeadingLevel(schema) && key === levelGroup.group.prop ? (
+                        <LevelReach
+                          state={state}
+                          group={levelGroup.group}
+                          outline={levelGroup.outline}
+                          addHeading={(() => {
+                            const text = headingTextProp(def, levelGroup.group, levelGroup.outline);
+                            return text ? () => goToField(text) : undefined;
+                          })()}
+                        />
+                      ) : headingNote(key) ? (
+                        <HeadingTextNote live={headingNote(key)!.live} toLevel={() => goToField(levelGroup!.group.prop)} />
+                      ) : hostWarning && key === 'provider' ? (
                         <span className="field-warning">{hostWarning}</span>
                       ) : service && !service.newsletter && key === service.prop ? (
                         formServiceHint(
@@ -1376,6 +1400,13 @@ export function InstanceInspector({
                     >
                       {shown}
                     </div>
+                  );
+                // What a Heading level that sets its cards' titles too reaches is marked on the page while it is in view.
+                if (levelGroup && isHeadingLevel(schema) && key === levelGroup.group.prop)
+                  return (
+                    <LevelReachField key={key} source="field" state={state} group={levelGroup.group} outline={levelGroup.outline}>
+                      {shown}
+                    </LevelReachField>
                   );
                 return shown;
               }}
