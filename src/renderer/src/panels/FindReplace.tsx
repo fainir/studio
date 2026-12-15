@@ -221,13 +221,13 @@ function fingerprint(t: string): string {
 }
 
 /** Whether an entry's match cannot be changed in the editor at all: it is synced from a source, or in text the writer cannot show. */
-const readOnlyEntry = (m: ContentMatch) => !!m.field.entry && (m.field.entry.synced || !!m.field.entry.unreadable);
+const readOnlyEntry = (m: ContentMatch) => !!m.field.held || !!m.field.entry?.synced || !!m.field.entry?.unreadable;
 
 /** Why a group's held matches are held: "2 read-only" (a synced entry, or text the writer cannot show), "1 needs the writer" or "3 need the inspector". */
 function lockedSay(g: { entry: boolean; matches: ContentMatch[] }, locked: number | 'all'): string {
   const held = g.matches.filter((m) => m.blocked);
   if (held.every((m) => m.hostOnly)) return `${locked} for the host only`;
-  if (g.entry && held.every(readOnlyEntry)) return `${locked} read-only`;
+  if (held.every(readOnlyEntry)) return `${locked} read-only`;
   return `${locked} ${locked === 1 ? 'needs' : 'need'} the ${g.entry ? 'writer' : 'inspector'}`;
 }
 
@@ -537,7 +537,7 @@ interface Finished {
 
 /** What Find and replace searches, said the same way wherever the dialog says it. */
 const SCOPE =
-  'Search the words on every page, the shared header and footer, and each entry’s title, excerpt and text. Link addresses, the site’s name and description, and search titles and descriptions are searched too.';
+  'Search the words on every page, the shared header and footer, and each entry’s title, excerpt and text. Link addresses, the site’s name and description, the title and message of the holding or lock page while it is on, and search titles and descriptions are searched too.';
 
 /** A search as the dialog keys it: what it finds, and how. */
 const searchKey = (f: SiteFind) => JSON.stringify([f.sample, f.query, f.matchCase, f.wholeWord]);

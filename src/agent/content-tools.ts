@@ -53,7 +53,7 @@ export const REPLACE_TEXT_ARGS = z.object({
 });
 
 export const SEARCH_CONTENT_DESCRIPTION =
-  'Find words anywhere in the site, as written: its name, description and publisher details (Published by), its authors\' names, roles and bios (setting kind "author": a rename changes every post crediting them), pages (sections, table cells, search settings), header, footer, collection layouts and entries, link destinations, and images’ alt text (altText). Use it rather than reading pages and entries one by one. Returns total and matches, each with id, the words around it and where: owner and nodeId with prop, itemId, field or rowId and columnId; entry; or setting. blocked: why it cannot be replaced. More: offset=nextOffset.';
+  'Find words anywhere in the site, as written: its name, description and publisher details (Published by), the title and message of its holding or lock page while the site shows one, its authors\' names, roles and bios (setting kind "author": a rename changes every post crediting them), pages (sections, table cells, search settings), header, footer, collection layouts and entries, link destinations, and images’ alt text (altText). Use it rather than reading pages and entries one by one. Returns total and matches, each with id, the words around it and where: owner and nodeId with prop, itemId, field or rowId and columnId; entry; or setting. blocked: why it cannot be replaced. More: offset=nextOffset.';
 export const SEARCH_CONTENT_BRIEF =
   'Find words across the site (pages, header, footer, tables, search settings, entries): each match with its id, where it is and the words around it. More: offset=nextOffset.';
 export const REPLACE_TEXT_DESCRIPTION =

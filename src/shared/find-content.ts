@@ -60,6 +60,15 @@ import { featuredPicture, storedPicture } from '@shared/entry-fields';
 import { galleryRows } from '@shared/gallery-field';
 import { listFieldRows } from '@shared/list-field';
 import { brandLabel, brandPlacements, followsSiteName, siteNameText, BRAND_PROP } from '@shared/site-name';
+import {
+  HOLDING_MESSAGE_MAX,
+  HOLDING_TITLE_MAX,
+  holdingMessageText,
+  holdingTitleText,
+  ownHoldingText,
+  shownPageMode
+} from '@shared/site-visibility';
+import { CONTENT_MODE_UNLOCK, contentModeOn } from '@shared/content-mode';
 import { ADDRESS_PARTS, patchIdentity, sitePublisher, type AddressPart, type IdentityPatch } from '@shared/site-identity';
 import { walkCount } from '@shared/perf-walks';
 import { eachStateDay, generationDay } from '@shared/generation-day';
@@ -82,10 +91,11 @@ export type ContentOwner = OwnerRef | EntryOwner | SiteOwner;
 
 /**
  * A setting that holds words visitors or search engines read outside the page itself, and the edit that changes it:
- * the site's name and default description, or a page's search title and description. A post's are entry fields.
+ * the site's name and default description, the title and message of the page shown in the site's place, or a page's
+ * search title and description. A post's are entry fields.
  */
 export type ContentSetting =
-  | { kind: 'site'; field: 'name' | 'description' }
+  | { kind: 'site'; field: 'name' | 'description' | 'holdingTitle' | 'holdingMessage' }
   | { kind: 'page'; pageId: string; field: 'seoTitle' | 'description' | 'socialTitle' | 'socialDescription' }
   /** A detail of the site's publisher (Site details, Published by). */
   | { kind: 'identity'; field: IdentityTextField }
@@ -187,6 +197,8 @@ export interface ContentField {
   /** A site or page setting, changed with a site or page edit, and where it is changed by hand. */
   setting?: ContentSetting;
   destination?: EditorDestination;
+  /** Why none of its words can be replaced: a site setting Content mode protects. */
+  held?: string;
   /**
    * The alternative text of an image (#4140), which `value` holds as words: `image` is the image as stored, written
    * back whole with its new words; for a picture in an entry's text, `picture` counts it among the text's pictures
@@ -453,7 +465,41 @@ function siteFields(state: ProjectState): ContentField[] {
         { kind: 'site', field }
       )
     );
-  return [...site, ...identityFields(state, owner)];
+  return heldSettings(state, [...site, ...holdingFields(state, owner), ...identityFields(state, owner)]);
+}
+
+/** The site's settings are held in Content mode, which refuses the whole replacement that changes one. */
+const heldSettings = (state: ProjectState, fields: ContentField[]): ContentField[] =>
+  contentModeOn(state) ? fields.map((f) => ({ ...f, held: CONTENT_MODE_UNLOCK })) : fields;
+
+/**
+ * The author's own title and message of the holding page (Coming soon, Maintenance) or lock page (Password protected),
+ * while the site shows it (#6501). A Public site shows neither, and the defaults are not stored words to change.
+ */
+function holdingFields(state: ProjectState, owner: SiteOwner): ContentField[] {
+  const mode = shownPageMode(state.site);
+  if (!mode) return [];
+  const page = mode === 'password' ? 'Lock page' : 'Holding page';
+  const own = ownHoldingText(state.site);
+  const fields: Array<['holdingTitle' | 'holdingMessage', string, string]> = [
+    ['holdingTitle', own.title, `${page} title`],
+    ['holdingMessage', own.message, `${page} message`]
+  ];
+  return fields
+    .filter(([, value]) => value.trim())
+    .map(([field, value, label]) =>
+      settingField(
+        ['site', 'site', field],
+        owner,
+        'site',
+        value,
+        'Site details',
+        'Site visibility',
+        label,
+        { kind: 'site', field },
+        { kind: 'site', field: 'visibility' }
+      )
+    );
 }
 
 /**
@@ -1377,7 +1423,7 @@ function partBlocked(part: Part, start: number, end: number): string | undefined
 }
 
 function blockedReason(f: ContentField, part: Part, start: number, end: number): string | undefined {
-  if (f.setting) return undefined;
+  if (f.setting) return f.held;
   if (f.entry?.synced)
     return `The ${f.section} collection is synced from an external source, so its entries are read-only here. Change this in the source, or detach the collection from it.`;
   // An entry's text is changed in the post writer, not the inspector.
@@ -1617,6 +1663,8 @@ export function sampleContactMatches(state: ProjectState, scan?: SampleScan): Sa
     if (!matches) kept.set(t.tree, (matches = treeSampleMatches(live, t, reach)));
     return matches;
   });
+  // The holding page's words too: in a holding mode they are all that visitors see.
+  found.push(fieldSampleMatches(live, heldSettings(live, holdingFields(live, { kind: 'site', id: 'site' }))));
   const groups: SampleContactGroup[] = [];
   SAMPLE_CONTACT_VALUES.forEach((sample, i) => {
     const matches = found.flatMap((m) => m[i]);
@@ -1682,6 +1730,10 @@ function treeSampleMatches(live: ProjectState, t: FieldTree, reach: { header: nu
   );
   // The fields read for the scan, for the performance harness: work that follows what changed.
   walkCount('walk.sampleContactFields', fields.length);
+  return fieldSampleMatches(live, fields);
+}
+
+function fieldSampleMatches(live: ProjectState, fields: ContentField[]): ContentMatch[][] {
   const parts = fields.map((f) => partsOf(live, f));
   return SAMPLE_CONTACT_VALUES.map((sample) => {
     const matches: ContentMatch[] = [];
@@ -2031,7 +2083,7 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
       pictures?: Map<number, string>;
     }
   >();
-  const siteEdit: { name?: string; description?: string } = {};
+  const siteEdit: { name?: string; description?: string; holdingTitle?: string; holdingMessage?: string } = {};
   const identityEdit: Partial<Record<Exclude<IdentityTextField, IdentityListField>, string>> &
     Partial<Record<IdentityListField, unknown[]>> = {};
   const pageEdits = new Map<string, { seoTitle?: string; description?: string; socialTitle?: string; socialDescription?: string }>();
@@ -2141,7 +2193,7 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
   };
   // The site first: renaming it carries the new name into the header and footer that show it, and a header given the
   // new name before the rename would be taken for a label of the author's own, which no later rename changes.
-  const site: { name?: string; description?: string } = {};
+  const site: typeof siteEdit = {};
   if (siteEdit.name !== undefined) {
     const name = siteNameText(siteEdit.name);
     if (!name)
@@ -2160,6 +2212,20 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
       return { operations: [], changes: [], error: tooLong('the site’s default description', TEXT_LIMITS.siteDescription), skipped };
     // Spaces alone are no description: pages without their own then have none, as the review says.
     site.description = siteEdit.description.trim() ? siteEdit.description : '';
+  }
+  // The holding page's words, as the site stores them: emptied, the mode's default shows again.
+  const holding = [
+    ['holdingTitle', 'title', holdingTitleText, HOLDING_TITLE_MAX],
+    ['holdingMessage', 'message', holdingMessageText, HOLDING_MESSAGE_MAX]
+  ] as const;
+  for (const [field, part, stored, max] of holding) {
+    const typed = siteEdit[field];
+    if (typed === undefined) continue;
+    const words = stored(typed);
+    const page = shownPageMode(state.site) === 'password' ? 'lock page' : 'holding page';
+    if (words.length > max) return { operations: [], changes: [], error: tooLong(`the ${page} ${part}`, max), skipped };
+    if (words !== state.site.holdingPage?.[part]) site[field] = words;
+    else unplanned(JSON.stringify(['site', 'site', field]));
   }
   // The publisher's details, checked as Published by checks them (by the edit itself, below).
   const { openingHours: hours, areaServed: areas, ...texts } = identityEdit;
@@ -2185,7 +2251,8 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
   // The header and footer follow the site's name and description, and the sections showing a detail follow it. A
   // name or description that reads as a detail changing with it (old or new) would be carried on as the other, and
   // stop following its own: refused, to be replaced one at a time.
-  if (Object.keys(identity).length && Object.keys(site).length && asStored.ok) {
+  const renames = site.name !== undefined || site.description !== undefined;
+  if (Object.keys(identity).length && renames && asStored.ok) {
     const was = detailTexts(state.site);
     const now = detailTexts({ ...state.site, identity: asStored.value });
     const texts = [state.site.name, site.name, state.site.description, site.description].filter(
@@ -2455,12 +2522,15 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     if (b && JSON.stringify(b.field.value) === JSON.stringify(c.field.value)) return [];
     // A setting left empty is still there: the site shows its default in its place.
     // The site's own description is that default: pages without one of their own then have none.
-    const cleared =
-      c.field.setting?.kind === 'site' || c.field.setting?.kind === 'identity' || c.field.setting?.kind === 'author'
-        ? 'Empty'
-        : c.field.setting || (c.field.entry && /^(seo|social)/.test(c.field.entry.field))
-          ? 'Empty: the default shows'
-          : 'Not shown';
+    const plain =
+      c.field.setting?.kind === 'site'
+        ? c.field.setting.field === 'name' || c.field.setting.field === 'description'
+        : c.field.setting?.kind === 'identity' || c.field.setting?.kind === 'author';
+    const cleared = plain
+      ? 'Empty'
+      : c.field.setting || (c.field.entry && /^(seo|social)/.test(c.field.entry.field))
+        ? 'Empty: the default shows'
+        : 'Not shown';
     // A byline left with no name written out still reads as the directory's authors it credits, or credits no one.
     const byline = () => {
       const e = c.field.entry!;
