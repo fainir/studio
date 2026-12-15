@@ -221,6 +221,7 @@ export class SnapshotFeed {
       // A file deleted outside the app is said so on its row from the start, not only once it is compared.
       conflicts: s.shownConflicts.map((c) => (!existsSync(join(s.dir, c.path)) ? { ...c, diskMissing: true } : c)),
       savedCopies: s.savedCopies,
+      repairFolders: s.repairFolders,
       cloudCopies: s.cloudCopies,
       keptPageModules: s.keptPageModules,
       readOnly: s.readOnly,
