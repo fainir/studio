@@ -573,6 +573,9 @@ export interface Toast {
   here?: true;
   /** Says a live session's guests left notes (lib/note-notices.ts): gone for good once retired (`guestNotesRetired`). */
   guestNotes?: true;
+  /** The fields whose typed value this error refused (see toastRefusal), each with that commit's place among the
+   *  edits: a later save of the field retires it (retireRefusals). */
+  refused?: Record<string, number>;
   /** A notice can outlive what its action is for, so the action is withdrawn once that has gone: `stops` names the
    *  AI request a Stop AI is for, and `opening` the opening of the project whose content the action goes to; `live`
    *  marks an Update live site (#3068), offered only while the store holds it (lib/publish-changes.ts takes it down). */
@@ -646,6 +649,42 @@ export function retireCopyOffers(opening: string, operations: EditOperation[], s
   });
   if (left.length !== toasts.length) setState({ toasts: left });
 }
+
+/**
+ * The error of a typed value the project refused, which a later save of that field (`field`, as fieldOf names it)
+ * makes out of date (#6471). Said of two fields in the same words, it is one notice, and stays until both have saved.
+ * Words already said about something else stay until dismissed.
+ */
+function toastRefusal(text: string, field: string, seq: number): void {
+  const said = getState().toasts.find((t) => t.kind === 'error' && t.text === text && !t.action);
+  const id = toastWithId(text, 'error');
+  if (said && !said.refused) return;
+  setState({ toasts: getState().toasts.map((t) => (t.id === id ? { ...t, refused: { ...said?.refused, [field]: seq } } : t)) });
+}
+
+/** Retire what refusals of `field` sent before the save `seq` said. One of a commit made after it stays. */
+function retireRefusals(field: string, seq: number): void {
+  const toasts = getState().toasts;
+  const older = (t: Toast) => (t.refused?.[field] ?? seq) < seq;
+  if (!toasts.some(older)) return;
+  setState({
+    toasts: toasts.flatMap((t) => {
+      if (!older(t)) return [t];
+      const rest = Object.fromEntries(Object.entries(t.refused!).filter(([f]) => f !== field));
+      return Object.keys(rest).length ? [{ ...t, refused: rest }] : [];
+    })
+  });
+}
+
+/** Whether main refused the value itself: the engine's refusal of the edit, or of the project it would leave. */
+const refusesValue = (error: ApplyResult['error']) => error?.code === 'INVALID_ARGUMENT' || error?.code === 'VALIDATION_FAILED';
+
+/**
+ * Whether a typed batch writes one field a later save of it answers for. A gesture's key leaves out what it chose, and
+ * data attributes are several values typed apart under one key (see editSignature).
+ */
+const isOneField = (base: ProjectSnapshot, operations: EditOperation[]) =>
+  readFields(base.state, operations) !== null && !operations.some((op) => 'field' in op && op.field === 'dataAttributes');
 
 /** One committed change, in the opening of the project it was made in (see `undoAction`). */
 export interface UndoTarget {
@@ -3935,7 +3974,9 @@ export async function commitOps(
       if (r.error?.code !== 'BUSY' && !claimed && !saidElsewhere(r.error)) {
         if (r.error?.code === 'STALE_REVISION') toastHere(message, at);
         // Named, since it stays until dismissed: once the field has moved on, it still says which edit it was (#5819).
-        else toast(copy ? refusedEditText(label, message) : message, 'error', copy);
+        else if (copy) toast(refusedEditText(label, message), 'error', copy);
+        else if (refusesValue(r.error) && typed?.base && isOneField(typed.base, operations)) toastRefusal(message, field, typed.seq);
+        else toast(message, 'error');
       }
       // Not written to the project's folder: what was typed is kept, to copy (or try again), never only put back. One
       // whose documents landed is on the page already.
@@ -3952,6 +3993,7 @@ export async function commitOps(
     landed({ ok: true });
     // An edit refused before, made now: nothing of it is left to copy (#5819).
     retireCopyOffers(workspaceKey, operations, asked);
+    if (typed) retireRefusals(field, typed.seq);
     typed?.saved?.(r.revision);
     return { ...r, workspaceKey };
   } catch (e) {
@@ -4595,13 +4637,15 @@ export async function applyHeld(id: number, opts: { replace?: boolean; stopRunId
     // The project closed while the save was on its way.
     if (!live()) return setState({ pendingSave });
     // In one update, so the toolbar goes straight from the AI to "your edit was saved".
-    if (r.ok)
-      return setState({
+    if (r.ok) {
+      setState({
         pendingSave,
         heldEdits: removeHeld(id),
         ...outcome('saved'),
         ...landedRename(id, r, shownField(h.operations[0], expected[0]))
       });
+      return retireRefusals(fieldOf(h.workspace, h.operations), h.seq);
+    }
     setState({ pendingSave });
     // The live session's connection let it down (#4650): it waits for the connection again, and one that may have reached
     // the host is never sent again.
@@ -4690,6 +4734,7 @@ export async function replayOfflineHeld(opening: string, go: () => boolean = () 
     if (heldInProject(snap.state, h)) {
       setState({ heldEdits: removeHeld(id) });
       retireCopyOffers(opening, h.operations, toastMark());
+      retireRefusals(fieldOf(opening, h.operations), h.seq);
       continue;
     }
     const check = checkHeld(snap.state, h.operations, h.base);
@@ -4733,6 +4778,7 @@ export async function saveHeldNow(id: number): Promise<void> {
   if (!live()) return setState({ pendingSave });
   if (r.ok) {
     setState({ pendingSave, heldEdits: removeHeld(id), ...landedRename(id, r, shownField(held.operations[0], held.base[0])) });
+    retireRefusals(fieldOf(held.workspace, held.operations), held.seq);
     // Answered while it was saved, the AI is on its way again: only a question still waiting is said to be.
     toast(getState().runSaveable ? 'Your edit is saved. The AI is still waiting for your answer.' : 'Your edit is saved.', 'success');
     return;
