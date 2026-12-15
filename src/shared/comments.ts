@@ -13,6 +13,7 @@
 import type { CollectionComments, CollectionDoc, ProjectState } from './types';
 import { hasDetailPages } from './collections';
 import { CUSDIS_COMMENTS } from './comments-cusdis';
+import { DISQUS_COMMENTS } from './comments-disqus';
 import { GISCUS_COMMENTS } from './comments-giscus';
 import { HYVOR_TALK_COMMENTS } from './comments-hyvor-talk';
 import { REMARK42_COMMENTS } from './comments-remark42';
@@ -49,6 +50,15 @@ export interface CommentAdapter {
   name: string;
   /** Where the author sets the service up, offered under the provider's choice. */
   setup?: { label: string; url: string };
+  /** What the author should know before choosing it (third-party tracking), said under the choice. */
+  warning?: string;
+  /** What the handover README adds about the provider, a sentence or two of Markdown. */
+  handover?: string;
+  /**
+   * Domains the service loads from under names that can't be listed ahead (a subdomain for each account): SiteOrigin
+   * Studio's hidden windows send nothing to them or to any name under them.
+   */
+  domains?: readonly string[];
   fields: readonly CommentField[];
   /**
    * Every one of its settings out of the provider's whole embed code, pasted into any of its text fields, or null for
@@ -122,7 +132,13 @@ export const COMMENT_PASTE_MAX = 2000;
 const ADAPTER_ID = /^[a-z][a-z0-9-]{0,39}$/;
 
 /** The providers SiteOrigin Studio offers. Each lands as its own adapter (#5798 to #5802). */
-const COMMENT_ADAPTERS: readonly CommentAdapter[] = [CUSDIS_COMMENTS, REMARK42_COMMENTS, HYVOR_TALK_COMMENTS, GISCUS_COMMENTS];
+const COMMENT_ADAPTERS: readonly CommentAdapter[] = [
+  CUSDIS_COMMENTS,
+  REMARK42_COMMENTS,
+  HYVOR_TALK_COMMENTS,
+  GISCUS_COMMENTS,
+  DISQUS_COMMENTS
+];
 
 const adapters: CommentAdapter[] = [...COMMENT_ADAPTERS];
 
@@ -324,10 +340,16 @@ export function forgetCommentHosts(): void {
 /** Whether a request goes to a comment service: a provider's own, or the author's own copy of one a build loaded. */
 export function commentRequest(url: string): boolean {
   let origin: string;
+  let host: string;
   try {
-    origin = new URL(url).origin;
+    ({ origin, hostname: host } = new URL(url));
   } catch {
     return false;
   }
-  return ownHosts.has(origin) || adapters.some((a) => a.origins.includes(origin));
+  // A final dot names the same host.
+  host = host.replace(/\.$/, '');
+  return (
+    ownHosts.has(origin) ||
+    adapters.some((a) => a.origins.includes(origin) || !!a.domains?.some((d) => host === d || host.endsWith(`.${d}`)))
+  );
 }
