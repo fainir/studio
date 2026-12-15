@@ -1585,10 +1585,23 @@
     color: var(--text-2);
     font-variant-numeric: tabular-nums;
   }
-  .wordpress-migration .health-text code {
+  .wordpress-migration :is(.health-text, .health-below) code {
     overflow-wrap: anywhere;
-    /* Copied into Test an address, or a new redirect. */
+    /* Copied into Test an address, a new redirect, or a search for the missing file. */
     user-select: text;
+  }
+  /* What the import could not bring (#5797), below the addresses. */
+  .migration-cleanup {
+    margin-top: 16px;
+  }
+  .migration-missing {
+    display: grid;
+    gap: 2px;
+    margin: 4px 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 12px;
+    color: var(--text-2);
   }
   [dir='rtl'] .migration-go {
     transform: scaleX(-1);

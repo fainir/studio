@@ -1488,7 +1488,7 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       case 'health.setRule':
         // Never sent by a run either: the session refuses it from one.
         return plain(op, 'Changed a Project health check');
-      // Never sent by a run either: the session refuses both from one.
+      // Never sent by a run either: the session refuses each from one.
       case 'wordpressMigration.record':
         return plain(op, 'Recorded what the WordPress import found');
       case 'wordpressMigration.manage':
@@ -1500,6 +1500,8 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
               ? 'Showed the WordPress migration scorecard again'
               : 'Cleared the WordPress migration record'
         );
+      case 'wordpressMigration.resolve':
+        return plain(op, op.resolved ? 'Marked a WordPress migration item as resolved' : 'Put a WordPress migration item back to do');
       // The to-do list (#1928): each task by its title, linked to Notes & tasks, where the list is.
       case 'task.add':
         return add(

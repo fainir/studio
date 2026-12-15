@@ -1315,6 +1315,7 @@ const NEVER_OFFERED = new Set<OperationType>([
   // What a WordPress import found (#5770) is recorded by the import, and the scorecard put away in the editor alone.
   'wordpressMigration.record',
   'wordpressMigration.manage',
+  'wordpressMigration.resolve',
   // The project's to-do list is the author's (#1927): a run changes it only with update_project_tasks, offered when the
   // author asks (#1928), and session.apply refuses any other task change from a run.
   'task.add',

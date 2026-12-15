@@ -4,14 +4,14 @@
  * redirect, or lost, as the website would be published now (generator/migration-parity), and each one with where it
  * leads or why it leads nowhere. An unmapped one whose page or post is on the website elsewhere gets its redirect from
  * here, alone or with all the others (#5795, generator/migration-redirects); any other is settled in Redirects, opened at
- * it. Then how the search settings it brought stand (./MigrationCoverage). Dismissing it puts it away, nothing else,
- * with an Undo in the dialog's footer; a later import brings it back. Read-only, it is read and not dismissed; a live
- * session's guest never has it.
+ * it. Then how the search settings it brought stand (./MigrationCoverage), and what the import could not bring of its
+ * posts and pages (MigrationCleanup, #5797). Dismissing it puts it away, nothing else, with an Undo in the dialog's
+ * footer; a later import brings it back. Read-only, it is read and not dismissed; a live session's guest never has it.
  */
 import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, CircleCheck, TriangleAlert } from 'lucide-react';
 import type { ProjectState } from '@shared/types';
-import type { MigrationUrlKind } from '@shared/wordpress-migration';
+import type { MigrationCleanupRow, MigrationUrlKind } from '@shared/wordpress-migration';
 import type { EditOperation } from '@shared/ops';
 import { isExternalRedirect } from '@shared/redirects';
 import { siteMount } from '@shared/public-url';
@@ -31,6 +31,7 @@ import { openSiteSettings, siteSettingsGroups } from '../../lib/site-settings';
 import { useScheduleTick } from '../../lib/schedule-tick';
 import { Segmented } from '../../components/ui';
 import type { MigrationSeo } from '../../lib/migration-seo';
+import { MigrationCleanup, type CleanupLeaving } from './MigrationCleanup';
 import { MigrationCoverage } from './MigrationCoverage';
 import { HealthRow, ShowMore, useRowBatches } from './parts';
 
@@ -107,21 +108,27 @@ export function WordpressMigration({
   parity,
   seo,
   seoUpdating,
+  cleanup,
   readOnly,
   focusOnOpen,
   said,
-  settling
+  settling,
+  leaving
 }: {
   parity: MigrationParity;
   /** How the search settings it brought stand: null with none to show, undefined until they are worked out. */
   seo: MigrationSeo | null | undefined;
   seoUpdating: boolean;
+  /** What the imports could not bring, done and to do (useMigrationCleanup). */
+  cleanup: MigrationCleanupRow[];
   readOnly: boolean;
   focusOnOpen: boolean;
   /** What dismissing it did, with its Undo, said in the dialog's footer. */
   said: Said;
   /** The row whose button goes with the change being made, by its place in the list, for focus to go on from; null when it stays. */
   settling: (at: number | null) => void;
+  /** Where focus goes on from when a cleanup item is marked, or back to when its Undo returns it. */
+  leaving: CleanupLeaving;
 }) {
   const id = useId();
   const section = useRef<HTMLElement>(null);
@@ -173,7 +180,7 @@ export function WordpressMigration({
   return (
     <section
       ref={section}
-      className={`health-group wordpress-migration ${counts.unmapped || parity.unverified || parity.replaced || seo?.counts.attention ? 'warn' : 'quiet'}`}
+      className={`health-group wordpress-migration ${counts.unmapped || parity.unverified || parity.replaced || seo?.counts.attention || cleanup.some((r) => !r.resolved) ? 'warn' : 'quiet'}`}
       aria-labelledby={`${id}-head`}
       data-group="wordpress-migration"
     >
@@ -299,6 +306,7 @@ export function WordpressMigration({
         </>
       )}
       {seo !== null && <MigrationCoverage coverage={seo ?? null} updating={seoUpdating} />}
+      <MigrationCleanup rows={cleanup} readOnly={readOnly} said={said} leaving={leaving} />
     </section>
   );
 }
