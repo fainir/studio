@@ -170,6 +170,7 @@ import {
   ownedRows,
   parentKeyOf,
   rowDomId,
+  sizesTagText,
   type ItemRow,
   type LayerListKey,
   type LayerRowItem,
@@ -279,8 +280,6 @@ const refuse = (why: string) => {
 
 /** What the dot on a component's glyph means. */
 const MADE_HERE = 'Made in this project';
-/** The sizes a layer hides itself at, for its tag: "Phone", "Tablet, Desktop". */
-const sizesTagText = (sizes: string[]) => sizes.map((z) => z[0].toUpperCase() + z.slice(1)).join(', ');
 
 /** A sentence for the tooltip: "Hidden on phone because Grid is hidden on phone." */
 const sentence = (text: string) => (text ? `${text[0].toUpperCase()}${text.slice(1)}.` : '');

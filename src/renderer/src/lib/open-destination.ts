@@ -577,7 +577,9 @@ export function showItemStyle(ref: ElementRef & { partId: string; itemPath: [str
   const placement = ref.instancePath[ref.instancePath.length - 1];
   // The part's Inspector opens on this item alone ("This image"), as if it had been chosen there.
   requestItemReach(itemReachKey(ref.owner, placement, ref.itemPath[0]));
-  setState({ selection: ref, styleState: null, styleStatePart: null, ...(scope ? { styleScope: scope } : {}) });
+  setState({ selection: ref, styleState: null, styleStatePart: null });
+  // After the selection: a new one starts Desktop alone back at All sizes (see the store).
+  if (scope) setState({ styleScope: scope });
   const still = () => {
     const now = getState();
     return (

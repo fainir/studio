@@ -1,5 +1,5 @@
 import { type CSSProperties, type ReactNode, useState, useEffect, useId, useRef, Fragment } from 'react';
-import { Images, TriangleAlert, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Plus, Trash2, Copy } from 'lucide-react';
+import { EyeOff, Images, TriangleAlert, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Plus, Trash2, Copy } from 'lucide-react';
 import { filesWrong } from '@shared/api';
 import type { ListItem, ListProp, ProjectState, ScalarPropSchema } from '@shared/types';
 import { refKey } from '@shared/types';
@@ -879,7 +879,8 @@ export function ListEditor({
                     missing: gone ? filesWrong(gone) : null,
                     problem: st.says.map((x) => x.text).join(' ') || undefined,
                     // What its row says under its name (its own focus point), said on its picture as well.
-                    note: st.notes?.meta
+                    note: st.notes?.meta,
+                    hidden: st.notes?.hidden
                   };
                 })}
                 active={chosenId}
@@ -1053,6 +1054,14 @@ export function ListEditor({
                         {notes.meta}
                       </span>
                     )}
+                    {/* What of it the page hides, and where: plainer at the size the preview shows (#6434). */}
+                    {notes?.hidden?.map((h) => (
+                      <span key={h.text} className="list-editor-meta list-editor-hidden" data-here={h.here || undefined}>
+                        <span className="sr-only">, </span>
+                        <EyeOff aria-hidden="true" />
+                        {h.text}
+                      </span>
+                    ))}
                     {/* What the item is, while its own settings are out of sight; open, they say it. */}
                     {!isOpen && notes?.summary && (
                       <span className="list-editor-meta">
@@ -1202,6 +1211,14 @@ export function ListEditor({
               >
                 {openId === it.id && (
                   <>
+                    {notes?.hidden?.map(
+                      (h) =>
+                        h.action && (
+                          <button key={h.text} type="button" className="btn btn-sm insp-inline-btn" onClick={h.action.run}>
+                            <EyeOff /> {h.action.label}
+                          </button>
+                        )
+                    )}
                     <FieldGroups
                       groups={fieldsOf(it, i)}
                       render={({ key, schema: fs, label }) => {
@@ -1331,7 +1348,7 @@ export function ListEditor({
                   onTotal={setProjected}
                   noteOf={(id) => {
                     const i = items.findIndex((x) => x.id === id);
-                    return i < 0 ? undefined : annotate?.(items[i], i)?.meta;
+                    return i < 0 ? undefined : annotate?.(items[i], i);
                   }}
                 />
               </div>

@@ -48,10 +48,12 @@ import { CalendlyOptions } from './calendly-options';
 import { CalcomOptions } from './calcom-options';
 import { listsEntries, entryQuery } from '@shared/entry-feed';
 import { SHOW_OWN_STYLE_EVENT, showItemStyle } from '../../lib/open-destination';
+import { sizesTagText } from '../../lib/layer-rows';
+import { SCREEN_SIZES } from '@shared/responsive-scopes';
 import { scopeForWidth, placementStyleControls, partStacksInCode } from '@shared/styles';
 import { codePartImage, codePartImageProps, footerSocialUnlinked, shippedCode, type UnlinkedButton } from '@generator/checks';
 import { photoVariants } from '@generator/photo-tone';
-import { repeatedPartList } from '@shared/item-styles';
+import { itemStylesOf, repeatedPartList } from '@shared/item-styles';
 import { catalogueComponent } from '@catalogue/index';
 import {
   formFieldsAsSent,
@@ -96,6 +98,7 @@ import { contentModeOn } from '@shared/content-mode';
 import { gridAreasAround, gridAround, isGridChild, isOrderedChild } from '../../lib/grid-child';
 import { countsLinks } from '@shared/link-count';
 import {
+  type ListItemHidden,
   type ListItemNote,
   type ListItemNotes,
   type ListFill,
@@ -142,6 +145,7 @@ import {
 } from '../../lib/actions';
 import { unlinkedAt, hideButtonOp, hideAt, unlinkedNote, unlinkedField, SOCIAL_UNLINKED_NOTE } from '../../lib/unlinked';
 import { pickImagesField } from '../../lib/gallery-picks';
+import { hiddenItemParts, hiddenItemScope } from '../../lib/list-visibility';
 import { itemFocusScope, itemHasOwnFocus, listPictureParts } from '../../lib/list-pictures';
 import { footerCopyPlan } from '../../lib/page-navigation';
 import { followsPageOrder } from '@engine/header-order';
@@ -365,6 +369,7 @@ export function InstanceInspector({
   const styleHidden = useStore((s) => sectionHidden('style', s.snapshot));
   // Its Style can't be changed: read-only, or hidden in Content mode. A live session's guest that may edit styles it.
   const styleLocked = useStore((s) => !!s.snapshot?.readOnly || contentMode(s.snapshot));
+  const previewSize = useStore((s) => scopeForWidth(s.viewport));
   const devUrl = useDevUrl();
   // Which declared part of a code component the Style section edits.
   const [codePart, setCodePart] = useState('root');
@@ -822,6 +827,34 @@ export function InstanceInspector({
       return { fields, meta: own ? 'Own focus point' : undefined };
     };
   };
+  // A row with a part its own styles hide says so and at which sizes, whatever the preview shows, and leads to that
+  // part's Visibility for this item alone (#6434). Not for a list whose items take no styles of their own, as above.
+  const hiddenNotes = (key: string) => {
+    const schema = Object.hasOwn(def.properties, key) ? def.properties[key] : undefined;
+    if ((def.kind === 'code' && !codeStyled) || owner.kind === 'component' || !node.itemOverrides) return undefined;
+    if (schema?.type !== 'list' || schema.feed !== undefined) return undefined;
+    if (isBinding(node.props[key]) || Object.hasOwn(node.listSources ?? {}, key)) return undefined;
+    return (item: ListItem): ListItemHidden[] => {
+      if (typeof item.id !== 'string' || !item.id) return [];
+      const parts = hiddenItemParts(state, def, node, key, item.id);
+      return parts.map(({ partId, sizes, text }) => {
+        const part = def.parts[partId];
+        const ref = { owner, instancePath: [node.id], nodeId: part.nodeId, partId, itemPath: [item.id] as [string] };
+        const own = itemStylesOf(def, node, partId, item.id);
+        const controls = placementStyleControls(def, partId, codeStyled);
+        const go = () => showItemStyle(ref, 'hidden', hiddenItemScope(own, sizes, scopeForWidth(getState().viewport)));
+        return {
+          text,
+          tag: sizes.length < SCREEN_SIZES.length ? sizesTagText(sizes) : '',
+          here: sizes.includes(previewSize),
+          action:
+            styleLocked || controls === null || (controls && !controls.includes('hidden'))
+              ? undefined
+              : { label: parts.length > 1 ? `Edit visibility of ${part.label.toLowerCase()}` : 'Edit visibility', run: go }
+        };
+      });
+    };
+  };
   // A form's questions say what each one is while closed, so the list reads as the questionnaire (#5851).
   const formQuestions = (key: string) => key === 'fields' && offersFormChoices(def);
   const choicesFrom = (item: ListItem) => {
@@ -831,10 +864,11 @@ export function InstanceInspector({
   const notes = (key: string) => {
     const content = contentNotes(key);
     const pictures = pictureNotes(key);
+    const hiddenParts = hiddenNotes(key);
     const summaries = formQuestions(key);
     // The header menu's links say where they go when their label doesn't (#5926).
     const menuLinks = key === 'links' && !!headerMenuId && headerMenuId === node.id;
-    if (!content && !pictures && !summaries && !menuLinks) return undefined;
+    if (!content && !pictures && !hiddenParts && !summaries && !menuLinks) return undefined;
     // A form field's limits the form cannot read, said under the setting to fix (#4133).
     const limits = key === 'fields' && hintsEveryField(def);
     return (item: ListItem, i: number): ListItemNotes => {
@@ -844,6 +878,7 @@ export function InstanceInspector({
       return {
         fields: [...(note ? [note] : []), ...(limit ? [limit] : []), ...(said?.fields ?? [])],
         meta: said?.meta,
+        hidden: hiddenParts?.(item),
         summary: summaries ? formFieldSummary(def, item, choicesFrom(item)) : menuLinks ? menuLinkSummary(state, item) : undefined
       };
     };
