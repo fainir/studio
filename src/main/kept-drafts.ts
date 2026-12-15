@@ -305,8 +305,7 @@ export class KeptDraftStore {
     await Promise.all([a.loaded, b.loaded]);
     if (!a.ready || !b.ready) throw new Error('The kept drafts could not be read.');
     const moving = [...a.drafts.values()].filter(
-      (d) =>
-        (!ids || ids.includes(d.id)) && (b.drafts.get(d.id)?.seq ?? -1) < d.seq && (b.dropped.get(d.id) ?? -1) < d.seq
+      (d) => (!ids || ids.includes(d.id)) && (b.drafts.get(d.id)?.seq ?? -1) < d.seq && (b.dropped.get(d.id) ?? -1) < d.seq
     );
     // Those `to` keeps as they are leave `from` too: the newer version is there.
     const kept = [...a.drafts.values()].filter((d) => (!ids || ids.includes(d.id)) && !moving.includes(d));
