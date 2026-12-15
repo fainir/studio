@@ -371,6 +371,30 @@ describe('a recorded website folder', () => {
     expect(Object.keys((await recordedSiteFolder(userData, site, 'pr_1'))!.files)).toEqual(['index.html']);
   });
 
+  it('never removes a file from another folder put in place of one after it was looked in (#6464)', async () => {
+    const userData = temp('userdata');
+    const site = await exported(userData, { 'index.html': 'home', 'blog/spring/index.html': 'spring' });
+    const name = '.0b7c6f2e-3d4a-4b5c-8d6e-7f8091a2b3c4.siteorigin-tmp';
+    writeFileSync(join(site, 'blog/spring', name), 'left');
+    const aside = `${site}-aside`;
+    dirs.push(aside);
+    const readdir = fsp.readdir.bind(fsp) as (p: string) => Promise<string[]>;
+    vi.spyOn(fsp, 'readdir').mockImplementation((async (path: string, ...rest: unknown[]) => {
+      const names = await (readdir as (...a: unknown[]) => Promise<string[]>)(path, ...rest);
+      if (String(path) === join(site, 'blog/spring') && !existsSync(aside)) {
+        // Another folder takes its place, holding a file of someone's under the same name.
+        renameSync(join(site, 'blog/spring'), aside);
+        mkdirSync(join(site, 'blog/spring'));
+        writeFileSync(join(site, 'blog/spring', name), 'someone else’s');
+      }
+      return names;
+    }) as never);
+    const { done } = await update(userData, site, { 'index.html': 'home' });
+    vi.restoreAllMocks();
+    expect(done).toMatchObject({ recorded: true });
+    expect(readFileSync(join(site, 'blog/spring', name), 'utf8')).toBe('someone else’s');
+  });
+
   it('still names a kept file, vouching for nothing, while an update is pending, so a stopped one sweeps its folder next time', async () => {
     const userData = temp('userdata');
     const site = await exported(userData, { 'index.html': 'home', 'old/index.html': 'old' });

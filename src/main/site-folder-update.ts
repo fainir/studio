@@ -347,10 +347,14 @@ export async function applySiteFolderUpdate(
     if (swept.has(dir)) return;
     swept.add(dir);
     const at = dir === '.' ? root : join(root, dir);
-    // Only in this folder, through real folders: one that became a link meanwhile leads somewhere else.
+    // Only in the folder listed, through real folders: one put in its place, or a link, leads somewhere else.
+    const folder = () => fs.lstat(at, { bigint: true }).catch(() => null);
+    const listed = await folder();
     const here = async () => {
       await stillRoot(dir);
-      return !(await blockedOnTheWay(root, `${dir}/-`));
+      if (await blockedOnTheWay(root, `${dir}/-`)) return false;
+      const now = await folder();
+      return !!listed && !!now && now.isDirectory() && now.dev === listed.dev && now.ino === listed.ino;
     };
     if (!(await here())) return;
     const names = await fs
@@ -359,7 +363,10 @@ export async function applySiteFolderUpdate(
     for (const name of names) {
       const rel = dir === '.' ? name : `${dir}/${name}`;
       // A file the website delivers is never taken for one, whatever its name.
-      if (!TMP.test(name) || next.has(rel) || (Object.hasOwn(record.files, rel) && record.files[rel].length) || !(await here())) continue;
+      if (!TMP.test(name) || next.has(rel) || (Object.hasOwn(record.files, rel) && record.files[rel].length)) continue;
+      // Only a file an update writes, in the folder listed, looked at again just before it goes.
+      const st = await fs.lstat(join(at, name)).catch(() => null);
+      if (!st?.isFile() || !(await here())) continue;
       if (
         await fs.rm(join(at, name), { force: true }).then(
           () => true,
