@@ -1452,6 +1452,50 @@ describe('source export helpers', () => {
     }
   });
 
+  it('leaves out a retired document whose old address a redirect sends on, though the rules name it (#6466)', async () => {
+    const base = createStarterState('business', 'Fold & Field', false);
+    const pdf = (text: string) => `static/assets/fees-${sha(text).slice(0, 8)}.pdf`;
+    const current = pdf('R1,150 fee sheet.');
+    const retired = pdf('R950 fee sheet.');
+    const fees = Object.values(base.pages).find((p) => p.route !== '/')!;
+    const state: ProjectState = {
+      ...base,
+      assets: {
+        ...base.assets,
+        assets: {
+          ...base.assets.assets,
+          fees: { id: 'fees', name: 'Fees', file: current, mime: 'application/pdf', bytes: 1, hash: 'x', kind: 'document', createdAt: '' }
+        }
+      },
+      site: { ...base.site, redirects: [{ from: `/${retired.replace(/^static\//, '')}`, pageId: fees.id, custom: true }] }
+    };
+    const src = temp();
+    // The site as generated, with its redirect rules and server handler naming the old address, and the old edition
+    // kept on disk only for Undo.
+    for (const [path, text] of generateProject(state)) write(src, path, text);
+    write(src, 'siteorigin/assets.json', JSON.stringify({ assets: { fees: state.assets.assets.fees } }));
+    write(src, current, 'R1,150 fee sheet.');
+    write(src, retired, 'R950 fee sheet.');
+    const removed = async (of: ProjectState, opts: { authoring?: boolean; live?: ProjectState }) => {
+      const dest = join(temp(), 'copy');
+      await copyProjectSource(src, dest, { keepPrivate: true });
+      const gone = await leaveOutRetiredAssets(dest, of, opts);
+      expect(existsSync(join(dest, current))).toBe(true);
+      return gone;
+    };
+    expect(await removed(state, { authoring: false })).toEqual([retired]);
+    // A backup or a duplicate is the project itself: what it names stays.
+    expect(await removed(state, {})).toEqual([]);
+    // A redirect that leads to a draft sends no one on, unless the website is built with that draft shown.
+    const drafted = { ...state, pages: { ...state.pages, [fees.id]: { ...fees, draft: true } } };
+    expect(await removed(drafted, { authoring: false })).toEqual([]);
+    expect(await removed(drafted, { authoring: false, live: state })).toEqual([retired]);
+    // Only the file spelled as the redirect has it.
+    const from = `/${retired.replace(/^static\//, '')}`;
+    const respelled = { ...state, site: { ...state.site, redirects: [{ from: from.replace('/assets/', '/Assets/'), pageId: fees.id }] } };
+    expect(await removed(respelled, { authoring: false })).toEqual([]);
+  });
+
   it('finds generated files changed outside the app', async () => {
     const dir = temp();
     write(dir, 'src/routes/+page.svelte', 'page');
