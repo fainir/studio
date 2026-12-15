@@ -2608,7 +2608,12 @@ describe('another theme’s code section with a heading level the outline cannot
       provenance: { ...foundation.provenance!, pack: 'other' }
     };
     const r = applyOperations(s, [
-      { type: 'node.insert', owner: { kind: 'page', id: contact.id }, definitionId: id, props: { heading: 'Tea first, then the camera', ...props } }
+      {
+        type: 'node.insert',
+        owner: { kind: 'page', id: contact.id },
+        definitionId: id,
+        props: { heading: 'Tea first, then the camera', ...props }
+      }
     ]);
     return { s: r.state, pageId: contact.id };
   }

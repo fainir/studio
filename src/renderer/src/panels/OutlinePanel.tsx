@@ -452,12 +452,15 @@ export function OutlinePanel({
       {rows.length === 0 ? (
         <div className="outline-empty">
           <p>
-            <strong>No headings yet.</strong>{' '}
-            {review.titled
-              ? 'Start each section with a Heading 2.'
-              : layoutId
-                ? 'Start with one Heading 1 as each page’s title (the entry’s title, say), then a Heading 2 for each section.'
-                : 'Start with one Heading 1 as the page’s title, then a Heading 2 for each section.'}
+            {/* Code whose headings are not read may show the title (#6444), as the note above says: no Heading 1 is asked for on a guess. */}
+            <strong>{outline.uninspected && !review.titled ? 'No headings listed.' : 'No headings yet.'}</strong>{' '}
+            {outline.uninspected && !review.titled
+              ? null
+              : review.titled
+                ? 'Start each section with a Heading 2.'
+                : layoutId
+                  ? 'Start with one Heading 1 as each page’s title (the entry’s title, say), then a Heading 2 for each section.'
+                  : 'Start with one Heading 1 as the page’s title, then a Heading 2 for each section.'}
           </p>
           {!held && (
             <button className="btn btn-sm" onClick={openInsertSearch}>
