@@ -390,6 +390,7 @@ describe('the handover section of an exported README', () => {
     expect(line()).toBe(
       '- LinkedIn Insight Tag: the service’s own account holds the data; it records the pages visitors see and what they click, and can count each form sent as a conversion, for the site’s LinkedIn ads; it sets cookies for advertising, and loads for every visitor without asking'
     );
+    expect(projectHandover(s, trees(s))).not.toMatch(/1234567|87654321/);
     s.site.privacyConsent = true;
     expect(line()).toBe(
       '- LinkedIn Insight Tag: the service’s own account holds the data; it records the pages visitors see and what they click, and can count each form sent as a conversion, for the site’s LinkedIn ads; it sets cookies for advertising, and loads only after a visitor agrees to Marketing'

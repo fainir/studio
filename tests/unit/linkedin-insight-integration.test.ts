@@ -131,6 +131,7 @@ describe('the LinkedIn Insight Tag', () => {
       [{ partnerId: ID, conversionId: '1234567890123456' }, CONVERSION_REFUSED],
       [{ partnerId: ID, conversionId: BASE_CODE }, CONVERSION_REFUSED],
       [{ partnerId: ID, conversionId: `lintrk('track', { conversion_id: id }); // ${CONVERSION}` }, CONVERSION_REFUSED],
+      [{ partnerId: ID, conversionId: `// ${EVENT_CODE}\nlintrk('track', conversion);` }, CONVERSION_REFUSED],
       [{ partnerId: ID, conversionId: `${EVENT_CODE}${EVENT_CODE.replace(CONVERSION, '999')}` }, CONVERSION_REFUSED]
     ] as const)
       expect(() => run(fresh(), linkedin(settings)), JSON.stringify(settings).slice(0, 120)).toThrow(message);
@@ -185,9 +186,10 @@ describe('the LinkedIn Insight Tag', () => {
   it('records a sent form as its conversion alone, and no form without one', () => {
     const i = integration('linkedinInsight');
     expect(i.formEvent!({ partnerId: ID })).toBeNull();
-    const event = i.formEvent!({ partnerId: ID, conversionId: CONVERSION })!;
-    expect(event.ready).toBe('window.lintrk');
-    expect(event.send).toContain(`window.lintrk('track', { conversion_id: ${CONVERSION}, commandCallback:`);
+    expect(i.formEvent!({ partnerId: ID, conversionId: CONVERSION })).toEqual({
+      ready: 'window.lintrk',
+      send: `() => new Promise((done) => { const timer = setTimeout(done, 1000); window.lintrk('track', { conversion_id: ${CONVERSION}, commandCallback: () => (clearTimeout(timer), done()) }); })`
+    });
     expect(i.event).toBeUndefined();
   });
 
@@ -195,7 +197,7 @@ describe('the LinkedIn Insight Tag', () => {
     const site = run(fresh(), linkedin({ partnerId: ID }), { type: 'site.update', privacyConsent: true }).site;
     expect(consentDenials(site, 'analytics')).toEqual([]);
     const [denial] = consentDenials(site, 'marketing');
-    expect(denial).toContain('window.lintrk.q.length = 0');
+    expect(denial).toContain('window.lintrk = () => {};');
     for (const key of ['li_adsId', 'li_hem']) expect(denial).toContain(key);
     expect(denial).not.toMatch(/revoke|lintrk\(|_linkedin_data_partner_ids/);
     const cookies = new RegExp(`^(?:${integrationCookies(site)})$`);

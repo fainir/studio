@@ -50,10 +50,10 @@ const CODE = `(() => {
     Object.assign(own, { scriptInitialized: true, enableDwellTracking: true, _DEBUG: { disableScript: () => { on = false; } } });
     const post = (body) => fetch('https://px.ads.linkedin.com/wa/', { method: 'POST', body: JSON.stringify({ pids: ids().map(Number), ...body }), keepalive: true }).catch(() => {});
     const visit = () => {
-      if (!on || location.href === last) return;
+      if (location.href === last) return;
       if (last && own.enableDwellTracking) post({ signalType: 'PAGE_VISIT', signalSubType: 'DWELL', url: '' });
       last = location.href;
-      post({ signalType: 'PAGE_VISIT', url: last });
+      if (on) post({ signalType: 'PAGE_VISIT', url: last });
     };
     for (const method of ['pushState', 'replaceState']) {
       const before = history[method];
@@ -231,7 +231,10 @@ describe.skipIf(!browserInstalled)('the LinkedIn Insight Tag on the published we
     await open();
     await accept();
     await expect.poll(visits).toHaveLength(1);
+    const started = Date.now();
     expect(await sendForm()).toBe(1);
+    // It waits for the tag to say the conversion went, not for its own second to run out.
+    expect(Date.now() - started).toBeLessThan(900);
     expect(sent).toEqual(['load /', 'visit /', `conversion ${CONVERSION} /`]);
     expect(raw.join()).not.toMatch(/visitor@example\.com|Hello|contact/);
   });
@@ -289,7 +292,7 @@ describe.skipIf(!browserInstalled)('the LinkedIn Insight Tag on the published we
     expect(await sendForm()).toBe(0);
     await tab.waitForTimeout(1300);
     expect([loads, sent, await cookies()]).toEqual([1, [], []]);
-    expect(await tab.evaluate(`[Array.isArray(window.lintrk.q), localStorage.getItem('li_adsId')]`)).toEqual([true, null]);
+    expect(await tab.evaluate(`[typeof window.lintrk.q, localStorage.getItem('li_adsId')]`)).toEqual(['undefined', null]);
   });
 
   it('sends no page visit after a withdrawal made while its first report is under way, in a page that stays', async () => {
@@ -311,6 +314,8 @@ describe.skipIf(!browserInstalled)('the LinkedIn Insight Tag on the published we
     await move('/about/');
     expect(await sendForm()).toBe(0);
     await tab.goBack();
+    // Nor for a script of the author's own that calls the tag.
+    await tab.evaluate(`window.lintrk('track', { conversion_id: 1 })`);
     await settle();
     expect(sent).toEqual(['load /', 'visit /']);
     expect(await tab.evaluate(`localStorage.getItem('li_adsId')`)).toBeNull();

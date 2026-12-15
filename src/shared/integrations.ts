@@ -790,15 +790,16 @@ const LINKEDIN_PASTE_MAX = 4000;
 const LINKEDIN_ESCAPES = /%[0-9a-f]{2}|&#|\\[xu0-9]/i;
 /**
  * An ID given by anything but a number right there (a tag manager's {{variable}}, a script's own, a comment before it),
- * where a partner ID is set, added to the page's IDs or in the <noscript> image's address, or where a conversion is named:
- * the live ID may not be one the paste shows, so none is taken. The base code's own push(_linkedin_partner_id) names the
- * ID set above it.
+ * where a partner ID is set, added to the page's IDs or in the <noscript> image's address, or where a conversion is named
+ * or sent: the live ID may not be one the paste shows, so none is taken. The base code's own push(_linkedin_partner_id)
+ * names the ID set above it.
  */
 const LINKEDIN_UNNAMED = [
   /_linkedin_partner_id\b(?!\s*=\s*(['"]?)[0-9]+\1[^\S\r\n]*(?:[;,<\r\n]|\/[/*]|$))(?!\s*\))/,
   /_linkedin_data_partner_ids\s*\.\s*push\b(?!\s*\(\s*(?:(?:window\s*\.\s*)?_linkedin_partner_id|(['"]?)[0-9]+\1)\s*\))/,
   /[?&](?:amp;)?pid=(?![0-9]+(?![\w{]))/,
-  /\bconversion_id\b(?!['"]?\s*:\s*(['"]?)[0-9]+\1\s*[,}])/
+  /\bconversion_id\b(?!['"]?\s*:\s*(['"]?)[0-9]+\1\s*[,}])/,
+  /\blintrk\s*\(\s*(['"])track\1\s*,(?!\s*\{)/
 ];
 /** Every partner ID a paste names: set, added to the page's IDs, or in the <noscript> image's address. */
 const LINKEDIN_PARTNERS =
@@ -2224,7 +2225,7 @@ export const INTEGRATIONS: readonly Integration[] = [
       {
         key: 'conversionId',
         label: 'Conversion ID',
-        info: 'The number of the conversion each form sent counts as: in its event-specific code it is conversion_id. You can paste that whole code here. Leave it empty to add the tag alone, recording no conversion.',
+        info: 'The number of the conversion each form sent counts as: in its event-specific code it is conversion_id. You can paste that whole code here. Leave it empty to add the tag without sending form conversions.',
         placeholder: '12345678',
         max: LINKEDIN_PASTE_MAX,
         optional: true,
@@ -2247,12 +2248,12 @@ export const INTEGRATIONS: readonly Integration[] = [
     // without its <noscript> image. Its code counts the page it starts on and each page after it by itself.
     tags: (s) => `<script>${linkedinQueue(s.partnerId)}</script>\n<script async src="${LINKEDIN_SCRIPT}"></script>`,
     // LinkedIn has no call that takes a yes back, so none is made: the reload is what stops the tag. Until the page has
-    // gone, or where it stays (a reload the page holds up), it is kept from sending more: what waits on the queue is
-    // dropped; its code, if still loading, is moved to a document that runs no scripts; and, as far as its code allows
+    // gone, or where it stays (a reload the page holds up), it is kept from sending more: lintrk does nothing, for
+    // any script that calls it, and what waited on its queue goes with it; its code, if still loading, is moved to a document that runs no scripts; and, as far as its code allows
     // (settings of its own, which LinkedIn does not document), its reports of pages, clicks and time on the page are off,
     // the last of which it would send as the page is left. What it kept in local storage is cleared.
     consent: () => ({
-      denied: `if (Array.isArray(window.lintrk?.q)) window.lintrk.q.length = 0;
+      denied: `window.lintrk = () => {};
 			const inert = document.implementation.createHTMLDocument('');
 			for (const s of document.querySelectorAll('script[src="${LINKEDIN_SCRIPT}"]')) inert.adoptNode(s);
 			const actions = (window.ORIBILI ??= {});
