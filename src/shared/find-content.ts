@@ -59,7 +59,7 @@ import { featuredPicture, storedPicture } from '@shared/entry-fields';
 import { galleryRows } from '@shared/gallery-field';
 import { listFieldRows } from '@shared/list-field';
 import { brandLabel, brandPlacements, followsSiteName, siteNameText, BRAND_PROP } from '@shared/site-name';
-import { patchIdentity, sitePublisher, type IdentityPatch } from '@shared/site-identity';
+import { ADDRESS_PARTS, patchIdentity, sitePublisher, type AddressPart, type IdentityPatch } from '@shared/site-identity';
 import { walkCount } from '@shared/perf-walks';
 import { eachStateDay, generationDay } from '@shared/generation-day';
 
@@ -100,10 +100,11 @@ const AUTHOR_TEXT: Array<[AuthorTextField, string]> = [
 ];
 
 /**
- * The publisher's details Find reads as text: its name and contact details, each one line, and a local business's
- * service areas and opening periods, one per line. The rest are addresses, images and positions.
+ * The publisher's details Find reads as text: its name and contact details, a local business's postal address in parts
+ * (#6372), hours note and price range, each one line, and its service areas and opening periods, one per line. The rest
+ * are addresses, images and positions.
  */
-export type IdentityTextField = 'name' | 'address' | 'telephone' | 'email' | 'hoursNote' | IdentityListField;
+export type IdentityTextField = 'name' | 'address' | AddressPart | 'telephone' | 'email' | 'hoursNote' | 'priceRange' | IdentityListField;
 
 /** The publisher's details kept as lists of lines: a local business's service areas and opening periods. */
 type IdentityListField = 'areaServed' | 'openingHours';
@@ -111,6 +112,11 @@ const IDENTITY_LISTS: Array<[IdentityListField, string]> = [
   ['areaServed', 'Service area'],
   ['openingHours', 'Opening hours']
 ];
+const BUSINESS_TEXT: Array<['hoursNote' | 'priceRange', string]> = [
+  ['hoursNote', 'Hours note'],
+  ['priceRange', 'Price range']
+];
+const isAddressPart = (field: IdentityTextField) => (ADDRESS_PARTS as readonly string[]).includes(field);
 const isIdentityList = (field: IdentityTextField): field is IdentityListField => field === 'areaServed' || field === 'openingHours';
 
 /**
@@ -447,17 +453,25 @@ function siteFields(state: ProjectState): ContentField[] {
   return [...site, ...identityFields(state, owner)];
 }
 
-/** The publisher's details as Site details names them, in its order. */
-const IDENTITY_TEXT: Array<[Exclude<IdentityTextField, IdentityListField>, string]> = [
+/**
+ * The publisher's details as Site details names them, in its order. The address's parts are read for a local business
+ * only, which alone publishes them: each is found and replaced on its own, apart from the address line the site shows.
+ */
+const IDENTITY_TEXT: Array<[Exclude<IdentityTextField, IdentityListField | 'hoursNote' | 'priceRange'>, string]> = [
   ['name', 'Name'],
   ['address', 'Address'],
+  ['streetAddress', 'Street address'],
+  ['addressLocality', 'City or locality'],
+  ['addressRegion', 'Region'],
+  ['postalCode', 'Postal code'],
+  ['addressCountry', 'Country'],
   ['telephone', 'Telephone'],
   ['email', 'Email']
 ];
 
 /**
- * The publisher's name and contact details, and a local business's service areas, opening periods and hours note, as stored: a
- * file edited by hand can hold anything, and only text is read. Each list is one field (each line searched on its
+ * The publisher's name and contact details, and a local business's address parts, service areas, opening periods, hours
+ * note and price range, as stored: a file edited by hand can hold anything, and only text is read. Each list is one field (each line searched on its
  * own), so a period removed or merged is reviewed as a change of the hours, not of the next period. Lists another
  * kind of publisher keeps are not published, so not found.
  */
@@ -479,20 +493,23 @@ function identityFields(state: ProjectState, owner: SiteOwner): ContentField[] {
       destination
     );
   const out: ContentField[] = [];
+  const local = identity.kind === 'LocalBusiness';
   for (const [name, label] of IDENTITY_TEXT) {
+    if (!local && isAddressPart(name)) continue;
     const value = identity[name];
     if (typeof value === 'string' && value.trim()) out.push(field(name, value, label));
   }
   // One line written by hand as text, not a list, is published as the list of it.
   for (const [name, label] of IDENTITY_LISTS) {
     const stored = identity[name];
-    const lines: unknown[] =
-      identity.kind !== 'LocalBusiness' ? [] : Array.isArray(stored) ? stored : typeof stored === 'string' ? [stored] : [];
+    const lines: unknown[] = !local ? [] : Array.isArray(stored) ? stored : typeof stored === 'string' ? [stored] : [];
     if (lines.some((v) => typeof v === 'string' && v.trim())) out.push(field(name, lines, label));
   }
-  // The note said with the hours, which another kind of publisher does not publish either.
-  if (identity.kind === 'LocalBusiness' && typeof identity.hoursNote === 'string' && identity.hoursNote.trim())
-    out.push(field('hoursNote', identity.hoursNote, 'Hours note'));
+  // The note said with the hours and the price range, which another kind of publisher does not publish either.
+  for (const [name, label] of BUSINESS_TEXT) {
+    const value = identity[name];
+    if (local && typeof value === 'string' && value.trim()) out.push(field(name, value, label));
+  }
   return out;
 }
 
