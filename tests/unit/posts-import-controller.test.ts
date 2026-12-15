@@ -2168,7 +2168,10 @@ describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000
     if (!r.ok) throw new Error(r.message);
     const types = await c.refreshPostImport(r.preview.id, key(), ['portfolio']);
     if (!types.ok) throw new Error(types.message);
-    expect(types.preview.customFields).toEqual([{ key: 'tiers', name: 'tiers', label: 'Tiers', type: 'number', count: 2, chosen: false }]);
+    expect(types.preview.customFields).toEqual([
+      // With the values its posts keep, for the author to tell it by (#6151).
+      { key: 'tiers', name: 'tiers', label: 'Tiers', type: 'number', count: 2, chosen: false, values: ['2', '3'] }
+    ]);
 
     // A field the review never offered is refused, and the review stays.
     expect(await c.refreshPostImport(types.preview.id, key(), ['portfolio'], undefined, false, [], ['_edit_lock'])).toEqual({
@@ -2331,6 +2334,7 @@ describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000
         count: 2,
         chosen: true,
         existing: true,
+        values: ['Two', 'Three'],
         conflict: {
           kind: 'string',
           own: 'number',

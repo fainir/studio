@@ -607,7 +607,8 @@
     line-height: 18px;
   }
   .post-import-field-sample-table :is(th, td) {
-    padding: 5px 12px 5px 0;
+    padding-block: 5px;
+    padding-inline: 0 12px;
     text-align: start;
     vertical-align: top;
     overflow-wrap: anywhere;
@@ -720,7 +721,8 @@
   }
   .search.post-import-fields-find {
     flex: 0 1 240px;
-    margin: 0 0 0 auto;
+    margin: 0;
+    margin-inline-start: auto;
   }
   .post-import-fields-find .input {
     height: 28px;
