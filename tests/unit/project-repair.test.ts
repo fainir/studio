@@ -369,6 +369,28 @@ describe('a repair tried again after one that stopped part way (#6383)', () => {
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     expect(c.session?.recoveryNotes).toEqual([expect.stringMatching(/^This project was restored from “One”\./)]);
     await c.close();
+    // And no more once it was.
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    expect(c.session?.recoveryNotes).toEqual([]);
+    await c.close();
+  });
+
+  it('still knows the first attempt’s folder when the list is damaged or gone before the retry', async () => {
+    for (const spoil of [(list: string) => writeFileSync(list, '{ "repairs": ['), (list: string) => rmSync(list)]) {
+      const { dir, one, c } = await refused();
+      await diskFull(
+        dir,
+        (to) => to === SITE,
+        () => c.repairDamaged(dir, one)
+      );
+      const archive = join(dir, RECOVERY, keptFolders(dir)[0]);
+      spoil(join(dir, RECOVERY, 'repairs.json'));
+      expect(await c.repairDamaged(dir, one)).toMatchObject({ ok: true, archive, retried: true });
+      expect((await repairFolders(dir)).map((f) => [f.attempt, f.attempts])).toEqual([
+        [1, 2],
+        [2, 2]
+      ]);
+    }
   });
 
   it('is another repair when the project is damaged again after one that finished, opened since or not', async () => {
@@ -443,7 +465,7 @@ describe('a repair tried again after one that stopped part way (#6383)', () => {
       () => c.repairDamaged(dir, one)
     );
     const earlier = keptFolders(dir);
-    writeFileSync(join(dir, RECOVERY, 'repairs.json'), '{ "repairs": [');
+    for (const file of ['repairs.json', 'repairs-copy.json']) writeFileSync(join(dir, RECOVERY, file), '{ "repairs": [');
     const restored = await c.repairDamaged(dir, one);
     expect(restored).toMatchObject({ ok: true });
     expect(listed(dir).repairs).toHaveLength(1);
@@ -467,6 +489,7 @@ describe('a repair tried again after one that stopped part way (#6383)', () => {
     symlinkSync(other, join(dir, RECOVERY, 'repair-linked'), 'junction');
     const list = listed(dir).repairs as Array<{ attempts: Array<{ folder: string }> }>;
     const entry = list[0].attempts[0];
+    rmSync(join(dir, RECOVERY, 'repairs-copy.json'));
     const write = (folder: string) =>
       writeFileSync(join(dir, RECOVERY, 'repairs.json'), JSON.stringify({ repairs: [...list, { attempts: [{ ...entry, folder }] }] }));
     write('repair-linked');

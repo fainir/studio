@@ -2903,7 +2903,6 @@ export class ProjectLifecycle {
       // The page a siteorigin:// link asked for (#4578) is the one shown, when the project has a page at that address.
       if (opts.page) workspace = linkedPage(session, workspace, opts.page);
       this.attachOpened(session, workspace, shown, syncStatus, kept.history);
-      if (!session.readOnly) await repairsOpened(session.dir, true);
     } finally {
       if (!handed) shown();
     }
@@ -3497,6 +3496,8 @@ export class ProjectLifecycle {
         });
     }
     this.peers.snapshots.broadcast();
+    // The editor has what a repair left to tell (#6383), so the next opening doesn't tell it again.
+    if (!session.readOnly) void session.whileOwner(() => repairsOpened(session.dir, true)).catch(() => undefined);
     // Project health lists missing image files a moment after the project shows: the look at every original and copy
     // in the library is not waited for.
     void this.firstAssetCheck(session);

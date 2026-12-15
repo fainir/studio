@@ -195,6 +195,8 @@ export type RepairResult = { ok: true; name: string; archive: string; retried?: 
 
 /** The list of repairs, in REPAIR_DIR. */
 const REPAIRS_FILE = 'repairs.json';
+/** Its copy, read when the list is damaged or gone, so which folder is the first attempt's isn't lost with one file. */
+const REPAIRS_COPY = 'repairs-copy.json';
 
 /** One try at a repair: the folder in REPAIR_DIR it kept the project's files in, when, and the version it restores. */
 interface RepairAttempt {
@@ -229,7 +231,14 @@ const isAttempt = (a: unknown): a is RepairAttempt => {
 /** The repairs listed in the project in `dir`: null when the list is there but is no such list. Throws when it can't be read now. */
 async function readRepairs(dir: string): Promise<RepairRecord[] | null> {
   if (await linkOnTheWay(dir, REPAIR_DIR)) return [];
-  const file = join(dir, REPAIR_DIR, REPAIRS_FILE);
+  const list = await readList(join(dir, REPAIR_DIR, REPAIRS_FILE));
+  if (list?.length) return list;
+  const copy = await readList(join(dir, REPAIR_DIR, REPAIRS_COPY)).catch(() => null);
+  return copy?.length ? copy : list;
+}
+
+/** The repairs `file` lists, as readRepairs says. */
+async function readList(file: string): Promise<RepairRecord[] | null> {
   try {
     if (!(await fs.lstat(file)).isFile()) return null;
     const list = (JSON.parse(await fs.readFile(file, 'utf8')) as { repairs?: unknown } | null)?.repairs;
@@ -243,7 +252,9 @@ async function readRepairs(dir: string): Promise<RepairRecord[] | null> {
   }
 }
 
-const writeRepairs = (dir: string, repairs: RepairRecord[]) => atomicWrite(join(dir, REPAIR_DIR, REPAIRS_FILE), toJson({ repairs }));
+async function writeRepairs(dir: string, repairs: RepairRecord[]): Promise<void> {
+  for (const file of [REPAIRS_FILE, REPAIRS_COPY]) await atomicWrite(join(dir, REPAIR_DIR, file), toJson({ repairs }));
+}
 
 /** Whether `name` is a folder in REPAIR_DIR now, never one reached through a link. */
 const keptFolder = async (dir: string, name: string) =>
