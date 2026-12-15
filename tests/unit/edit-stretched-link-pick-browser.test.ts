@@ -29,6 +29,9 @@ body{margin:0}section{padding:10px}
 .card h3 a.stretched.stretched::after{pointer-events:auto}
 .card button{font:inherit;border:0;padding:0;background:none}
 .card button::before{content:'';position:absolute;inset:0}
+.social{position:relative;width:300px;padding:30px}
+.icon{display:inline-block;width:1px;height:1px;overflow:hidden}
+.icon::after{content:'';position:absolute;left:0;top:0;width:44px;height:44px;background:#333}
 .cover{position:relative;width:300px;height:200px}
 .cover img{display:block;width:100%;height:100%}
 .cover::after{content:'';position:absolute;inset:0;background:rgb(0 0 0 / 0.2)}
@@ -41,6 +44,10 @@ body{margin:0}section{padding:10px}
   <section data-so-node="b" data-so-ctx="page:p">${code(
     'u',
     `<article class="card" data-so-part="card"><img data-so-part="shot" src="${PIXEL}" alt="" /><h3 data-so-part="name"><button type="button" data-so-text="label">Quick view</button></h3></article>`
+  )}</section>
+  <section data-so-node="i" data-so-ctx="page:p">${code(
+    'w',
+    `<div class="social" data-so-part="bar"><a class="icon" data-so-part="ig" href="/instagram">Instagram</a></div>`
   )}</section>
   <section data-so-node="c" data-so-ctx="page:p">${code(
     'q',
@@ -154,6 +161,21 @@ describe.skipIf(!browserInstalled)('picking a picture under a stretched link', (
     const [dbl] = await pressAt('[data-so-part="shot"]', 'dblclick');
     expect(dbl?.payload.chain?.[0]).toMatchObject({ node: 'u', part: 'shot' });
     expect(dbl?.payload.bind).toBeUndefined();
+  });
+
+  it('picks a link by the icon it draws past its own box', async () => {
+    // Nothing but the link's own surroundings is under the icon, so the press there is the link's.
+    const at = await frame.evaluate<{ x: number; y: number }>(`(() => {
+      const r = document.querySelector('[data-so-part="bar"]').getBoundingClientRect();
+      return { x: r.left + 22, y: r.top + 22 };
+    })()`);
+    for (const type of ['select', 'dblclick', 'contextmenu'] as const) {
+      await page.evaluate(`window.seen = []`);
+      if (type === 'dblclick') await page.mouse.dblclick(at.x, at.y);
+      else await page.mouse.click(at.x, at.y, { button: type === 'contextmenu' ? 'right' : 'left' });
+      const [press] = (await flushed()).filter((m) => m.type === type);
+      expect(press?.payload.chain?.[0]).toMatchObject({ node: 'w', part: 'ig' });
+    }
   });
 
   it("double-clicking the title's own words still edits the title", async () => {

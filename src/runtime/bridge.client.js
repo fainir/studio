@@ -8,7 +8,7 @@
 import { inkBounds } from './ink-bounds.js';
 import { bridge, measuring, parentWin, sessionId } from './bridge/state.js';
 import { installNavigation, reloadMissingPage, shownPath, shownAddress } from './bridge/navigation.js';
-import { MOVE_HIDDEN, send } from './bridge/dom.js';
+import { layersPassStyle, MOVE_HIDDEN, send } from './bridge/dom.js';
 import { installGhost } from './bridge/ghost.js';
 import { scheduleRects } from './bridge/rects.js';
 import { installKeepInView } from './bridge/keep-in-view.js';
@@ -126,12 +126,6 @@ const style = document.createElement('style');
 // A placement's styles for a code component are important, so hiding takes the weight of an id no element has.
 style.textContent =
   'html[data-so-editing] a, html[data-so-editing] summary, html[data-so-editing] button { cursor: default; } html[data-so-editing] [contenteditable] { cursor: text; }' +
-  // A link or button a theme stretches over its card (`a::after { position: absolute; inset: 0 }`, a whole-card tap)
-  // takes no click in Edit beyond its own box, marked `so-stretched-link` or not (#6448): the browser would report the
-  // link over the card's picture, and a double-click there would edit the title. So the picture and the card's text
-  // stay pickable, and the title is picked by its own words. Preview, which sets nothing, keeps the whole-card link.
-  // Important, so a theme's own rule for the layer cannot hand it the pointer back in Edit.
-  ' html[data-so-editing] :is(a, button, .so-stretched-link)::before, html[data-so-editing] :is(a, button, .so-stretched-link)::after { pointer-events: none !important; }' +
   // A frame embedded in the page (a video, a map, another site's embed) is a document of its own, which would take the
   // pointer from the bridge: in Edit it takes none, so a hover outlines its component and a click selects it. Preview
   // hands it back, so the author can play the video or move the map.
@@ -220,6 +214,7 @@ style.textContent =
 // style the page's root was given: neither scrollbar takes room from the page.
 if (editorFrame) style.textContent += ' html:not(#so-editor), body:not(#so-editor) { scrollbar-width: none !important; }';
 document.head.appendChild(style);
+document.head.appendChild(layersPassStyle());
 document.documentElement.toggleAttribute('data-so-editing', true);
 const previewAtStart = previewState();
 // An isolated component preview opened on its own, with no editor frame around it: the editor photographs it for
