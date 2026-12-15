@@ -193,6 +193,52 @@ describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)'
     });
   });
 
+  it('lists text whose contrast couldn’t be measured, never as a clean page, until a check measures it', async () => {
+    await open();
+    const ref = { owner: { kind: 'page', id: home }, nodeId: hero };
+    const widths = (unverified: number) =>
+      (['phone', 'tablet', 'desktop'] as const).map((viewport, i) => ({
+        viewport,
+        width: [390, 834, 1280][i],
+        checks: { contrast: { checked: 5, failed: 0, unverified } },
+        findings: unverified
+          ? [{ kind: 'contrast-unverified', message: 'It is over an image.', text: 'Now only the exceptions wait', ref }]
+          : []
+      }));
+    const run = async (name: string, unverified: number) => {
+      await section().getByRole('button', { name }).click();
+      await page.evaluate(`window.__answer(${json({ ok: true, pageId: home, widths: widths(unverified) })})`);
+    };
+
+    await run('Check responsive layout', 1);
+    await expect.poll(() => rows().count()).toBe(1);
+    expect(await rows().locator('.health-text').allTextContents()).toEqual([
+      'Check this text’s contrast by eye “Now only the exceptions wait”At every width: It is over an image.'
+    ]);
+    expect(await rows().nth(0).getAttribute('class')).toContain('quiet');
+    expect(await rows().nth(0).getByRole('button').allTextContents()).toEqual(['Show on page', ' Review with AI']);
+    expect(await section().locator('h3').textContent()).toBe('Responsive layout ');
+    expect(await section().getByRole('status').textContent()).toBe(
+      'No layout problems found. Some text’s contrast couldn’t be measured, so check it by eye.'
+    );
+
+    // More unmeasured than listed: said too.
+    await run('Check again', 3);
+    await expect.poll(() => rows().count()).toBe(4);
+    expect(await rows().nth(1).textContent()).toContain('More text to check at phone width. The contrast of 2 more pieces of text');
+
+    await run('Check again', 0);
+    await expect.poll(() => rows().allTextContents()).toEqual(['No layout problems found at phone, tablet or desktop width.']);
+    expect(await section().getByRole('status').textContent()).toBe('No layout problems found.');
+
+    // Not all of the page measured: no clean claim for the whole of it.
+    await section().getByRole('button', { name: 'Check again' }).click();
+    const partial = widths(0).map((w) => ({ ...w, checks: { contrast: { checked: 5, failed: 0, unverified: 0, incomplete: true } } }));
+    await page.evaluate(`window.__answer(${json({ ok: true, pageId: home, widths: partial })})`);
+    await expect.poll(() => rows().allTextContents()).toEqual(['No layout problems found in what this check covered.']);
+    expect(await section().getByRole('status').textContent()).toBe('No layout problems found in what this check covered.');
+  });
+
   it('is called off when Project health closes while it measures, and when the author cancels', async () => {
     await open();
     await section().getByRole('button', { name: 'Check responsive layout' }).click();
