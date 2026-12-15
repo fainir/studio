@@ -995,6 +995,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const snap = useStore((s) => s.snapshot)!;
   const runtime = useStore((s) => s.runtime);
   const aiBusy = useStore((s) => !!s.snapshot?.aiBusy);
+  /** A save did not finish, so the project saves nothing more until Project health (or reopening) finishes it. */
+  const unfinished = useStore((s) => s.snapshot?.saveFailure?.kind === 'unfinished');
   const reveal = useStore((s) => s.postReveal);
   /** The reveal last shown in Write (each asked for anew is a new one, whatever its `seq`). */
   const revealShown = useRef<typeof reveal>(null);
@@ -1247,7 +1249,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           if (o.kind === 'applied') agreed.current = body;
           // Where the project's History is once this save shows (see shownStep).
           if (landed?.ok && typeof landed.revision === 'number') savedAt.current = landed.revision;
-          return draftOutcome(o);
+          // A save left for Project health to finish lands later: the text it sent is how it is known then. One refused
+          // behind it (nothing more is saved until then) never lands, and is never taken for it.
+          return o.kind === 'failed' && o.finishable ? { kind: 'failed', message: o.message, sent: body } : draftOutcome(o);
         },
         // Every key tells the draft is unsaved: only a change of what it says draws the writer again.
         onChange: (s) => setStatus((was) => (was.dirty === s.dirty && was.saving === s.saving && was.problem === s.problem ? was : s))
@@ -1376,6 +1380,17 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       el.removeEventListener('beforeinput', onBeforeInput);
     };
   }, [bodyOn]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A save of the writer's own that did not finish has landed after all (Project health finished it, #6352): its text is
+  // what the writer and the project agree on now, never a change made somewhere else. The article already holds it, or
+  // what was typed after it, which is saved from here as usual. Checked again as its failure is heard, since the project
+  // can hold its text before the save answers. Before the effect below, which would otherwise take it as the project's.
+  useEffect(() => {
+    if (!root.current || !live || unreadable || sameRichText(entry.body, agreed.current)) return;
+    if (!draft.recovered((sent) => sameRichText(sent, entry.body))) return;
+    agreed.current = entry.body;
+    setReviewing(false);
+    void draft.flush();
+  }, [entry.body, status.problem]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const el = root.current;
     if (!el || !live || unreadable || sameRichText(entry.body, agreed.current)) return;
@@ -1482,6 +1497,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   useEffect(() => {
     if (!aiBusy && draft.problem?.kind === 'busy') void draft.retry();
   }, [aiBusy]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Text refused while an earlier save was unfinished is saved once Project health finishes it (#6352): the Retry its
+  // note sent the author to has gone by then.
+  useEffect(() => {
+    if (!unfinished && draft.problem?.kind === 'failed') void draft.retry();
+  }, [unfinished]); // eslint-disable-line react-hooks/exhaustive-deps
   // Show in Assets: the picture asked for, in view. A Find and Replace match: its words, selected and in view.
   useEffect(() => {
     if (!reveal || reveal.entryId !== post.entryId || hidden) return;
