@@ -316,7 +316,7 @@ export async function getBlob(session: ConflictsHost, h: string): Promise<string
 }
 
 /** The authored source a component definition's text names, if any. */
-export function sourcePathIn(text: string | null | undefined): string | null {
+function sourcePathIn(text: string | null | undefined): string | null {
   if (!text) return null;
   try {
     const def = JSON.parse(text) as { sourcePath?: unknown };
