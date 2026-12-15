@@ -84,23 +84,20 @@ function addressOf(text: string, own: ReadonlySet<string>): Address {
   }
 }
 
-/** An address, or the start of one, as patterns are held against it: its letters alone, as accents may be typed apart. */
-const bareKey = (text: string) => addressKey(text).normalize('NFD').replace(/\p{M}/gu, '');
-
 /**
- * What tells the addresses regular expression `source` can't match: the letters it starts with, at an address's start
- * when `anchored` or anywhere in it. Null when they can't say, as it may match any.
+ * Whether regular expression `pattern` may match `path`: told by the letters it starts with alone, and taken to match
+ * whenever those can't say, so a rule is never thought free of a pattern that could answer before it.
  */
-function startOf(source: string): { start: string; anchored: boolean } | null {
+export function mayMatch(source: string, path: string): boolean {
+  // Read in escapes or not, as the plugin does.
   let pattern: string;
   try {
-    // As the plugin reads its escapes: a "%" that starts none stands for itself.
     pattern = source.replace(/(?:%[0-9a-f]{2})+/gi, decodeURIComponent);
   } catch {
-    return null;
+    return true;
   }
   // With alternatives, the start of one says nothing of the others; nor does one cut short say what it left out.
-  if (pattern.includes('|') || source.length > MAX_REDIRECTION_TEXT) return null;
+  if (pattern.includes('|') || source.length > MAX_REDIRECTION_TEXT) return true;
   const anchored = pattern.startsWith('^');
   let literal = '';
   for (let i = anchored ? 1 : 0; i < pattern.length; i++) {
@@ -118,23 +115,12 @@ function startOf(source: string): { start: string; anchored: boolean } | null {
     if (pattern[i + 1] === '{') break;
     literal += c;
   }
-  return { start: bareKey(literal), anchored };
-}
-
-/**
- * A test of whether regular expression `pattern` may match an address, by its bareKey: taken to match whenever that
- * can't be told, so a rule is never thought free of a pattern that could answer before it.
- */
-function matcher(pattern: string): (key: string) => boolean {
-  const known = startOf(pattern);
-  if (!known) return () => true;
-  const { start, anchored } = known;
+  // By their letters alone, as accents may be typed apart.
+  const key = addressKey(path).normalize('NFD').replace(/\p{M}/gu, '');
+  const start = addressKey(literal).normalize('NFD').replace(/\p{M}/gu, '');
   // Asked for with its final slash or without.
-  return (key) => [key, key.replace(/\/$/, '')].some((k) => (anchored ? k.startsWith(start) : k.includes(start)));
+  return [key, key.replace(/\/$/, '')].some((k) => (anchored ? k.startsWith(start) : k.includes(start)));
 }
-
-/** Whether regular expression `pattern` may match `path` (matcher). */
-export const mayMatch = (pattern: string, path: string): boolean => matcher(pattern)(bareKey(path));
 
 /** Why a rule of `row` is never simply one address sent on to another, or null. */
 function unsupported(row: RedirectionRow): string | null {
@@ -174,7 +160,7 @@ export function sourceRedirections(rows: readonly RedirectionRow[], hosts: reado
   const ordered = [...rows].sort((a, b) => a.position - b.position || number(a.id) - number(b.id));
   const clip = (text: string) => (text.length > MAX_REDIRECTION_TEXT ? `${text.slice(0, MAX_REDIRECTION_TEXT - 1)}…` : text);
   type Rule = SourceRedirection & { at: number; next?: string };
-  const patterns: Array<{ at: number; pattern: string; matches: (key: string) => boolean }> = [];
+  const patterns: Array<{ at: number; pattern: string }> = [];
   /** The first rule of each address that isn't a pattern, by its key. */
   const first = new Map<string, Rule>();
   const ids = new Set<string>();
@@ -188,7 +174,7 @@ export function sourceRedirections(rows: readonly RedirectionRow[], hosts: reado
     const rule: Rule = { id, from: clip(url) || '/', at, ...(target ? { target } : {}) };
     if (TEMPORARY.has(row.actionCode)) rule.temporary = true;
     if (row.regex) {
-      patterns.push({ at, pattern: url, matches: matcher(url) });
+      patterns.push({ at, pattern: url });
       return { ...rule, reason: reason! };
     }
     const asked = addressOf(url, own);
@@ -207,17 +193,14 @@ export function sourceRedirections(rows: readonly RedirectionRow[], hosts: reado
     return rule;
   });
   const firstPattern = new Map<string, (typeof patterns)[number] | undefined>();
-  /** The pattern that may answer `path` before `before`, the place of the rule that does otherwise. */
+  /** The pattern that may answer `path` before `before`, the place of the rule that does otherwise: one for each address. */
   const intercepted = (path: string, before: number) => {
-    if (!firstPattern.has(path)) {
-      const key = bareKey(path);
+    if (!firstPattern.has(path))
       firstPattern.set(
         path,
-        patterns.find((p) => p.matches(key))
+        patterns.find((p) => p.at < before && mayMatch(p.pattern, path))
       );
-    }
-    const p = firstPattern.get(path);
-    return p && p.at < before ? p : undefined;
+    return firstPattern.get(path);
   };
   const said = (p: { pattern: string }) => `“${p.pattern.length > 80 ? `${p.pattern.slice(0, 79)}…` : p.pattern}”`;
   return rules.map(({ at, next, ...rule }): SourceRedirection => {

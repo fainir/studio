@@ -62,11 +62,10 @@ export function redirectionOffers(
   const home = (plan.source.siteKey && homeOf(plan.source.siteKey)) || '';
   const trace = createTracer(after);
   const brought = new Set([...old.values()].flatMap((x) => (!x ? [] : 'pageId' in x ? [x.pageId] : [x.entryId])));
-  /** Whether the archive at `to` is of a collection it brought posts to: no other's stands for the old site's. */
-  const ours = (to: string) => {
-    const id = collectionRouteOwner(after, to)?.collectionId;
-    return !!id && Object.keys(after.collections[id].entries).some((entry) => brought.has(entry));
-  };
+  /** The collections it brought posts to: no other's archives stand for the old site's. */
+  const blogs = Object.values(after.collections)
+    .filter((c) => Object.keys(c.entries).some((id) => brought.has(id)))
+    .map((c) => c.settings.id);
   const count = (s: ProjectState) => s.site.redirects?.length ?? 0;
   let room = MAX_IMPORT_REDIRECTS - Math.max(0, count(after) - count(before));
   // Each rule sees those before it added, and nothing else of the project is ever changed.
@@ -101,6 +100,10 @@ export function redirectionOffers(
     const at = keptAddress(mount, path);
     const t = at === null ? null : trace(at);
     const end = t && endOf(t);
+    const ours = (to: string) => {
+      const owner = collectionRouteOwner(after, to);
+      return owner?.kind === 'collection' && blogs.includes(owner.collectionId);
+    };
     if (end && ('to' in end ? ours(end.to) : brought.has('pageId' in end ? end.pageId : end.entryId))) return end;
     return { reason: `It leads to ${shownAddress(path)}, which is not a page or post of this import.` };
   };

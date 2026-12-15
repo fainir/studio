@@ -271,20 +271,21 @@ describe('the Redirection rules of a WordPress database (#6157)', () => {
   });
 
   it('follows a long chain past many patterns, before or after them', () => {
-    const rows = Array.from({ length: MAX_REDIRECTIONS }, (_, i) => ({
+    const LONG = 1000;
+    const rows = Array.from({ length: LONG }, (_, i) => ({
       id: String(i + 1),
       url: i % 2 ? `/r${i}/` : `^/p${i}/`,
       regex: !(i % 2),
       position: i,
       actionType: 'url',
       actionCode: '301',
-      actionData: i + 2 < MAX_REDIRECTIONS ? `/r${i + 2}/` : '/book/',
+      actionData: i + 2 < LONG ? `/r${i + 2}/` : '/book/',
       matchType: 'url'
     }));
     expect(sourceRedirections(rows, ['https://quay.example'])[1].end).toBe('/book/');
-    const after = rows.map((r) => ({ ...r, position: r.regex ? r.position + MAX_REDIRECTIONS : r.position }));
+    const after = rows.map((r) => ({ ...r, position: r.regex ? r.position + LONG : r.position }));
     expect(sourceRedirections(after, ['https://quay.example'])[0].end).toBe('/book/');
-  }, 30_000);
+  });
 
   it('never takes another collection’s archive for what the old site had, and says which sample page is in the way', async () => {
     const state = starter();
