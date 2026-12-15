@@ -954,9 +954,9 @@ export function PostImportReviewModal({
   const basesInvalid = Object.values(sending).some((b) => b.on && !oldTypeBase(b.value));
   const foldersChanged = archiveFoldersChanged(preview, archiveFolders);
   // A folder ticked that no old address could be in can't be sent.
-  const foldersInvalid = (preview.archiveFolders ?? []).some(({ taxonomy, root }) => {
+  const foldersInvalid = (preview.archiveFolders ?? []).some(({ taxonomy }) => {
     const f = archiveFolders[taxonomy];
-    return !!f?.on && !!archiveFolderProblem(oldArchiveFolder(f.value), root);
+    return !!f?.on && !!archiveFolderProblem(oldArchiveFolder(f.value));
   });
   // Any waits for Update review.
   const choiceChanged = typesChanged || fieldsChanged || basesChanged || foldersChanged;
@@ -3188,7 +3188,7 @@ export function PostImportReviewModal({
               setArchiveFolders({ ...archiveFolders, [f.taxonomy]: { on, value, ...now } });
             // What the review refused of the folder it was given, until another is written.
             const written = oldArchiveFolder(value);
-            const problem = on ? (archiveFolderProblem(written, f.root) ?? (written === f.folder ? f.problem : undefined)) : undefined;
+            const problem = on ? (archiveFolderProblem(written) ?? (written === f.folder ? f.problem : undefined)) : undefined;
             const box = `post-import-archive-folder-${preview.id}-${f.taxonomy}`;
             return (
               <span key={f.taxonomy} className="post-import-type-base" data-taxonomy={f.taxonomy}>

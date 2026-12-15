@@ -3758,16 +3758,20 @@ export function planPostImport(
     // And those the author confirmed (#6198), after them, whatever addresses the site has now: each under its parents too
     // where its terms have any, as nothing says whether the addresses named them.
     const parented = (g: PlannedGrouping) => Object.keys(g.own?.paths ?? {}).length > 0;
-    for (const g of filing) {
-      const folder = asked.get(g.id);
-      if (folder === undefined) continue;
-      const problem = folder ? folderHolder(g, folder) : archiveFolderProblem(folder);
-      if (problem) folderProblems.set(g.id, /[.]$/.test(problem) ? problem : `${problem[0].toUpperCase()}${problem.slice(1)}.`);
-    }
-    // One refused shows the categories' and tags' folders as any link does.
-    if (folderProblems.size) {
-      linked = linkedBy();
-      oldFolders = foldersBy();
+    // Again after any is refused: its links show the categories' and tags' folders as any do, which another may be in.
+    for (let again = true; again;) {
+      const refused = folderProblems.size;
+      for (const g of filing) {
+        const folder = asked.get(g.id);
+        if (folder === undefined || folderProblems.has(g.id)) continue;
+        const problem = folder ? folderHolder(g, folder) : archiveFolderProblem(folder);
+        if (problem) folderProblems.set(g.id, /[.]$/.test(problem) ? problem : `${problem[0].toUpperCase()}${problem.slice(1)}.`);
+      }
+      again = folderProblems.size > refused;
+      if (again) {
+        linked = linkedBy();
+        oldFolders = foldersBy();
+      }
     }
     const items = new Set([...sourcePages, ...source.posts].flatMap((p) => (p.oldPath ? [lower(p.oldPath)] : [])));
     const confirmed = filing.flatMap((g): OwnFolder[] =>
@@ -3789,21 +3793,25 @@ export function planPostImport(
       // Another archive's folder, or one inside it whose archives' addresses name a term's parents.
       const within = (other: string, nested: boolean) => {
         const o = lower(`${home}/${other}/`);
-        return k === o || (nested && k.startsWith(o));
+        return k === o || (nested && k.startsWith(o)) || (parented(g) && o.startsWith(k));
       };
       for (const what of ['category', 'tag', 'author'] as const) {
         const other = oldFolders?.[what];
         // One only guessed for an export is another archive's while the import keeps any there.
         const tax = what === 'category' ? 'categories' : what === 'tag' ? 'tags' : null;
-        if (!other || !within(other, true) || (tax && guessed(tax) && !source.posts.some((p) => p[tax].length))) continue;
+        // A tag's or author's archive is straight inside its folder.
+        const held = !!other && (within(other, what === 'category') || within(`${other}/${folder.split('/').at(-1)}`, false));
+        if (!held || (tax && guessed(tax) && !source.posts.some((p) => p[tax].length))) continue;
         return `it is the folder of the old site’s ${what} archives`;
       }
-      const known = ownFolders.find((f) => (f.dates ? !!dateArchiveAt(folder, f.folder) : within(f.folder, f.nested)));
+      const known = ownFolders.find((f) =>
+        f.dates ? folder === f.folder || !!dateArchiveAt(folder, f.folder) : within(f.folder, f.nested)
+      );
       if (known) return `it is the folder of the old site’s ${taxonomies[known.taxonomy].label} archives`;
       // Two confirmed at one folder, or one inside the other's, are both refused: which is right can't be told.
       const twin = filing.find((o) => {
         const folder = o.id === g.id ? undefined : asked.get(o.id);
-        return !!folder && (within(folder, parented(o)) || (parented(g) && lower(`${home}/${folder}/`).startsWith(k)));
+        return !!folder && within(folder, parented(o));
       });
       if (twin) return `${taxonomies[twin.id].label} can’t have been there too, so give each its own folder`;
       // A post or page the old site had at the folder's own address, or straight inside it, where a term's archive would be.

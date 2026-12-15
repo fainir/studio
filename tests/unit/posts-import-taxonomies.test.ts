@@ -36,6 +36,7 @@ import {
 import type { ParsedSource } from '../../src/main/posts-import/source';
 import type { WordPressItem, WordPressSite, WordPressTerm } from '../../src/main/posts-import/wordpress-site';
 import { postMeta } from '../../src/main/posts-import/wordpress-meta';
+import { archiveFolderProblem } from '@shared/redirects';
 import { WORDPRESS_MIGRATION_URL } from '@shared/wordpress-migration';
 import { dumpOfSite } from './wordpress-dump-fixture';
 
@@ -792,6 +793,39 @@ describe('the folder the author says a taxonomy’s archives were in (#6198)', (
     const listed = { ...(await fromExport(HAVEN, TYPES)), postsPage: { id: '50', oldPath: '/places/news/' } };
     expect(await problem(listed, 'places/news')).toBe('It is the old address of the page “Posts page”.');
     expect(await problem(listed, 'places')).toBe('The old site had the page “Posts page” in it.');
+  });
+
+  it('refuses a folder whose terms’ addresses another archive’s could be, and no other', async () => {
+    const rule = (key: string, at: string) => ser({ [`${at}/([^/]+)/?$`]: `index.php?${key}=$matches[1]` });
+    const asked = async (folder: string, rules: string) =>
+      rowOf(
+        planPostImport(state, await fromDump(HAVEN, TYPES, [['rewrite_rules', rules]]), '2026-12-14', {
+          archiveFolders: { neighbourhood: folder }
+        }),
+        'neighbourhood'
+      );
+    // /places/city/garden/ is an amenity's, and would be a neighbourhood's under a parent "city".
+    expect((await asked('places', rule('amenity', 'places/city')))?.problem).toBe('It is the folder of the old site’s Amenities archives.');
+    expect((await asked('areas', rule('amenity', 'places/city')))?.confirmed).toBe(true);
+    // No author's archive is two folders inside the authors'.
+    const deeper = await planned({ neighbourhood: 'author/sam/awards' });
+    expect(rowOf(deeper, 'neighbourhood')).toMatchObject({ confirmed: true });
+  });
+
+  it('checks a folder again once refusing another shows where the categories were', async () => {
+    // The refused folder's link is to a category of the slug an amenity has too.
+    const text = HAVEN.replace(filed('category', 'news', 'News'), filed('category', 'garden', 'Garden'))
+      .replace(field('wp:category_nicename', 'news'), field('wp:category_nicename', 'garden'))
+      .replace('https://haven.example/neighbourhood/kalk-bay/', 'https://haven.example/a-local-guide/north/garden/');
+    const plan = await planned({ amenity: 'a-local-guide', neighbourhood: 'a-local-guide/north' }, text);
+    expect(rowOf(plan, 'amenity')?.problem).toBe('It is the old address of the post “A local guide”.');
+    expect(rowOf(plan, 'neighbourhood')?.problem).toBe('It is the folder of the old site’s category archives.');
+  });
+
+  it('checks only a folder’s form before the planner, which knows where the old site was', () => {
+    expect(archiveFolderProblem('assets')).toBeNull();
+    expect(archiveFolderProblem('a//b')).not.toBeNull();
+    expect(archiveFolderProblem('')).toBe('Write the folder alone, such as topics.');
   });
 
   it('still reads where the categories were from a link to a folder it refuses', async () => {
