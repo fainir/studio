@@ -685,10 +685,16 @@ const refusesValue = (error: ApplyResult['error']) => error?.code === 'INVALID_A
 
 /**
  * Whether a typed batch writes one field a later save of it answers for. A gesture's key leaves out what it chose, and
- * data attributes are several values typed apart under one key (see editSignature).
+ * data attributes are several values typed apart under one key (see editSignature), and a definition's layer writes
+ * whichever property it is bound to, which its key doesn't name.
  */
 const isOneField = (base: ProjectSnapshot, operations: EditOperation[]) =>
-  readFields(base.state, operations) !== null && !operations.some((op) => 'field' in op && op.field === 'dataAttributes');
+  readFields(base.state, operations) !== null &&
+  !operations.some(
+    (op) =>
+      (op.type === 'node.setContent' && op.owner.kind === 'component' && op.field !== 'anchor') ||
+      ('field' in op && op.field === 'dataAttributes')
+  );
 
 /** One committed change, in the opening of the project it was made in (see `undoAction`). */
 export interface UndoTarget {

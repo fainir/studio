@@ -149,6 +149,33 @@ describe('a refused edit’s notice', () => {
     expect(errors()).toEqual([]);
   });
 
+  it('stays when a definition’s layer, bound to another property since, saves that one', async () => {
+    const made = applyOperations(createStarterState('blank', 'Bound', false), [{ type: 'component.create', name: 'Card' }]);
+    const definitionId = made.results[0].definitionId as string;
+    const owner = { kind: 'component' as const, id: definitionId };
+    const prop = (name: string): EditOperation => ({
+      type: 'component.setPropSchema',
+      definitionId,
+      prop: name,
+      schema: { type: 'string', label: name, default: name, required: true }
+    });
+    const put = applyOperations(made.state, [
+      prop('first'),
+      prop('second'),
+      { type: 'node.insert', owner, parentId: made.state.components[definitionId].tree!.rootIds[0], primitive: 'heading' }
+    ]);
+    const nodeId = put.results[2].nodeId as string;
+    const bind = (to: string): EditOperation => ({ type: 'node.setBinding', owner, nodeId, field: 'text', binding: { $prop: to } });
+    await open(applyOperations(put.state, [bind('first')]).state);
+    const text = (value: string) => typed([{ type: 'node.setContent', owner, nodeId, field: 'text', value }]);
+    await text('');
+    expect(errors()).toHaveLength(1);
+    await store.applyOps([bind('second')], 'Bind');
+    await text('Fees');
+    expect(session!.state.components[definitionId].properties.second.default).toBe('Fees');
+    expect(errors()).toHaveLength(1);
+  });
+
   it('goes for a post’s address once that address saves, not when its title does', async () => {
     const state = applyOperations(createStarterState('blank', 'Kloof', false), [
       { type: 'collection.create', collectionId: 'posts' },
