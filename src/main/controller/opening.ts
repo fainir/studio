@@ -1,7 +1,7 @@
 /**
  * Opening a project: what was chosen or dropped, whether its setup files are trusted, the open itself with its preview
  * started early, and the publication that goes on once the project shows. An open of another folder closes the project
- * before it (ProjectLifecycle.makeWay) only once its own is ready to show; one of the same folder closes it first.
+ * before it (ProjectLifecycle.makeWay) only once its own is ready to show.
  */
 import { dialog } from 'electron';
 import { heldSampleReviews } from '../project/held-sample-reviews';
