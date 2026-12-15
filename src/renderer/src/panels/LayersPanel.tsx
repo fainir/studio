@@ -3006,7 +3006,8 @@ function LayerRowBody({
     const to = where && placeAt(where, [], shownSlots === 1 ? (intoSlot ?? null) : null);
     if (!where || !to) return (clearInsert(), null);
     const at: InsertAt = { owner, parentId: to.parentId, ...(to.slot !== undefined ? { slot: to.slot } : {}), index: placeIndex(tree, to) };
-    const check = drag.place(at);
+    // A section goes into an empty slot only on the slot's own row (#6417), never by this one's.
+    const check: PlaceCheck = drag.role === 'section' && to.parentId === id ? { refused: SECTION_TOP } : drag.place(at);
     // A section under the last row of an open last section: its only gap there is the page's end, after that section.
     if (end && rel >= 0.5 && check.refused === SECTION_TOP) {
       const last: InsertAt = { owner, parentId: null, index: tree.rootIds.length };
@@ -3767,7 +3768,8 @@ function SlotRowBody({
     if (finding) return (clearInsert(), null);
     const at: InsertAt = { owner, parentId: placementId, slot, index: ids.length };
     const check = drag.place(at);
-    if (end && (y - r.top) / r.height >= 0.5 && check.refused === SECTION_TOP) {
+    // A section under the last row of the last section goes at the page's end; on the row's top half, into the slot.
+    if (end && (y - r.top) / r.height >= 0.5 && drag.role === 'section') {
       const last: InsertAt = { owner, parentId: null, index: tree.rootIds.length };
       const lastCheck = drag.place(last);
       const refused = lastCheck.refused ?? undefined;

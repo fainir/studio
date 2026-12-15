@@ -80,7 +80,7 @@ import {
 } from '../components/BlockedNote';
 import { isImeComposing } from '../lib/ime';
 import { historyKeyRepeat } from '../lib/history';
-import { configuredThemeSection, createComponentTarget, resolveRef, treeFor } from '@shared/model';
+import { configuredThemeSection, createComponentTarget, resolveRef, treeFor, withoutSlot } from '@shared/model';
 import { aiFeaturesOn, aiUnconnected, NO_PROVIDER_NOTE } from '../lib/ai-features';
 import { goToShellPart, insertionPoint, openComponentStudio, selectPage, setMode } from '../lib/actions';
 import { duplicateName, duplicateOperation } from '../lib/duplicate-component';
@@ -498,12 +498,13 @@ export function CreateComponentModal({ target }: { target: ElementRef }) {
   );
 }
 
-/** Where Create component would place a new component now, by the editor's own insertion point. */
+/** Where Create component would place a new component now, by the editor's own insertion point: among the page's
+ *  sections, so with a slot picked on the canvas, after the section holding it. */
 function newComponentPlaceNow() {
   const s = getState();
   const st = s.snapshot?.state;
   if (!st) return null;
-  const at = s.definitionMode ? null : insertionPoint('section');
+  const at = s.definitionMode ? null : insertionPoint('section', s.selection && withoutSlot(s.selection));
   return newComponentPlace(st, s, at && !at.parentId && at.owner.kind === 'page' ? at.index : undefined);
 }
 

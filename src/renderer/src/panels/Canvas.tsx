@@ -102,7 +102,7 @@ import {
 } from '../lib/payload';
 import { dropLineBox, edgeSpeed, type EdgeView } from '../lib/edge-scroll';
 import { createPageGate, failedWithRevision, PAGE_CATCH_UP_MS, type PageGate, type SeenFailure } from '../lib/page-gate';
-import { insertOps, insertRole, whereText, type InsertAt, type Where } from '@shared/insert-at';
+import { insertOps, insertRole, whereText, type InsertAt, type InsertRole, type Where } from '@shared/insert-at';
 import {
   dropRefusal,
   incomingOrder,
@@ -4031,7 +4031,7 @@ export function Canvas() {
         lists: dest.lists,
         surfaces: dest.surfaces,
         // Over Layers' tree, the tree names the place, checked by the same rules (#4655).
-        tree: { name: drag.name, place: dest.place, own },
+        tree: { name: drag.name, role, place: dest.place, own },
         idle: (over) => (over ? `Placing ${drag.name}` : `Drag ${drag.name} onto the page or into Layers`),
         aim: (lists, x, y, z) => {
           const t = dest.aim(lists, x, y, z);
@@ -4091,7 +4091,7 @@ export function Canvas() {
       unanswered: () => void;
       /** Off the page, Layers' tree can take it too (#4655): only a drag of something new, whose place is an InsertAt.
        *  `place` checks a place the tree names, as `aim` does one on the page. */
-      tree?: { name: string; place: (at: InsertAt) => PlaceCheck; own: number | null };
+      tree?: { name: string; role: InsertRole; place: (at: InsertAt) => PlaceCheck; own: number | null };
     },
     start: { x: number; y: number; pointerId: number }
   ) {
@@ -4111,6 +4111,7 @@ export function Canvas() {
     const tree = d.tree && {
       name: d.tree.name,
       owner,
+      role: d.tree.role,
       place: d.tree.place,
       own: d.tree.own,
       // A branch opened, or the tree scrolled, under a pointer held still: aimed again where it is.
