@@ -150,7 +150,7 @@ export function useMessageBox(chat: { state: ChatState; run: ChatRun }) {
    * types: by the project's opening, the open thread and where the `@` is, so a reply for another is never shown.
    */
   const [mentionThreads, setMentionThreads] = useState<{ key: string; list: ConversationSummary[] } | null>(null);
-  /** The listing the `@` being typed wants (set as the menu is worked out below), and the one last asked for. */
+  /** The listing the `@` being typed wants (set by `useBoxMenus` as it works out the menu), and the one last asked for. */
   const threadsWanted = useRef<string | null>(null);
   const threadsAsked = useRef<{ key: string } | null>(null);
   useEffect(() => {

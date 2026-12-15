@@ -48,7 +48,7 @@ describe('Chat.tsx after the split', () => {
 
   it(`holds every file of the panel to ${MAX_LINES} lines`, () => {
     const files = [resolve(`${DIR}/../Chat.tsx`), ...readdirSync(DIR).map((f) => resolve(DIR, f))];
-    const lines = (file: string) => readFileSync(file, 'utf8').trimEnd().split('\n').length;
+    const lines = (file: string) => readFileSync(file, 'utf8').replace(/\n$/, '').split('\n').length;
     expect(files.filter((f) => lines(f) > MAX_LINES).map((f) => `${basename(f)}: ${lines(f)}`)).toEqual([]);
   });
 

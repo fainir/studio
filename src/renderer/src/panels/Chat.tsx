@@ -40,8 +40,8 @@ export { measureQuestion, markScrolled, FOLLOW_PX, sizeToFit } from './chat/layo
 export { Locations, openLocation, openChange } from './chat/Locations';
 
 /**
- * The AI panel. Each step below reads the ones before it, and their effects run in this order; what they work out is
- * drawn by the views at the end. A new piece of the panel goes in the step it belongs to, not here.
+ * The AI panel. Each step below reads the ones before it, so they are called in this order; what they work out is drawn
+ * by the views at the end. A new piece of the panel goes in the step it belongs to, not here.
  */
 export function Chat() {
   const state = useChatState();
