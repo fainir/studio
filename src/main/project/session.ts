@@ -25,6 +25,7 @@ import type {
   FileText,
   MissingAssetFiles,
   PackageUsage,
+  RepairFolder,
   RestoreVersionItemResult,
   RestoreReviewed,
   RestoreVersionResult,
@@ -224,6 +225,7 @@ import { type KeptScan, type ScannedDoc, SETTLE_MS } from './settled-scan';
 import type { ConflictsHost } from './session-conflicts';
 import type { Pregenerated, WritesHost } from './session-writes';
 import { ReopenMemo } from './reopen-record';
+import { repairFolders } from './repair';
 import type { CommandsHost } from './session-commands';
 import type { HistoryHost } from './session-history';
 import type { Keeper } from '@engine/validation-cache';
@@ -909,6 +911,8 @@ export class ProjectSession extends EventEmitter {
   openNotes: string[] = [];
   /** Copies of the versions the author chose against when settling conflicts, newest first (see SavedCopy). */
   savedCopies: SavedCopy[] = [];
+  /** The folders repairs kept the project's files in (#6383), as the project opened, listed in Project health. */
+  repairFolders: RepairFolder[] = [];
   /** The cloud drives' conflict copies the last read of the folder found (#3836), listed in Project health. */
   cloudCopies: CloudCopy[] = [];
   /** Saved copies taken off the list in this opening of the project, by ID, so Undo can put one back as it was. */
@@ -1253,6 +1257,7 @@ export class ProjectSession extends EventEmitter {
     s.history = usableHistory(historyFile);
     await s.versions.load().catch(() => undefined);
     await s.loadSavedCopies();
+    s.repairFolders = await repairFolders(dir);
     await s.loadPartialSave();
     const local = await record('state', readIfExists(s.local('state.json')));
     // The later of the two records: a save that records History records its revision there instead (HistoryFile.revision).
@@ -1290,6 +1295,7 @@ export class ProjectSession extends EventEmitter {
     const dir = this.dir;
     const recovering = perf.span('session.open.recover');
     await s.loadSavedCopies();
+    s.repairFolders = await repairFolders(dir);
     await s.loadConflicts();
     // Before recovery, which adds to it: a save set aside part way at an earlier opening is told of until checked (#6425).
     await s.loadPartialSave();

@@ -9,6 +9,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  promises,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -19,7 +20,7 @@ import {
   writeFileSync
 } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { inProcessGit, useTestGit } from './fixtures/git-in-process';
 
@@ -44,7 +45,7 @@ vi.mock('electron', () => ({
 
 const { Controller } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
-const { repairVersions, restoreForRepair } = await import('../../src/main/project/repair');
+const { repairFolders, repairVersions, restoreForRepair } = await import('../../src/main/project/repair');
 const { createStarterState } = await import('@catalogue/starters');
 
 const git = inProcessGit();
@@ -237,6 +238,194 @@ describe('restoring one', () => {
   });
 });
 
+/** The folders repairs kept, in .siteorigin/recovery. */
+const keptFolders = (dir: string) => readdirSync(join(dir, '.siteorigin/recovery')).filter((n) => n.startsWith('repair-'));
+
+/** While `run` runs, the disk is full for any rename `full` picks, by the project-relative path it lands at. */
+async function diskFull<T>(dir: string, full: (to: string) => boolean, run: () => Promise<T>): Promise<T> {
+  const rename = promises.rename.bind(promises);
+  const spy = vi.spyOn(promises, 'rename').mockImplementation(async (from, to) => {
+    if (full(relative(dir, String(to)).replaceAll('\\', '/')))
+      throw Object.assign(new Error('ENOSPC: no space left on device, rename'), { code: 'ENOSPC' });
+    return rename(from, to);
+  });
+  try {
+    return await run();
+  } finally {
+    spy.mockRestore();
+  }
+}
+
+describe('a repair tried again after one that stopped part way (#6383)', () => {
+  const RECOVERY = '.siteorigin/recovery';
+  /** The project with its latest page text, History and files, opened and refused: what an author must find again. */
+  async function refused() {
+    const { dir, one, two } = await project();
+    const page = `siteorigin/pages/${readdirSync(join(dir, 'siteorigin/pages'))[0]}`;
+    // Sound JSON told from any version's by its spacing, as the draft of the moment is.
+    const latest = `${readFileSync(join(dir, page), 'utf8')}\n\n`;
+    writeFileSync(join(dir, page), latest);
+    const history = readdirSync(join(dir, '.siteorigin/history'));
+    const c = new Controller(() => null);
+    expect((await c.trustAndOpen(dir)).damaged?.versions.length).toBe(2);
+    return { dir, one, two, page, latest, history, c };
+  }
+  const keptAt = (dir: string, folder: string, rel: string) => join(dir, RECOVERY, folder, rel);
+  const listed = (dir: string) => JSON.parse(readFileSync(join(dir, RECOVERY, 'repairs.json'), 'utf8')) as { repairs: unknown[] };
+
+  it('names the folder from before the first attempt, on opening too, and Project health lists both from then on', async () => {
+    const { dir, one, page, latest, history, c } = await refused();
+    const failed = await diskFull(
+      dir,
+      (to) => to === SITE,
+      () => c.repairDamaged(dir, one)
+    );
+    const [original] = keptFolders(dir);
+    expect(failed).toEqual({
+      ok: false,
+      message: expect.stringContaining(`Everything the project held is kept in ${RECOVERY}/${original}.`)
+    });
+    // The draft is gone from the project by now: the retry finds the version's text in its place.
+    expect(readFileSync(join(dir, page), 'utf8')).not.toBe(latest);
+
+    // Tried again by the app started afresh, as after a crash: nothing of the first attempt is remembered but on disk.
+    const next = new Controller(() => null);
+    expect((await next.trustAndOpen(dir)).ok).toBe(false);
+    const restored = await next.repairDamaged(dir, one);
+    const archive = join(dir, RECOVERY, original);
+    expect(restored).toEqual({ ok: true, name: 'One', archive, retried: true });
+    expect(readFileSync(keptAt(dir, original, page), 'utf8')).toBe(latest);
+    expect(readFileSync(keptAt(dir, original, SITE), 'utf8')).toBe(DAMAGED);
+    expect(readdirSync(keptAt(dir, original, '.siteorigin/history'))).toEqual(history);
+    // What the retry replaced is kept too, in a folder named as the retry's.
+    expect(keptFolders(dir)).toEqual([original, `${original}-retry-1`]);
+    expect(readFileSync(keptAt(dir, `${original}-retry-1`, SITE), 'utf8')).toBe(DAMAGED);
+
+    expect((await next.trustAndOpen(dir)).ok).toBe(true);
+    expect(next.session?.recoveryNotes).toEqual([
+      `This project was restored from “One”. Its files as they were before the first attempt are kept in ${archive}. Project health lists them.`
+    ]);
+    const folders = [
+      { folder: `${RECOVERY}/${original}`, at: expect.any(Number), version: 'One', attempt: 1, attempts: 2 },
+      { folder: `${RECOVERY}/${original}-retry-1`, at: expect.any(Number), version: 'One', attempt: 2, attempts: 2 }
+    ];
+    expect(next.snapshot()?.repairFolders).toEqual(folders);
+    await next.close();
+
+    // Opened again: told once, listed still.
+    const later = new Controller(() => null);
+    expect((await later.trustAndOpen(dir)).ok).toBe(true);
+    expect(later.session?.recoveryNotes).toEqual([]);
+    expect(later.snapshot()?.repairFolders).toEqual(folders);
+    await later.close();
+    // One deleted by the author is no longer listed.
+    rmSync(join(dir, RECOVERY, `${original}-retry-1`), { recursive: true });
+    const last = new Controller(() => null);
+    expect((await last.trustAndOpen(dir)).ok).toBe(true);
+    expect(last.snapshot()?.repairFolders).toEqual([folders[0]]);
+    await last.close();
+  });
+
+  it('keeps with the first attempt’s files what it stopped before setting aside, whichever version is chosen next', async () => {
+    const { dir, one, two, history, c } = await refused();
+    mkdirSync(join(dir, 'static/assets'), { recursive: true });
+    writeFileSync(join(dir, 'static/assets/early-1a2b3c.png'), 'early');
+    // A file only “Two” names (its site's description is its name), so the first attempt has no need to keep it.
+    writeFileSync(join(dir, 'static/assets/Second'), 'named');
+    writeFileSync(join(dir, '.siteorigin/backup-owed.json'), 'owed\n');
+    const failed = await diskFull(
+      dir,
+      (to) => to.endsWith('/.siteorigin/history'),
+      () => c.repairDamaged(dir, two)
+    );
+    expect(failed.ok).toBe(false);
+    const [original] = keptFolders(dir);
+    expect(existsSync(keptAt(dir, original, '.siteorigin/history'))).toBe(false);
+    expect(readdirSync(keptAt(dir, original, 'static/assets'))).toEqual(['early-1a2b3c.png']);
+    writeFileSync(join(dir, 'static/assets/early-1a2b3c.png'), 'another');
+
+    expect(await c.repairDamaged(dir, one)).toMatchObject({ ok: true, name: 'One', retried: true });
+    expect(readdirSync(keptAt(dir, original, '.siteorigin/history'))).toEqual(history);
+    expect(readFileSync(keptAt(dir, original, '.siteorigin/backup-owed.json'), 'utf8')).toBe('owed\n');
+    expect(readFileSync(keptAt(dir, original, 'static/assets/Second'), 'utf8')).toBe('named');
+    // Never over what it holds: the later copy is the retry's own.
+    expect(readFileSync(keptAt(dir, original, 'static/assets/early-1a2b3c.png'), 'utf8')).toBe('early');
+    expect(readFileSync(keptAt(dir, `${original}-retry-1`, 'static/assets/early-1a2b3c.png'), 'utf8')).toBe('another');
+  });
+
+  it('says where the files are when every attempt fails, and when the project is put right by hand instead', async () => {
+    const { dir, one, c } = await refused();
+    const full = () =>
+      diskFull(
+        dir,
+        (to) => to === SITE,
+        () => c.repairDamaged(dir, one)
+      );
+    await full();
+    const [original] = keptFolders(dir);
+    expect(await full()).toEqual({
+      ok: false,
+      message: expect.stringContaining(
+        `The project’s files as they were before the first attempt are kept in ${RECOVERY}/${original}, and as this attempt found them in ${RECOVERY}/${original}-retry-1.`
+      )
+    });
+    writeFileSync(join(dir, SITE), readFileSync(objectOf(dir, one, SITE)));
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    expect(c.session?.recoveryNotes).toEqual([
+      `Restoring this project from “One” stopped part way. Its files as they were before the first attempt are kept in ${join(dir, RECOVERY, original)}. Project health lists them.`
+    ]);
+    await c.close();
+
+    // That repair is over: one after it starts from the files it finds, and is listed first.
+    writeFileSync(join(dir, SITE), DAMAGED);
+    expect((await c.trustAndOpen(dir)).ok).toBe(false);
+    const again = await c.repairDamaged(dir, one);
+    expect(again).toMatchObject({ ok: true });
+    expect(again).not.toHaveProperty('retried');
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    expect(c.snapshot()?.repairFolders?.map((f) => [join(dir, f.folder), f.attempt, f.attempts])).toEqual([
+      [(again as { archive: string }).archive, 1, 1],
+      [join(dir, RECOVERY, original), 1, 2],
+      [join(dir, RECOVERY, `${original}-retry-1`), 2, 2]
+    ]);
+    await c.close();
+  });
+
+  it('changes nothing when the attempt can’t be listed, and is never stopped by a list that is damaged', async () => {
+    const { dir, one, page, latest, history, c } = await refused();
+    const failed = await diskFull(
+      dir,
+      (to) => to === `${RECOVERY}/repairs.json`,
+      () => c.repairDamaged(dir, one)
+    );
+    expect(failed).toEqual({ ok: false, message: expect.stringMatching(/could not be set aside, so nothing was changed: ENOSPC/) });
+    expect(readFileSync(join(dir, page), 'utf8')).toBe(latest);
+    expect(readdirSync(join(dir, '.siteorigin/history'))).toEqual(history);
+
+    writeFileSync(join(dir, RECOVERY, 'repairs.json'), '{ "repairs": [');
+    expect(await c.repairDamaged(dir, one)).toMatchObject({ ok: true });
+    expect(listed(dir).repairs).toHaveLength(1);
+    const aside = readdirSync(join(dir, RECOVERY)).filter((n) => /^repairs-unreadable-\d+\.json$/.test(n));
+    expect(aside.map((n) => readFileSync(join(dir, RECOVERY, n), 'utf8'))).toEqual(['{ "repairs": [']);
+  });
+
+  it('never lists a folder outside the recovery folder, or one reached through a link', async () => {
+    const { dir, one, c } = await refused();
+    expect(await c.repairDamaged(dir, one)).toMatchObject({ ok: true });
+    const [name] = keptFolders(dir);
+    const other = tmp('so-other-');
+    symlinkSync(other, join(dir, RECOVERY, 'repair-linked'), 'junction');
+    const list = listed(dir).repairs as Array<{ attempts: Array<{ folder: string }> }>;
+    const entry = list[0].attempts[0];
+    const write = (folder: string) =>
+      writeFileSync(join(dir, RECOVERY, 'repairs.json'), JSON.stringify({ repairs: [...list, { attempts: [{ ...entry, folder }] }] }));
+    write('repair-linked');
+    expect((await repairFolders(dir)).map((f) => f.folder)).toEqual([`${RECOVERY}/${name}`]);
+    write('repair-/../../../siteorigin');
+    expect(await repairFolders(dir)).toEqual([]);
+  });
+});
+
 describe('the lock a repair holds', () => {
   it('is never taken from another app that is running, nor from an opening in this one', async () => {
     const { dir, one } = await project();
@@ -276,7 +465,7 @@ describe('from the damaged project dialog', () => {
     expect(c.session?.state.site.description).toBe('First');
     // Where its own files went is said once it is open, not only in a notice that the opening may clear.
     expect(c.session?.recoveryNotes).toEqual([
-      `This project was restored from “One”. Its files as they were before are kept in ${(restored as { archive: string }).archive}.`
+      `This project was restored from “One”. Its files as they were before are kept in ${(restored as { archive: string }).archive}. Project health lists them.`
     ]);
     await c.close();
   });

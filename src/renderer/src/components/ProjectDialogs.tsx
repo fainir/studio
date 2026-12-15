@@ -511,7 +511,7 @@ export function DamagedProjectModal() {
       setProblem({ for: project, message: r.message });
       return;
     }
-    const kept = `Restored “${r.name}”. The project’s files as they were are kept in ${r.archive}.`;
+    const kept = `Restored “${r.name}”. The project’s files as they were${r.retried ? ' before the first attempt' : ''} are kept in ${r.archive}.`;
     // Another project's dialog has taken this one's place: that request stands, and this project waits to be opened.
     if (getState().damagedProject !== project) return toast(`${kept} Open it from Recent projects.`);
     setState({ damagedProject: null });

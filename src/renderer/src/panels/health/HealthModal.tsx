@@ -89,6 +89,7 @@ import { PerformanceReadiness, performanceWarnings } from './Performance';
 import { SampleContent } from './SampleContent';
 import { FormerLinkFix } from './FormerLink';
 import { PackagesGroup } from './Packages';
+import { RepairFolders } from './RepairFolders';
 import { SavedCopies } from './SavedCopies';
 import { BackupStatusLine } from '../BackupSettings';
 import { backupSummary, type BackupStatus } from '@shared/backup';
@@ -2179,6 +2180,7 @@ export function HealthModal() {
         )}
         {/* Kept mounted with no copies: one just taken off the list keeps its Undo in its place. */}
         <SavedCopies copies={saved} state={st} dir={snap.dir} readOnly={readOnly} />
+        <RepairFolders folders={snap.repairFolders ?? []} dir={snap.dir} />
         {/* Whether the editable project has a copy off this computer (#5514): this computer's own, never a guest's. */}
         {snap.backup && !snap.backup.checking && !role && (
           <HealthGroup title="Backup" tone={backupTone(snap.backup)} anchor="backup">

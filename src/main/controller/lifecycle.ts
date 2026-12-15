@@ -125,7 +125,7 @@ import { stopPostReads } from '../posts-import/process';
 import { stopSourceSyncs } from '../sources/process';
 import { GENERATED_MANIFEST } from '../project/snapshot-inventory';
 import { trustSummary } from '../project/trust-summary';
-import { repairVersions, restoreForRepair } from '../project/repair';
+import { repairVersions, repairsOpened, restoreForRepair } from '../project/repair';
 import { readSourceSyncStatus, SOURCE_SYNC_FILE } from '../sources/sync-status';
 import { readFileAt } from '../project/stable-read';
 import { atomicWrite, readIfExists, safeJoin, safeJoinLooking, sha, stageWrites, syncStaged } from '../project/fsutil';
@@ -1345,8 +1345,6 @@ export class ProjectLifecycle {
    * versions, can be restored.
    */
   private repairable = new Map<string, { versions: Set<string>; file?: string }>();
-  /** What a repair (#3837) tells the author once its project opens, by folder: where its own files were kept. */
-  private repairNotes = new Map<string, string>();
 
   /** The private copy the preview runs from while the project may not be written to (spec 16.6, 18.1). */
   stage: string | null = null;
@@ -2572,10 +2570,6 @@ export class ProjectLifecycle {
     );
     if (r.done.ok) {
       this.repairable.delete(dir);
-      this.repairNotes.set(
-        dir,
-        `This project was restored from “${r.done.name}”. Its files as they were before are kept in ${r.done.archive}.`
-      );
       if (closed) return { ...r.done, closed };
     }
     return r.done;
@@ -2844,12 +2838,9 @@ export class ProjectLifecycle {
       await session.close().catch(() => undefined);
       return why;
     }
-    // A project restored from a saved version (#3837) says where its own files were kept, once it is open to edit.
-    const repaired = this.repairNotes.get(dir);
-    if (repaired !== undefined && !session.readOnly) {
-      session.recoveryNotes.push(repaired);
-      this.repairNotes.delete(dir);
-    }
+    // A project restored from a saved version (#3837), or whose restore stopped once it could be read (#6383), says where
+    // its own files were kept, once it is open to edit.
+    if (!session.readOnly) session.recoveryNotes.push(...(await repairsOpened(session.dir)));
     // Until attach takes it over, anything that ends this opening lets its publication go on (it waits under the lock).
     let handed = false;
     try {

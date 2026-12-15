@@ -1196,6 +1196,8 @@ export interface ProjectSnapshot {
   }>;
   /** Copies of the versions the author chose against when settling conflicts, newest first. */
   savedCopies?: SavedCopy[];
+  /** The folders repairs of this project kept its files in (#6383), the newest repair first. */
+  repairFolders?: RepairFolder[];
   /** The cloud drives' conflict copies found beside the project's documents (#3836), for the author to settle. */
   cloudCopies?: CloudCopy[];
   /**
@@ -1610,10 +1612,18 @@ export type DamagedProject = { dir: string; reason: string; reveal: string; rece
 export type RepairVersion = { id: string; name: string; time: string };
 /**
  * Restoring a project that won't open from one of its saved versions (#3837): the version's name and the folder the
- * project's own documents were kept in, and `closed` when it was the project open here and was closed for it; or why
- * it could not be restored (nothing was changed but what `message` says).
+ * project's own documents were kept in, which is the first attempt's when this one followed an attempt that stopped part
+ * way (`retried`, #6383), and `closed` when it was the project open here and was closed for it; or why it could not be
+ * restored (nothing was changed but what `message` says).
  */
-export type RepairProjectResult = { ok: true; name: string; archive: string; closed?: boolean } | { ok: false; message: string };
+export type RepairProjectResult =
+  { ok: true; name: string; archive: string; retried?: true; closed?: boolean } | { ok: false; message: string };
+/**
+ * A folder an attempt at such a repair kept the project's files in (#6383), relative to the project: made at `at`
+ * (milliseconds since 1970), before the saved version named `version` was put back. The first `attempt` of a repair's
+ * `attempts` holds the files from before it; a later one holds what an attempt that stopped part way had left.
+ */
+export type RepairFolder = { folder: string; at: number; version: string; attempt: number; attempts: number };
 
 /**
  * A project ZIP file being unpacked: into a new folder in `dir`, named `folder` unless that name is taken (then a
