@@ -132,6 +132,7 @@ import { perf, perfNow, timed } from '../perf';
 import { checkHeld, readFields, sameValue } from '@shared/held';
 import { archiveCloudCopy, cloudCopyFiles, comparedDigest, comparedText } from './cloud-copies';
 import { hashFileAt, lookAt, readFileAt, readTextAt, stampOf, statTrusted } from './stable-read';
+import { damagedNote, historyKeptAside, parseRecord, RECORD_PATHS, type RecordName, setAsideDamagedRecords } from './damaged-records';
 import { type PendingOutcome, type SavedVersion, VersionStore } from './versions';
 import type { VersionsGit } from './versions-git';
 import { HashMemo } from './hash-memo';
@@ -1237,17 +1238,22 @@ export class ProjectSession extends EventEmitter {
     if (read.cloudCopies.length) s.openNotes.push(cloudCopiesNote(read.cloudCopies.length));
     s.noteAbsentSources(read.state, read.raw);
     s.docs = stateToDocs(s.state);
-    const historyFile = await readIfExists(s.local('history', 'history.json'))
-      .then((t) => (t ? (JSON.parse(t) as HistoryFile) : null))
-      .catch(() => null);
+    // A damaged record is read as none and left where it is, said as opening for editing would set it aside (#6421).
+    const record = async (name: RecordName, text: Promise<string | null>) => {
+      const parsed = parseRecord(name, dir, await text.catch(() => null));
+      if (parsed !== 'damaged') return parsed;
+      s.openNotes.push(damagedNote(name));
+      return null;
+    };
+    const historyFile = (await record('history', readIfExists(s.local('history', 'history.json')))) as HistoryFile | null;
     s.history = usableHistory(historyFile);
     await s.versions.load().catch(() => undefined);
     await s.loadSavedCopies();
     await s.loadPartialSave();
-    const local = await readIfExists(s.local('state.json'));
+    const local = await record('state', readIfExists(s.local('state.json')));
     // The later of the two records: a save that records History records its revision there instead (HistoryFile.revision).
     // One recorded that isn't a whole number is none, as a reload takes it: the editor sends it back with each edit.
-    const recorded: unknown = local ? JSON.parse(local).revision : s.revision;
+    const recorded: unknown = local ? local.revision : s.revision;
     s.revision = Math.max(
       Number.isSafeInteger(recorded) && (recorded as number) >= 0 ? (recorded as number) : 0,
       historyRevision(historyFile)
@@ -1305,12 +1311,17 @@ export class ProjectSession extends EventEmitter {
     // Whatever recovery restored (the configuration among it) is in place: the preview's checks that change nothing
     // run from here while the documents are read, so its start below waits on little (#4396).
     preview?.prepare?.(s);
+    // A record of the project's own that is damaged is no reason to keep the site shut (#6421): kept aside, it is none.
+    s.openNotes.push(...(await setAsideDamagedRecords(dir)));
     // A History there but unreadable just now is never taken for none (#6424): opening says so, and nothing is collected.
     const listed = await readHistoryFile(s.local('history', 'history.json'));
-    const historyText = listed || null;
+    const history = parseRecord('history', dir, listed || null);
+    const historyText = listed && history !== 'damaged' ? listed : null;
     s.historyUnread = listed === false;
     if (s.historyUnread) s.openNotes.push(HISTORY_UNREADABLE);
-    else if (listed === null) s.storedUnlisted = await storedVersions(s.local('history', 'blobs'));
+    // So is one with no list, or a damaged list kept aside, whose steps may name any of them.
+    else if (listed === null || history === 'damaged' || (await historyKeptAside(dir)))
+      s.storedUnlisted = await storedVersions(s.local('history', 'blobs'));
     // An earlier list than the one the documents were last recorded after (#6532), read before a sync caught up: held
     // as one that could not be read is, so nothing only its later steps name is collected and it is never written over.
     // The record that tells it is left as it is too, so the next opening that reads the earlier list tells it again.
@@ -1367,7 +1378,7 @@ export class ProjectSession extends EventEmitter {
     s.docs = stateToDocs(s.state);
     reading({ docs: s.docs.size });
     const loading = perf.span('session.open.localState');
-    const historyFile = historyText ? (JSON.parse(historyText) as HistoryFile) : null;
+    const historyFile = historyText ? (history as unknown as HistoryFile) : null;
     s.history = usableHistory(historyFile);
     s.listedRevision = historyRevision(historyFile);
     // Before the first sweep, which collects what no saved version names.
@@ -1376,13 +1387,16 @@ export class ProjectSession extends EventEmitter {
     const manifestAt = Date.now();
     const manifest = await readTextAt(join(dir, 'siteorigin', 'generated-manifest.json'));
     if (manifest) perf.count('files.read');
-    s.generated = (manifest?.text ? JSON.parse(manifest.text) : null) ?? s.generated;
-    if (manifest?.st && statTrusted(manifest.st, manifestAt, s.settleMs))
-      s.manifestRead = { text: manifest.text, stamp: stampOf(manifest.st) };
-    const local = await readIfExists(s.local('state.json'));
+    const generated = parseRecord('manifest', dir, manifest?.text);
+    if (generated && generated !== 'damaged') {
+      s.generated = generated as unknown as GeneratedManifest;
+      if (manifest?.st && statTrusted(manifest.st, manifestAt, s.settleMs))
+        s.manifestRead = { text: manifest.text, stamp: stampOf(manifest.st) };
+    }
+    const local = parseRecord('state', dir, await readIfExists(s.local('state.json')));
     // The later of the two records: a save that records History records its revision there instead (HistoryFile.revision).
     // One recorded that isn't a whole number is none, as a reload takes it: the editor sends it back with each edit.
-    const recorded: unknown = local ? JSON.parse(local).revision : s.revision;
+    const recorded: unknown = local && local !== 'damaged' ? local.revision : s.revision;
     s.revision = Math.max(
       Number.isSafeInteger(recorded) && (recorded as number) >= 0 ? (recorded as number) : 0,
       historyRevision(historyFile)
@@ -2179,18 +2193,24 @@ export class ProjectSession extends EventEmitter {
           );
         const pin = themePinProblem(read.state);
         if (pin) throw new Error(pin);
-        const listText = await readPresent(this.local('history', 'history.json'));
-        const historyFile = listText ? (JSON.parse(listText) as HistoryFile) : null;
+        // Read before anything is written: a damaged record is set aside only by a reopening, which says so (#6421).
+        const record = async (name: RecordName, text: string | null) => {
+          const parsed = parseRecord(name, this.dir, text);
+          if (parsed === 'damaged')
+            throw new Error(`${RECORD_PATHS[name]} is damaged. Close the project and open it again to set it aside.`);
+          return parsed;
+        };
+        const historyFile = (await record('history', await readPresent(this.local('history', 'history.json')))) as HistoryFile | null;
         const history = usableHistory(historyFile);
-        const local = await readPresent(this.local('state.json'));
-        const recorded: unknown = local ? JSON.parse(local).revision : 0;
+        const local = await record('state', await readPresent(this.local('state.json')));
+        const generated = await record('manifest', await readPresent(join(this.dir, 'siteorigin', 'generated-manifest.json')));
+        const recorded: unknown = local ? local.revision : 0;
         // The later of the two records, as opening takes it: a save that records History records its revision there
         // instead (HistoryFile.revision).
         const onDisk = Math.max(
           Number.isSafeInteger(recorded) && (recorded as number) >= 0 ? (recorded as number) : 0,
           historyRevision(historyFile)
         );
-        const manifest = await readPresent(join(this.dir, 'siteorigin', 'generated-manifest.json'));
         const nextDocs = stateToDocs(frozen(read.state));
         for (const p of new Set([...this.docs.keys(), ...nextDocs.keys()])) if (this.docs.get(p) !== nextDocs.get(p)) changed.docs.add(p);
         // Past every revision the editor (or a guest) was shown, whatever it showed at it: recorded, so a reopen reads
@@ -2214,10 +2234,7 @@ export class ProjectSession extends EventEmitter {
         this.revision = revision;
         // What the files the website's are generated into say is this app's, as a reopen reads it: a claim made only
         // in memory by the save that stopped is not one.
-        this.generated = (manifest ? (JSON.parse(manifest) as GeneratedManifest | null) : null) ?? {
-          generator: GENERATOR_VERSION,
-          files: {}
-        };
+        this.generated = (generated as GeneratedManifest | null) ?? { generator: GENERATOR_VERSION, files: {} };
         this.manifestRead = null;
         this.noteAbsentSources(read.state, read.raw);
         for (const p of changed.docs) this.landing?.add(p);
