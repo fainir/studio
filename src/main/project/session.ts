@@ -1287,8 +1287,10 @@ export class ProjectSession extends EventEmitter {
         read = await readProject(dir, { overlay: s.pending });
       }
       await s.saveConflicts();
-      const kept = notes.filter((path) => s.pending.has(path)).map((path) => ({ path, text: s.pending.get(path)! }));
-      missing.note = kept.length || s.lostDocs.size ? missingNote(kept, s.lostDocs.size) : null;
+      // Said of only those this opening found missing: one held by an earlier opening was said then.
+      const kept = notes.filter((path) => missing.held.includes(path) && s.pending.has(path));
+      const named = kept.map((path) => ({ path, text: s.pending.get(path)! }));
+      missing.note = named.length || s.lostDocs.size ? missingNote(named, s.lostDocs.size) : null;
     }
     if (missing.note) s.recoveryNotes.push(missing.note);
     s.state = read.state;

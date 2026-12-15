@@ -64,6 +64,7 @@ describe('what the project last saved', () => {
     expect(isRecordedPath(PAGE)).toBe(true);
     for (const note of [BRIEF_FILE, TASKS_FILE, HANDOVER_FILE, AUTHORS_FILE]) expect(isRecordedPath(note)).toBe(true);
     expect(isRecordedPath('siteorigin/published.json')).toBe(false);
+    expect(isRecordedPath('siteorigin/assets.json')).toBe(false);
     expect(isRecordedPath('siteorigin/tasks.json.bak')).toBe(false);
     expect(isRecordedPath('siteorigin/components/hero/component.json')).toBe(true);
     expect(isRecordedPath('siteorigin/collections/posts/collection.json')).toBe(true);
@@ -584,7 +585,7 @@ describe('opening a project whose brief, to-do list, welcome note or author dire
     expect(await s.resolveConflict(AUTHORS_FILE, 'keep')).toEqual({
       ok: false,
       message:
-        'Keeping the author directory deleted would leave posts crediting authors it no longer has. Sam Harbour is still credited by “Opening hours”. Put the author directory back, then credit those to someone else before you remove the authors.'
+        'Keeping the author directory deleted would take away authors the site still credits. Sam Harbour is still credited by “Opening hours”. Put the author directory back, then credit those to someone else before you remove the authors.'
     });
     expect(held(s)).toEqual([AUTHORS_FILE]);
     expect(s.missingHeld()).toEqual([AUTHORS_FILE]);
@@ -610,6 +611,13 @@ describe('opening a project whose brief, to-do list, welcome note or author dire
     expect(tasks(s)).toEqual(['Photograph the winter menu', 'Orders for 36 people K132']);
     expect(s.missingHeld()).toEqual([TASKS_FILE]);
     expect(s.recoveryNotes.join(' ')).toContain('The to-do list was missing from the project folder when it opened');
+    await close(s);
+    // Left unsettled, the hold stands as saved: the page stays let go, and nothing is said of the list again.
+    s = await open(dir);
+    expect(held(s)).toEqual([TASKS_FILE]);
+    expect(s.state.pages.pg_menu).toBeUndefined();
+    expect(tasks(s)).toEqual(['Photograph the winter menu', 'Orders for 36 people K132']);
+    expect(s.recoveryNotes.join(' ')).not.toContain('to-do list');
   });
 
   it('holds none in a project that never had them', async () => {
