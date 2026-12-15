@@ -579,16 +579,16 @@ export async function runHelpBench(opts: HelpBenchOptions): Promise<HelpBenchRun
     const versions = JSON.parse((await runElectron(electron, ['-p', 'JSON.stringify(process.versions)'])).out) as HelpBenchRun['runtime'];
 
     const corpora: CorpusResult[] = [];
-    const corpus = async (name: string, articles: number, dir: string) => {
+    const corpus = async (name: string, dir: string) => {
       opts.progress?.(`${name}: ${opts.trials} trials of ${1 + opts.cycles} loads, then the checks`);
-      corpora.push(await runCorpus({ name, dir, work: join(work, name), electron, child, worker, opts }, articles));
+      corpora.push(await runCorpus({ name, dir, work: join(work, name), electron, child, worker, opts }));
     };
-    await corpus('skeleton', 0, built);
+    await corpus('skeleton', built);
     if (opts.articles) {
       const dir = join(work, 'larger-help');
       opts.progress?.(`compiling ${opts.articles} synthetic articles`);
       buildLargerHelp(opts.articles, join(work, 'larger-source'), dir);
-      await corpus('larger', opts.articles, dir);
+      await corpus('larger', dir);
     }
     const [cpu] = cpus();
     const { progress: _progress, ...options } = opts;
@@ -612,10 +612,15 @@ export async function runHelpBench(opts: HelpBenchOptions): Promise<HelpBenchRun
   }
 }
 
-async function runCorpus(
-  at: { name: string; dir: string; work: string; electron: string; child: string; worker: string; opts: HelpBenchOptions },
-  synthetic: number
-): Promise<CorpusResult> {
+async function runCorpus(at: {
+  name: string;
+  dir: string;
+  work: string;
+  electron: string;
+  child: string;
+  worker: string;
+  opts: HelpBenchOptions;
+}): Promise<CorpusResult> {
   const version = appVersion();
   const opened = await openHelp(at.dir, version);
   if (opened.status !== 'ok')
