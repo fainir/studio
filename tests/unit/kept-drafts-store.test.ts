@@ -4,8 +4,8 @@
  * every other's, the newest version of each draft only, and nothing that was dropped, even when an older write of it
  * arrives after the drop.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { promises as fsp, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { KeptDraftStore, keptDraftsKey, readDraft, type KeptProject } from '../../src/main/kept-drafts';
@@ -20,8 +20,21 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'kept-drafts-'));
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   rmSync(root, { recursive: true, force: true });
 });
+
+/** The project's file fails to be read, as a disk or a permission briefly withheld does, until `restore` is called. */
+const failReads = (call: 'readFile' | 'stat' = 'readFile', times = Infinity) => {
+  const file = join(root, `${keptDraftsKey(project)}.json`);
+  const real = fsp[call].bind(fsp) as (...a: unknown[]) => Promise<unknown>;
+  let failing = true;
+  const spy = vi.spyOn(fsp, call).mockImplementation(((path: unknown, ...rest: unknown[]) => {
+    if (failing && String(path) === file && times-- > 0) return Promise.reject(Object.assign(new Error('EIO: i/o error'), { code: 'EIO' }));
+    return real(path, ...rest);
+  }) as never);
+  return { restore: () => void (failing = false), spy };
+};
 
 describe('kept drafts on this computer', () => {
   it('keeps a draft where a store opened again finds it, as the app restarted after a crash does', async () => {
@@ -167,5 +180,88 @@ describe('kept drafts on this computer', () => {
     expect(readDraft({ ...draft('e1', 1), seq: 1.5 })).toBeNull();
     expect(readDraft({ ...draft('e1', 1), data: undefined })).toBeNull();
     expect(readDraft(null)).toBeNull();
+  });
+
+  describe('when its file cannot be read for a moment (#6495)', () => {
+    const kept = async () => {
+      await new KeptDraftStore(root).put(project, draft('heading', 3, 'Reef trip 578 — 日本語 🌊', 1));
+      return readFileSync(join(root, `${keptDraftsKey(project)}.json`), 'utf8');
+    };
+
+    for (const call of ['readFile', 'stat'] as const) {
+      it(`keeps the drafts it could not read when another is typed once the ${call} works again`, async () => {
+        await kept();
+        const fault = failReads(call);
+        const store = new KeptDraftStore(root);
+        expect(await texts(store)).toEqual([]);
+        fault.restore();
+        expect(await store.put(project, draft('text', 1, 'Take the last ferry 237.', 2))).toBe(true);
+        expect(await texts(new KeptDraftStore(root))).toEqual(['heading:Reef trip 578 — 日本語 🌊', 'text:Take the last ferry 237.']);
+      });
+    }
+
+    it('writes nothing over the file while it still cannot be read, and keeps both once it can', async () => {
+      const before = await kept();
+      const file = join(root, `${keptDraftsKey(project)}.json`);
+      const fault = failReads();
+      const store = new KeptDraftStore(root);
+      expect(await texts(store)).toEqual([]);
+      expect(await store.put(project, draft('text', 1, 'Take the last ferry 237.', 2))).toBe(false);
+      // Dropping the only draft it knows of removes no file it could not read.
+      await store.drop(project, 'text', 1);
+      expect(readFileSync(file, 'utf8')).toBe(before);
+      fault.restore();
+      expect(await store.put(project, draft('text', 2, 'Take the last ferry 237.', 2))).toBe(true);
+      expect(await texts(store)).toEqual(['heading:Reef trip 578 — 日本語 🌊', 'text:Take the last ferry 237.']);
+      expect(await texts(new KeptDraftStore(root))).toEqual(['heading:Reef trip 578 — 日本語 🌊', 'text:Take the last ferry 237.']);
+    });
+
+    it('offers the drafts again on the next listing once the file can be read', async () => {
+      await kept();
+      const fault = failReads();
+      const store = new KeptDraftStore(root);
+      expect(await texts(store)).toEqual([]);
+      fault.restore();
+      expect(await texts(store)).toEqual(['heading:Reef trip 578 — 日本語 🌊']);
+    });
+
+    it('offers the drafts at once when a single read fails', async () => {
+      await kept();
+      failReads('readFile', 1);
+      expect(await texts(new KeptDraftStore(root))).toEqual(['heading:Reef trip 578 — 日本語 🌊']);
+    });
+
+    it('never brings back a draft dropped while its file could not be read', async () => {
+      await kept();
+      const fault = failReads();
+      const store = new KeptDraftStore(root);
+      await store.drop(project, 'heading', 3);
+      fault.restore();
+      expect(await store.put(project, draft('text', 1, 'other', 2))).toBe(true);
+      expect(await texts(new KeptDraftStore(root))).toEqual(['text:other']);
+    });
+
+    it('takes a draft dropped while its file could not be read out of the file once it can be, without another change', async () => {
+      await kept();
+      const fault = failReads();
+      const store = new KeptDraftStore(root);
+      await store.drop(project, 'heading', 3);
+      fault.restore();
+      expect(await texts(store)).toEqual([]);
+      await store.settled();
+      expect(readdirSync(root)).toEqual([]);
+    });
+
+    it('keeps a newer version on disk than the one dropped while its file could not be read', async () => {
+      await new KeptDraftStore(root).put(project, draft('heading', 9, 'newest', 1));
+      const fault = failReads();
+      const store = new KeptDraftStore(root);
+      expect(await store.put(project, draft('heading', 2, 'stale', 2))).toBe(false);
+      await store.drop(project, 'heading', 2);
+      fault.restore();
+      expect(await texts(store)).toEqual(['heading:newest']);
+      await store.settled();
+      expect(await texts(new KeptDraftStore(root))).toEqual(['heading:newest']);
+    });
   });
 });
