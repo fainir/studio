@@ -668,6 +668,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     'OpenPanel',
     'Swetrix',
     'Vemetric',
+    'Seline',
     'Microsoft Clarity',
     'PostHog',
     'Clicky',
@@ -678,7 +679,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     'TikTok Pixel',
     'LinkedIn Insight Tag'
   ];
-  const COOKIELESS = ALL.slice(0, 15);
+  const COOKIELESS = ALL.slice(0, 16);
 
   it('says which purpose each service waits for once an advertising one is added, and how to ask where it loads at once (#5774)', async () => {
     const integrations = { googleAnalytics: { measurementId: 'G-AB12CD34EF' }, googleAds: { conversionId: 'AW-123456789' } };
@@ -735,7 +736,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
       'TikTok Pixel',
       'LinkedIn Insight Tag'
     ]);
-    expect(await regions()).toEqual(['Added 2', 'Available to add 22']);
+    expect(await regions()).toEqual(['Added 2', 'Available to add 23']);
     expect(await headings()).toEqual(['Visit counts without cookies', 'Heatmaps and recordings', 'Advertising and Google']);
   });
 
@@ -776,7 +777,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     ]);
     expect(await headings()).toEqual(['Advertising and Google']);
     // Nothing added, so only what is on offer is counted: what matches of all there is.
-    expect(await regions()).toEqual(['Available to add 6 of 24']);
+    expect(await regions()).toEqual(['Available to add 6 of 25']);
     await finds('umami', []);
     expect(await page.getByText('No services match “umami” in this category.').count()).toBe(1);
     await page.getByRole('button', { name: 'Show all services' }).click();
