@@ -352,7 +352,7 @@ Some sections are refused whatever they declare, for what their definition says 
 header and footer, store components, forms, blocks used inside sections, lists of the site's pages or posts, and media
 players. A section with no declaration is refused as not checked.
 
-To submit a section, in builder-themes:
+To submit a section, in studio-themes:
 
 1. **Read its code against what a managed design can do.** A design has elements, text, pictures, links, icons, lists
    shown by a repeat, options, styles for each size and state, UI state (tabs, steps, a switch, a disclosure) and
@@ -363,7 +363,7 @@ To submit a section, in builder-themes:
 2. **Print its declaration** from the theme's build output, with a checkout of this repository:
 
    ```sh
-   npm run check:rebuild -- ../builder-themes/dist/packs/<id> hero.split
+   npm run check:rebuild -- ../studio-themes/dist/packs/<id> hero.split
    ```
 
    Paste the line into the section's `component.json`, adding `refused` where it applies, and build the theme again. With

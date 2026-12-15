@@ -1,6 +1,6 @@
 /**
  * Releases of a theme other than Foundation that ship a real section of their own (#6330): the split heroes of
- * Broadsheet and Tenure, as siteorigin/builder-themes has them (`reviewed-sections/<theme>/`, taken from its commit
+ * Broadsheet and Tenure, as siteorigin/studio-themes has them (`reviewed-sections/<theme>/`, taken from its commit
  * 0ef7b4c659f079b01edab75ca1d560b3b34f63d3, each MIT-0: a theme's code and its manifest, unchanged). The two share the component ID
  * `hero.split` and nothing else: Broadsheet's is markup and styles, which a managed design can reproduce, and Tenure's
  * crossfades photographs on a timer behind a control that pauses them, which none can.

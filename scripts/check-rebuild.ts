@@ -4,7 +4,7 @@
  *
  *   npm run check:rebuild -- <release folder> [componentId …]
  *
- * The folder is a release as builder-themes builds one (`dist/packs/<id>/`) or as it is committed here: it is read as
+ * The folder is a release as studio-themes builds one (`dist/packs/<id>/`) or as it is committed here: it is read as
  * the app reads a development theme, so it needs no signature. Named sections are each shown with the declaration for
  * the code they have now; without names, every section is listed. Ends with an error while a declaration no longer
  * holds. It changes no file: the declaration is the reviewer's to paste.
