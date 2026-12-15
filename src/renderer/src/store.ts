@@ -61,6 +61,7 @@ import {
   isContainerScope,
   refKey,
   type ElementRef,
+  type ImageValue,
   type OwnerRef,
   type ProjectState,
   type StyleScope,
@@ -156,6 +157,7 @@ import {
 import { isRemoteOpening, liveDelivery } from '@shared/remote-snapshot';
 import type { RevealedItem, TypedText } from './lib/reveal';
 import { withoutAltReview, type AltReviewRecord } from './lib/alt-review-saved';
+import { withCarried, type CarriedAlt } from './lib/carried-alts';
 import type { StyleCopy } from './lib/style-copy';
 import type { LayerSet } from './lib/layer-set';
 import type { ElementLockClaim } from './lib/element-lock';
@@ -1390,6 +1392,8 @@ export interface State {
   keptSampleContent: string[];
   /** The image replacements whose alt text checks are unfinished, oldest first (LocalWorkspaceState.altReviews, lib/alt-review). */
   altReviews: AltReviewRecord[];
+  /** Pictures whose kept description is still to be checked, by field (LocalWorkspaceState.carriedAlts, lib/carried-alts). */
+  carriedAlts: CarriedAlt[];
   /**
    * The last time sample content was kept in Project health, for its Undo: the keys that keep added (none it already
    * had), what it says it did, and the opening it was in. Kept until undone, replaced by the next keep, or the project
@@ -1708,6 +1712,7 @@ const live = create<State>((set) => ({
   keptPublicUrl: null,
   keptSampleContent: [],
   altReviews: [],
+  carriedAlts: [],
   sampleKeep: null,
   healthRuleReceipt: null,
   sampleReview: null,
@@ -2652,6 +2657,20 @@ export function dropAltReview(entryId: string) {
   const s = getState();
   const next = withoutAltReview(s.altReviews, entryId);
   if (next.length !== s.altReviews.length) saveAltReviews(next);
+}
+
+/**
+ * Mark `value`, chosen in `field`, as a picture whose kept description is still to be checked (`on`), or checked, for
+ * the opening it was chosen in: saved with the project's workspace, so the Inspector asks again when it reopens (#6482).
+ */
+export function markCarriedAlt(field: string, value: ImageValue, on: boolean, workspaceKey: string | undefined) {
+  const s = getState();
+  if (!workspaceKey || s.snapshot?.workspaceKey !== workspaceKey) return;
+  const next = withCarried(s.carriedAlts, field, value, on);
+  if (next.length === s.carriedAlts.length && next.every((c, i) => c === s.carriedAlts[i])) return;
+  setState({ carriedAlts: next });
+  // A guest's marks, and a read-only opening's, are this opening's alone: neither keeps workspace state.
+  if (!s.snapshot?.readOnly && !isRemoteOpening(workspaceKey)) saveLocal({ carriedAlts: next });
 }
 
 function saveAltReviews(next: AltReviewRecord[]) {

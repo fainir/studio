@@ -3,7 +3,8 @@ import { ImageOff, Image as ImageIcon, TriangleAlert, ImagePlus, Upload } from '
 import type { ProjectState, ImageValue } from '@shared/types';
 import { copiesWrong } from '@shared/api';
 import { libraryAlt } from '@shared/asset-alt';
-import { useStore, api, type PendingEdit } from '../../store';
+import { useStore, api, markCarriedAlt, type PendingEdit } from '../../store';
+import { isCarried } from '../../lib/carried-alts';
 import { Tooltip } from '../../components/Tooltip';
 import { useLockedFields, useFieldHome, InfoTip, Field, DraftInput, SwitchRow } from '../../components/ui';
 import { TEXT_LIMITS } from '@shared/text-limits';
@@ -56,14 +57,6 @@ export function SiteImageField({
 
 /** A description written with AI is its own undo step, whatever was typed in the field a moment before. */
 const OWN_STEP: PendingEdit = { operations: [], separate: true };
-
-/** Images whose description was kept from the picture they replaced and not yet checked, by field, image and
- *  description: the flag outlives the editor (a list item closed and opened again) until the description is checked or
- *  changed, and belongs to the one field it was raised in. */
-const carriedDescriptions = new Set<string>();
-
-const carryKey = (x: ImageValue | null | undefined, project: string | undefined, field: string) =>
-  x?.assetId ? `${project ?? ''}\u0000${field}\u0000${x.assetId}\u0000${x.alt}` : '';
 
 /**
  * Image editor: one card holding the picture, its description and whether it is decorative. `title` puts the
@@ -153,25 +146,25 @@ export function ImageEditor({
   // when the image changed since (another window replaced it): then nothing builds on it (see commitDraft).
   const typedOn = useRef<ImageValue | null>(null);
   // A description carried over from the previous image may no longer be true; say so until it is checked or edited.
-  const [, redraw] = useState(0);
+  // The mark is kept with the project's workspace by field, picture and words, so it outlives this editor (a list item
+  // closed and opened again) and the opening (#6482), and belongs to the one field it was raised in.
   const project = snapshot?.workspaceKey;
   const field = home?.key ?? '';
-  const carried = carriedDescriptions.has(carryKey(v, project, field));
+  const carried = useStore((s) => isCarried(s.carriedAlts, field, v));
   // Said once when a pick keeps the old description, since the note appears away from where focus goes.
   const [carriedSaid, setCarriedSaid] = useState({ text: '', count: 0 });
-  const setCarried = (on: boolean, of: ImageValue = latest.current) => {
-    // A site image carries no description, and must never clear the flag another field has for the same picture.
-    if (plain) return;
-    const k = carryKey(of, project, field);
+  const sayCarried = (of: ImageValue) => {
     // A picture is chosen whenever a description is carried, so a field whose picture needs none says nothing of it.
-    if (on && !of.decorative && !whyFor.current && !carriedDescriptions.has(k))
+    if (!of.decorative && !whyFor.current)
       setCarriedSaid(
         (s) => announcementText('The alt text was kept from the previous image. Check it still describes this one.', s.count) ?? s
       );
-    if (!k) return;
-    if (on) carriedDescriptions.add(k);
-    else carriedDescriptions.delete(k);
-    redraw((n) => n + 1);
+  };
+  const setCarried = (on: boolean, of: ImageValue = latest.current) => {
+    // A site image carries no description, and must never clear the flag another field has for the same picture.
+    if (plain) return;
+    if (on && !isCarried(useStore.getState().carriedAlts, field, of)) sayCarried(of);
+    markCarriedAlt(field, of, on, project);
   };
   const pick = (id: string, suggestion?: string) => {
     const cur = latest.current;
@@ -241,6 +234,9 @@ export function ImageEditor({
           if (picture) return write({ assetId: a.id, alt: '' });
           const next = chosen(state, start, a.id, a.altSuggestion);
           carry = { on: next.carried, value: next.value };
+          // Marked as it is placed, for the field and opening the import began in, even when this card has closed
+          // meanwhile: the check is the placement's, and is asked again wherever it is shown next.
+          if (!plain) markCarriedAlt(field, next.value, next.carried, project);
           write(next.value);
           // A card no longer shown cannot know the placement's settings now (the name may have been turned off since),
           // so it still asks.
@@ -249,7 +245,7 @@ export function ImageEditor({
       });
       if (r.kind !== 'placed' || !alive.current) return;
       const placed = carry as { on: boolean; value: ImageValue } | null;
-      if (placed) setCarried(placed.on, placed.value);
+      if (placed?.on && !plain) sayCarried(placed.value);
       // Never from a field the author has moved to meanwhile, the description included; checked again when the
       // browser has closed, in case focus moved in between.
       const refocus = fromChooser();
