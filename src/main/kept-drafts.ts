@@ -184,7 +184,17 @@ export class KeptDraftStore {
     }
   }
 
-  /** Write the project's drafts as they are once the writes before have finished; none left removes its file. */
+  /** The oldest go first, beyond what one project keeps. */
+  private trim(k: Kept) {
+    for (const old of [...k.drafts.values()].sort((a, b) => a.at - b.at).slice(0, Math.max(0, k.drafts.size - this.limits.drafts)))
+      k.drafts.delete(old.id);
+  }
+
+  /**
+   * Write the project's drafts as they are once the writes before have finished; none left removes its file. The file is
+   * read again first and what it keeps that is not known here (it was missing or empty when first read and has come back
+   * since, #6551) is kept too, unless dropped: a file that cannot be read is not written over.
+   */
   private write(k: Kept): Promise<void> {
     k.dirty = true;
     k.pending++;
@@ -194,8 +204,17 @@ export class KeptDraftStore {
       // A later change's write, queued behind this one, writes the same: only the first of them does.
       if (!k.dirty) return;
       k.dirty = false;
-      const drafts = [...k.drafts.values()];
       try {
+        const found = await this.read(key, k.project);
+        if (!found) throw new Error('The kept drafts file could not be read.');
+        let added = false;
+        for (const d of found) {
+          if ((k.dropped.get(d.id) ?? -1) >= d.seq || (k.drafts.get(d.id)?.seq ?? -1) >= d.seq) continue;
+          k.drafts.set(d.id, d);
+          added = true;
+        }
+        if (added) this.trim(k);
+        const drafts = [...k.drafts.values()];
         if (!drafts.length) await fs.rm(this.file(key), { force: true });
         else
           await atomicWrite(this.file(key), JSON.stringify({ dir: k.project.dir, projectId: k.project.projectId, drafts }), {
@@ -247,9 +266,7 @@ export class KeptDraftStore {
     if ((k.drafts.get(d.id)?.seq ?? -1) >= d.seq || (k.dropped.get(d.id) ?? -1) >= d.seq) return false;
     k.drafts.delete(d.id);
     k.drafts.set(d.id, d);
-    // The oldest go first, beyond what one project keeps.
-    for (const old of [...k.drafts.values()].sort((a, b) => a.at - b.at).slice(0, Math.max(0, k.drafts.size - this.limits.drafts)))
-      k.drafts.delete(old.id);
+    this.trim(k);
     try {
       await this.write(k);
     } catch {
@@ -278,11 +295,9 @@ export class KeptDraftStore {
     // The file is read again before any change: the drop is applied to what it finds then.
     if (!k.ready) return;
     const d = k.drafts.get(id);
-    if (!d || d.seq > limit) {
-      // A write that failed before (taking a draft dropped meanwhile out of the file) is tried again.
-      if (!d && k.dirty) await this.write(k).catch(() => undefined);
-      return;
-    }
+    if (d && d.seq > limit) return;
+    // One not known here is written too: the file can have it (it came back since it was read, #6551), or a write that
+    // failed before, taking a draft dropped meanwhile out of the file, is tried again.
     k.drafts.delete(id);
     await this.write(k).catch(() => undefined);
   }
