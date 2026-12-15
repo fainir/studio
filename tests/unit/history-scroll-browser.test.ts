@@ -343,6 +343,15 @@ describe.skipIf(!browserInstalled)('Back and Forward on a smoothly scrolling sit
     expect(await frames()).toEqual([0, 0, 0, 0]);
   });
 
+  it('leaves the page where the site itself scrolls it once SvelteKit has put it back', async () => {
+    // Asked for right after the router's restore, before the navigation has settled.
+    await backShort(
+      `window.restores.push = function (one) { Array.prototype.push.call(this, one); scrollTo({ top: 0, behavior: 'instant' }); }`
+    );
+    await grow();
+    expect(await frames()).toEqual([0, 0, 0, 0]);
+  });
+
   it('leaves a page that reached the position as it is when it grows later', async () => {
     await scrollTo(2500);
     await page.evaluate("document.getElementById('to-other').click()");
