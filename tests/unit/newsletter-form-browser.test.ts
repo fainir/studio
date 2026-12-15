@@ -83,7 +83,7 @@ describe.skipIf(!browserInstalled)('a newsletter provider’s embedded form on t
     expect(errors).toEqual([]);
   });
 
-  async function open(props: Record<string, unknown>, asks = false, before?: (context: BrowserContext) => Promise<void>) {
+  async function open(props: Record<string, unknown>, asks = false, before?: (context: BrowserContext) => Promise<unknown>) {
     [asked, errors] = [[], []];
     context = await browser.newContext();
     context.setDefaultTimeout(5_000);
