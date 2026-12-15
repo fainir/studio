@@ -2229,9 +2229,7 @@ export class ProjectLifecycle {
     const different = replaces === undefined ? null : await differentProject(dir, replaces, separately);
     if (abort.signal.aborted) return { ok: false };
     if (different) return different;
-    const setup = await configHash(dir);
-    if (!(await isTrusted(dir, setup))) {
-      this.trustAsked.set(dir, setup);
+    if (!(await isTrusted(dir, await configHash(dir)))) {
       // The trust prompt names the project, so a manifest that cannot be read (a truncated copy, say) stops here.
       const manifest = await readManifestSummary(dir);
       trace('open', `not trusted: ${manifest.ok ? 'asking to trust it' : manifest.message}`);
@@ -2242,6 +2240,8 @@ export class ProjectLifecycle {
         wasTrusted(dir).then((was): TrustRequest['reason'] => (was ? 'changed' : 'new')),
         trustSummary(dir)
       ]);
+      // Read after the summary, so files changed while it was read are not trusted on what it says.
+      this.trustAsked.set(dir, await configHash(dir));
       // Chosen with Find folder…, trust is asked for this very project, not whatever the folder holds by then (#6371).
       const found = replaces !== undefined && manifest.projectId ? { projectId: manifest.projectId } : {};
       return { ok: false, needsTrust: { dir, name: manifest.name, reason, summary, ...(page ? { page } : {}), ...found } };
@@ -2329,7 +2329,6 @@ export class ProjectLifecycle {
       beforePublish: async (dir, staged) => {
         const at = canonicalDir(dir);
         await untrust(at);
-        this.trustAsked.delete(at);
         // Nor do the backups recorded for a project once in a folder by that name: this copy has none yet (#6439). They
         // go back should the copy not land there (a full disk, a cancel): that project may return to the folder (#6472),
         // even after the app stops before it knows (#6533).
@@ -2370,7 +2369,9 @@ export class ProjectLifecycle {
       this.context.send('projects:unpacking', null);
     }
     const unpacked = canonicalDir(dir);
-    return { ok: false, needsTrust: { dir: unpacked, name, reason: 'unpacked', summary: await trustSummary(unpacked) } };
+    const summary = await trustSummary(unpacked);
+    this.trustAsked.set(unpacked, await configHash(unpacked));
+    return { ok: false, needsTrust: { dir: unpacked, name, reason: 'unpacked', summary } };
   }
 
   /**
@@ -2599,7 +2600,9 @@ export class ProjectLifecycle {
           ok: false,
           message: `The project in "${dir}" was replaced by another one, so it was not opened. Choose its folder again.`
         };
-      if ((this.trustAsked.get(dir) ?? hash) !== hash)
+      // The folder asked about may also have become a link to another one, whose files were never shown.
+      const asked = this.trustAsked.get(opened);
+      if (asked !== undefined && (asked !== hash || dir !== opened))
         return { ok: false, message: `The setup files in "${dir}" changed, so it was not opened. Open it again to review them.` };
       await trust(dir, hash);
       return await this.openTrusted(dir, { replaces: opts.replaces, page: opts.page, project: opts.projectId });

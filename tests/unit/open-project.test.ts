@@ -333,6 +333,9 @@ describe('opening a project ZIP file (#263)', () => {
     expect(c.session).toBeNull();
     expect((await loadSettings()).recents.some((x) => x.dir.startsWith(parent))).toBe(false);
     expect(hash(zip)).toBe(before);
+    // A setup file changed while the prompt is up is not trusted with the rest (#6371).
+    writeFileSync(join(parent, 'cafe', 'vite.config.js'), 'export default {};');
+    expect(await c.trustAndOpen(join(parent, 'cafe'))).toEqual({ ok: false, message: expect.stringContaining('setup files') });
     // Cancelling the trust prompt keeps the working copy; opening it later asks again.
     expect((await c.open(join(parent, 'cafe'))).needsTrust).toEqual({
       dir: join(parent, 'cafe'),
