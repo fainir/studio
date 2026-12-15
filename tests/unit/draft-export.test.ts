@@ -10,6 +10,7 @@ import { BASELINE_SECURITY_HEADERS } from '@generator/host-redirects';
 import { icoImages } from './ico';
 import { editorView } from './editor-feed';
 import { partOf } from './controller-parts';
+import type { EditOperation } from '@shared/ops';
 
 const env = vi.hoisted(() => ({ userData: '', dialogs: 0, pick: null as null | (() => Promise<string>), builds: 0 }));
 vi.mock('electron', () => ({
@@ -158,6 +159,36 @@ describe('exporting a project with a draft', () => {
     expect(existsSync(join(dir, 'src/routes/winter/+page.svelte'))).toBe(true);
     expect(existsSync(join(dir, 'src/routes/winter-stock-preview/+page.svelte'))).toBe(true);
     expect(c.snapshot()!.state.pages.pg_winter01.draft).toBe(true);
+  });
+
+  it('#6504: calls scheduled entries what they are in the editable project’s notes, not drafts', async () => {
+    const dir = temp('project');
+    const scheduled = (entryId: string, title: string): EditOperation => ({
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId,
+      title,
+      draft: false,
+      publishAt: '2999-01-01T09:00:00Z'
+    });
+    const state = applyOperations(createStarterState('business', 'Bookshop', false), [
+      { type: 'collection.create', collectionId: 'posts' },
+      scheduled('en_spring01', 'Spring stock'),
+      scheduled('en_summer01', 'Summer stock')
+    ]).state;
+    await (await ProjectSession.create(dir, state)).close();
+    mkdirSync(join(dir, 'static/blog/spring-stock'), { recursive: true });
+    writeFileSync(join(dir, 'static/blog/spring-stock/index.html'), '<p>An older copy</p>');
+    const c = await open(dir);
+    const r = await c.exportSourceTo(join(temp('out'), 'handoff'));
+    expect(r.ok).toBe(true);
+    expect(r.warnings).toContainEqual(
+      expect.stringMatching(/^The scheduled entries (Spring|Summer) stock and (Spring|Summer) stock are kept in the project/)
+    );
+    expect(r.warnings).toContain(
+      'static/blog/spring-stock/index.html is served at /blog/spring-stock/, the address of the scheduled entry Spring stock, so a build of the exported project publishes it there. Remove or move the file before building.'
+    );
+    expect(r.warnings.filter((w) => /draft/i.test(w))).toEqual([]);
   });
 
   it('#4213: names a collection index it delivers with no published entry on it, until an entry is published', async () => {
