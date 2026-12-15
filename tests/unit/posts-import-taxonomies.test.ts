@@ -807,7 +807,11 @@ describe('the folder the author says a taxonomy’s archives were in (#6198)', (
     // /places/city/garden/ is an amenity's, and would be a neighbourhood's under a parent "city".
     expect((await asked('places', rule('amenity', 'places/city')))?.problem).toBe('It is the folder of the old site’s Amenities archives.');
     expect((await asked('areas', rule('amenity', 'places/city')))?.confirmed).toBe(true);
-    // No author's archive is two folders inside the authors'.
+    // An author's archive's later pages (/author/sam/page/2/) are theirs, and nothing else so deep is.
+    for (const paged of ['author/sam/page', 'Author/sam/Page'])
+      expect(rowOf(await planned({ neighbourhood: paged }), 'neighbourhood')?.problem).toBe(
+        'It is the folder of the old site’s author archives.'
+      );
     const deeper = await planned({ neighbourhood: 'author/sam/awards' });
     expect(rowOf(deeper, 'neighbourhood')).toMatchObject({ confirmed: true });
   });
@@ -824,7 +828,8 @@ describe('the folder the author says a taxonomy’s archives were in (#6198)', (
 
   it('checks only a folder’s form before the planner, which knows where the old site was', () => {
     expect(archiveFolderProblem('assets')).toBeNull();
-    expect(archiveFolderProblem('a//b')).not.toBeNull();
+    expect(archiveFolderProblem('a/b/c/d/e/f')).toBeNull();
+    for (const bad of ['a/b/c/d/e/f/g', 'a//b', 'area?x=1']) expect(archiveFolderProblem(bad), bad).not.toBeNull();
     expect(archiveFolderProblem('')).toBe('Write the folder alone, such as topics.');
   });
 

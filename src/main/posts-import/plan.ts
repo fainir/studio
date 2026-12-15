@@ -3791,9 +3791,11 @@ export function planPostImport(
       if (problem) return problem;
       const k = lower(old);
       // Another archive's folder, or one inside it whose archives' addresses name a term's parents.
+      // So is the folder of one archive's later pages (`author/sam/page`).
+      const paged = lower(`${home}/${folder.replace(/\/[^/]+\/page$/i, '')}/`);
       const within = (other: string, nested: boolean) => {
         const o = lower(`${home}/${other}/`);
-        return k === o || (nested && k.startsWith(o)) || (parented(g) && o.startsWith(k));
+        return k === o || paged === o || (nested && k.startsWith(o)) || (parented(g) && o.startsWith(k));
       };
       for (const what of ['category', 'tag', 'author'] as const) {
         const other = oldFolders?.[what];

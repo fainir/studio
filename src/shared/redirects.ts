@@ -318,7 +318,7 @@ export const oldArchiveFolder = (written: string): string =>
 
 /** Why `folder` (oldArchiveFolder) can't be one of an old site's, wherever that was installed, or null. The planner checks its whole address. */
 export const archiveFolderProblem = (folder: string): string | null =>
-  folder ? redirectSourceProblem(`/x/${folder}/x/`) : 'Write the folder alone, such as topics.';
+  folder ? redirectSourceProblem(`/x-${folder}/x/`) : 'Write the folder alone, such as topics.';
 
 /**
  * The library file the website serves at `address` (a picture's smaller copies included), compared as case-insensitive
