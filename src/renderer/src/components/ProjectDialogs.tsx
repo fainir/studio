@@ -2024,9 +2024,29 @@ function NewProjectForm({
         icon={<LayoutTemplate />}
         onClose={onClose}
         footer={
-          <button className="btn" onClick={onClose}>
-            Cancel
-          </button>
+          <>
+            {/* The other ways to start, at the footer's start, opposite Cancel: they start something, they narrow
+                nothing, so they stay out of the gallery's filters, in sight however far its designs are scrolled, and
+                cost the designs no room. */}
+            {((blankFrom && !website) || showcaseFrom) && (
+              <div className="np-foot-starts">
+                {blankFrom && !website && (
+                  <button type="button" className="btn" data-gallery-blank onClick={() => openStarter(blankFrom, 'blank')}>
+                    {blankWith ? `Start from a blank site with ${blankWith}` : 'Start from a blank site'}
+                  </button>
+                )}
+                {showcaseFrom && (
+                  <button type="button" className="btn" onClick={() => openStarter(showcaseFrom, 'showcase')}>
+                    {showcaseWith ? `Component showcase with ${showcaseWith}` : 'Component showcase'}
+                  </button>
+                )}
+              </div>
+            )}
+            <span className="spacer" />
+            <button className="btn" onClick={onClose}>
+              Cancel
+            </button>
+          </>
         }
       >
         {status}
@@ -2072,10 +2092,8 @@ function NewProjectForm({
             installing={gallery.installing}
             noneInstalled={gallery.noneInstalled}
             onOpen={openDesign}
-            onBlank={blankFrom ? () => openStarter(blankFrom, 'blank') : undefined}
-            onShowcase={showcaseFrom ? () => openStarter(showcaseFrom, 'showcase') : undefined}
-            blankWith={blankWith}
-            showcaseWith={showcaseWith}
+            total={gallery.offeredDesigns.length}
+            blankOffered={!!blankFrom}
             searchRef={searchRef}
             fresh={fresh}
             // The same controls as the Themes view's, so the two show one gallery: the Sort (a redesign keeps its own
