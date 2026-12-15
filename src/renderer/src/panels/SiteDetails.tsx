@@ -24,7 +24,7 @@ import { checkSiteUrl, publicUrl, siteMount } from '@shared/public-url';
 import { directionIn, isLanguageCode, siteLanguage, siteLanguageProblem } from '@shared/languages';
 import { inheritedSiteText, otherSiteLanguages, ownSiteTextFor, siteTextLanguage, SITE_TEXT_LIMITS } from '@shared/site-text';
 import { carrySiteName, siteDescriptionNote, siteNameNote, siteNameText } from '@shared/site-name';
-import { clearedHoursNote, clearingHoursNote, hoursCleared, publisherDetailNotes, type BusinessDetail } from '@engine/business-details';
+import { clearedHoursIn, clearedHoursNote, clearingHoursNote, publisherDetailNotes, type BusinessDetail } from '@engine/business-details';
 import {
   ADDRESS_PARTS,
   BUSINESS_TYPES,
@@ -256,15 +256,23 @@ const PROFILES_INFO =
   'Its pages elsewhere that say who it is, such as Instagram, Facebook, LinkedIn or YouTube, or its Google Business Profile.';
 const PROFILES_PLACEHOLDER = 'https://www.instagram.com/…';
 
-/** Remembers the opening hours an edit of the publisher clears, for Site details to name the pages left saying them. */
-function rememberClearedHours(patch: IdentityPatch): void {
-  const { snapshot, clearedHours } = useStore.getState();
-  const hours = snapshot && hoursCleared(snapshot.state.site, patch);
-  if (!hours) return;
-  const { workspaceKey } = snapshot;
-  const texts = clearedHours?.workspaceKey === workspaceKey ? clearedHours.texts : [];
-  if (!texts.includes(hours)) setState({ clearedHours: { workspaceKey, texts: [...texts, hours] } });
-}
+/**
+ * Remembers the opening hours each change of the project clears, for Site details to name the pages left saying them
+ * (#6528): read from the project before and after, so saves that queue behind one another each count, a refused one
+ * doesn't, and what is shown meanwhile makes no difference.
+ */
+useStore.subscribe((s, was) => {
+  const now = s.snapshot;
+  const before = was.snapshot;
+  if (!now || !before || now === before || now.workspaceKey !== before.workspaceKey) return;
+  if (now.state.site === before.state.site) return;
+  const found = clearedHoursIn(before.state, now.state);
+  if (!found) return;
+  const { workspaceKey } = now;
+  const earlier = s.clearedHours?.workspaceKey === workspaceKey ? s.clearedHours.cleared : [];
+  const places = [...new Set([...(earlier.find((c) => c.hours === found.hours)?.places ?? []), ...found.places])];
+  setState({ clearedHours: { workspaceKey, cleared: [...earlier.filter((c) => c.hours !== found.hours), { ...found, places }] } });
+});
 
 /**
  * Who publishes the site (shared/site-identity.ts), as its pages tell search engines and AI answer engines: its kind,
@@ -274,16 +282,12 @@ function rememberClearedHours(patch: IdentityPatch): void {
 function IdentityFields({
   state,
   workspaceKey,
-  onPatch: save
+  onPatch
 }: {
   state: ProjectState;
   workspaceKey?: string;
   onPatch: (patch: IdentityPatch) => unknown;
 }) {
-  const onPatch = (patch: IdentityPatch) => {
-    rememberClearedHours(patch);
-    return save(patch);
-  };
   const uid = useId();
   // A select is held by its place, as LockedFields asks of every control that is not a text field or a switch.
   const locked = useLockedFields();
@@ -296,26 +300,21 @@ function IdentityFields({
   // Where the sections, links and footer show each contact detail, which change with it (#1368).
   const shown = publisherDetailNotes(state);
   const shownAt = (detail: BusinessDetail) => shown[detail];
-  // The hours field emptied and not saved yet, and the hours cleared earlier that pages still say (#6528).
-  const [emptied, setEmptied] = useState<'openingHours' | 'hoursNote' | null>(null);
-  const hearHours = useCallback((field: 'openingHours' | 'hoursNote', empty: boolean) => {
-    setEmptied((was) => (empty ? field : was === field ? null : was));
-  }, []);
-  const hearPeriods = useCallback((text: string) => hearHours('openingHours', !text.trim()), [hearHours]);
-  const hearNote = useCallback((dirty: boolean, text: string) => hearHours('hoursNote', dirty && !text.trim()), [hearHours]);
-  const clearing = emptied && kind === 'LocalBusiness' ? clearingHoursNote(state, emptied) : undefined;
+  // An hours field emptied and not saved yet, and the hours cleared earlier that pages still say (#6528).
+  const [noPeriods, setNoPeriods] = useState(false);
+  const [noNote, setNoNote] = useState(false);
+  const hearPeriods = useCallback((text: string) => setNoPeriods(!text.trim()), []);
+  const hearNote = useCallback((dirty: boolean, text: string) => setNoNote(dirty && !text.trim()), []);
+  const warning = (note: string | undefined) =>
+    note && (
+      <span key={note} className="field-warning" role="status">
+        {note}
+      </span>
+    );
+  const clearingPeriods = noPeriods && warning(clearingHoursNote(state, 'openingHours'));
+  const clearingNote = noNote && warning(clearingHoursNote(state, 'hoursNote'));
   const cleared = useStore((s) => (s.clearedHours?.workspaceKey === workspaceKey ? s.clearedHours : null));
-  const leftNotes = (cleared?.texts ?? []).map((hours) => clearedHoursNote(state, hours)).filter((n) => n !== undefined);
-  const leftBehind = leftNotes.map((note) => (
-    <span key={note} className="field-warning" role="status">
-      {note}
-    </span>
-  ));
-  const clearingWarning = clearing && (
-    <span className="field-warning" role="status">
-      {clearing}
-    </span>
-  );
+  const leftBehind = (cleared?.cleared ?? []).map((c) => warning(clearedHoursNote(state, c))).filter(Boolean);
   return (
     <section className="ssv-card" aria-labelledby={`${uid}-identity`}>
       <h3 className="ssv-card-title" id={`${uid}-identity`}>
@@ -491,7 +490,7 @@ function IdentityFields({
             hint={
               <>
                 One period per line
-                {emptied === 'openingHours' && clearingWarning}
+                {clearingPeriods}
               </>
             }
             onText={hearPeriods}
@@ -509,9 +508,9 @@ function IdentityFields({
           <Field
             label="Hours note"
             hint={
-              (emptied === 'hoursNote' && clearing) || leftBehind.length ? (
+              clearingNote || leftBehind.length ? (
                 <>
-                  {emptied === 'hoursNote' && clearingWarning}
+                  {clearingNote}
                   {leftBehind}
                 </>
               ) : undefined

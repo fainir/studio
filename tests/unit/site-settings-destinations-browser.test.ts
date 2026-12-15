@@ -237,8 +237,8 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
       );
     /** Saves what the panel sends, as the project would, once there is something new. */
     let done = 0;
+    const sent = () => page.evaluate('window.calls.flatMap((c) => c.operations ?? [])') as Promise<EditOperation[]>;
     const land = async () => {
-      const sent = () => page.evaluate('window.calls.flatMap((c) => c.operations ?? [])') as Promise<EditOperation[]>;
       await expect.poll(async () => (await sent()).length).toBeGreaterThan(done);
       const all = await sent();
       state = applyOperations(state, all.slice(done)).state;
@@ -257,10 +257,10 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     await expect
       .poll(() => warning.allTextContents())
       .toEqual([expect.stringMatching(/^“Contact” will go on saying “By appointment only/)]);
-    expect(done).toBe(0);
     await noteField.press('Escape');
     await expect.poll(() => warning.count()).toBe(0);
     expect(await noteField.inputValue()).toBe(note);
+    expect(await sent()).toEqual([]);
 
     await noteField.fill('');
     await noteField.press('Tab');
@@ -275,6 +275,25 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     await expect
       .poll(() => warning.allTextContents())
       .toEqual([expect.stringContaining('Change that text to “Monday to Friday, 9am – 5pm” there')]);
+
+    // The periods cleared and then the note, emptied before the first save lands: warned of as it does, and after both.
+    state = applyOperations(createStarterState('business', 'Fold & Field', false), [
+      site({ kind: 'LocalBusiness', openingHours: ['Tu-Sa 10:00-16:00'], hoursNote: note })
+    ]).state;
+    await page.evaluate('window.__store.setState({ clearedHours: null })');
+    await show();
+    await expect.poll(() => warning.count()).toBe(0);
+    await hours.fill('');
+    await hours.press('Tab');
+    await noteField.fill('');
+    expect(await warning.count()).toBe(0);
+    await land();
+    await expect
+      .poll(() => warning.allTextContents())
+      .toEqual([expect.stringMatching(/^“Contact” will go on saying “By appointment only/)]);
+    await noteField.press('Tab');
+    await land();
+    await expect.poll(() => warning.allTextContents()).toEqual([expect.stringMatching(/^“Contact” still says “By appointment only/)]);
 
     // Another kind of publisher has no hours fields: said beside Published by.
     await page.locator('#site-identity-kind').selectOption('Organization');

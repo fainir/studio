@@ -990,7 +990,7 @@ export function publisherDetailNotes(state: ProjectState): Partial<Record<Busine
  * The opening hours the site would no longer have once `patch` is saved, as its pages show them: null when it has none
  * now, or still has some after it (a schedule left when the note goes, or a note when the schedule does).
  */
-export function hoursCleared(site: SiteDoc, patch: IdentityPatch): string | null {
+function hoursCleared(site: SiteDoc, patch: IdentityPatch): string | null {
   const hours = detailTexts(site).openingHours;
   if (!hours) return null;
   const next = patchIdentity(site.identity, patch, () => true);
@@ -1026,20 +1026,37 @@ export function clearingHoursNote(state: ProjectState, field: 'openingHours' | '
   return `${capitalized(whereList(places, Infinity))} will go on saying “${hours}” and stop following Site details. To change ${onePlace(places) ? 'it' : 'them'} too, ${instead}.`;
 }
 
+/** Opening hours cleared from Site details, as the pages showed them, and the places that followed them until then. */
+export interface ClearedHours {
+  hours: string;
+  places: string[];
+}
+
+const placeKey = (p: DetailPlace) => JSON.stringify([p.owner.kind, p.owner.id, p.node.id, p.prop, p.itemId, p.field]);
+
+/** The opening hours a change from `before` to `after` cleared, with the places left saying them; null when it cleared none. */
+export function clearedHoursIn(before: ProjectState, after: ProjectState): ClearedHours | null {
+  const hours = detailTexts(before.site).openingHours;
+  if (!hours || detailTexts(after.site).openingHours) return null;
+  const places = hoursPlaces(before, hours).map(placeKey);
+  return places.length ? { hours, places } : null;
+}
+
 /**
- * What is left of `hours`, opening hours cleared from Site details earlier (#6528): the places that still say them, and
- * how to have each follow Site details again. Undefined once none does, or the site has those hours again.
+ * What is left of opening hours cleared from Site details earlier (#6528): the places that followed them and still say
+ * them, and how to have each follow Site details again. Undefined once none does, or the site has those hours again.
  */
-export function clearedHoursNote(state: ProjectState, hours: string): string | undefined {
+export function clearedHoursNote(state: ProjectState, { hours, places: followed }: ClearedHours): string | undefined {
   const now = detailTexts(state.site).openingHours;
   if (now && says('openingHours', now, hours)) return undefined;
-  const places = hoursPlaces(state, hours);
+  const places = hoursPlaces(state, hours).filter((p) => followed.includes(placeKey(p)));
   if (!places.length) return undefined;
   const one = onePlace(places);
+  const again = one ? 'it follows again' : 'they follow again';
   const still = `${capitalized(whereList(places, Infinity))} still ${one ? 'says' : 'say'} “${hours}” and no longer ${one ? 'follows' : 'follow'} Site details.`;
-  if (now) return `${still} Change that text to “${now}” there, and ${one ? 'it follows' : 'they follow'} Site details again.`;
+  if (now) return `${still} Change that text to “${now}” there, and ${again}.`;
   return publishesLocalBusiness(state.site)
-    ? `${still} Put the same hours back here to have ${one ? 'it' : 'them'} follow again, then enter the new ones before clearing those.`
+    ? `${still} Undo to bring the hours back, or enter the new ones here and change that text to match them, and ${again}.`
     : `${still} Edit the text there if it is out of date.`;
 }
 
