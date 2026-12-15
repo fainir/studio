@@ -2154,7 +2154,7 @@ export const NEW_VERSION_JS = `/**
  * move to another page asks again. The editor's preview, which runs Vite's development server, never asks.
  */
 import { beforeNavigate, onNavigate } from '$app/navigation';
-import { updated } from '$app/state';
+import { navigating, updated } from '$app/state';
 
 // How long a move waits for the answer before it shows the page from what the browser has.
 const WAIT_MS = ${NEW_VERSION_WAIT_MS};
@@ -2175,18 +2175,24 @@ function newer(check) {
 }
 
 export function loadNewVersion() {
-	// The question asked as the latest move started, so it is answered while the page loads.
+	// The question asked as the latest move started, so it is answered while the page loads, and the move it is for:
+	// a move another callback cancels never lends its answer to the next.
 	let asked = null;
 
 	beforeNavigate((navigation) => {
-		asked = toAnotherPage(navigation) ? updated.check() : null;
+		asked = toAnotherPage(navigation) ? { complete: navigation.complete, answer: updated.check() } : null;
 	});
 
 	onNavigate(async (navigation) => {
-		const check = asked;
-		asked = null;
+		let answer = null;
+		if (asked?.complete === navigation.complete) {
+			answer = asked.answer;
+			asked = null;
+		}
 		if (!toAnotherPage(navigation)) return;
-		if (!(await newer(check ?? updated.check()))) return;
+		if (!(await newer(answer ?? updated.check()))) return;
+		// The visitor has moved on meanwhile (Back, or another link): that move asks for itself, and loads its own page.
+		if (navigating.complete !== navigation.complete) return;
 		// The address is already the next page's: SvelteKit has put it in the browser's history. Without the history
 		// entry's SvelteKit state, the page loads as a new visit, at its top or at the section its address names,
 		// rather than where the page being left was scrolled to, which SvelteKit keeps for that entry as it unloads.
