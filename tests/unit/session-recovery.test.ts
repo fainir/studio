@@ -959,7 +959,7 @@ describe('an interrupted AI change whose checkpoint cannot be read as the projec
       writeFileSync(join(dir, MARKER), cut(whole));
       const again = await reopen(dir);
       // The record is left as it is, the run is not taken for finished, and nothing more is saved meanwhile.
-      expect(existsSync(join(dir, MARKER))).toBe(true);
+      expect(readFileSync(join(dir, MARKER), 'utf8')).toBe(cut(whole));
       expect(read(dir, SITE).name).toBe('Draft name');
       expect(again.saveUnfinished).toBe(true);
       expect(again.recoveryNotes.join(' ')).toMatch(/could not be read/);
@@ -1001,6 +1001,7 @@ describe('an interrupted AI change whose checkpoint cannot be read as the projec
     expect(readFileSync(join(dir, MARKER), 'utf8')).toBe(whole);
     expect(read(dir, SITE).name).toBe('Draft name');
     expect((await again.retrySave()).ok).toBe(true);
+    expect(again.saveUnfinished).toBe(false);
     expect(read(dir, SITE).name).toBe('Persist');
     expect(existsSync(join(dir, MARKER))).toBe(false);
     expect(again.state.pages[home].seo.description).toBe('Mine');
@@ -1088,6 +1089,7 @@ describe('an interrupted AI change whose checkpoint cannot be read as the projec
     expect(read(dir, SITE).name).toBe('AI name');
     expect(again.historyInfo().entries.find((e) => e.runId === 'run_done')?.applied).toBe(true);
     expect(existsSync(join(dir, MARKER))).toBe(false);
+    expect(existsSync(join(dir, '.siteorigin/journal.json'))).toBe(false);
   });
 
   it('changes none of its files until every one can be rolled back, so its documents stay in step', async () => {
