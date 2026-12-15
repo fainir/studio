@@ -452,6 +452,7 @@ const MARKS: Readonly<Record<IntegrationId, string>> = {
   openpanel: 'OP',
   swetrix: 'SW',
   vemetric: 'VM',
+  clicky: 'CK',
   pinterestTag: 'PT',
   tiktokPixel: 'TT',
   linkedinInsight: 'LI'

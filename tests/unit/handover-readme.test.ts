@@ -235,6 +235,18 @@ describe('the handover section of an exported README', () => {
     expect(text).not.toContain('AbCdEf0123456789');
   });
 
+  it('lists Clicky when added, with its cookies, without its site ID (#5764)', () => {
+    const s = handoverSite();
+    expect(projectHandover(s, trees(s))).not.toContain('Clicky');
+    s.site.integrations = { clicky: { siteId: '101234567' } };
+    const line = '- Clicky: the service’s own account holds the data; it uses cookies unless visitor privacy is on in its own preferences';
+    expect(projectHandover(s, trees(s))).toContain(`${line}\n`);
+    s.site.privacyConsent = true;
+    const text = projectHandover(s, trees(s));
+    expect(text).toContain(`${line}; it sets cookies, and loads only after a visitor agrees\n`);
+    expect(text).not.toContain('101234567');
+  });
+
   it('lists Cabin Analytics when added (#5758)', () => {
     const s = handoverSite();
     expect(projectHandover(s, trees(s))).not.toContain('Cabin');

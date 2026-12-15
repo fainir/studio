@@ -357,6 +357,7 @@ describe('the analytics services', () => {
       'openpanel',
       'swetrix',
       'vemetric',
+      'clicky',
       'pinterestTag',
       'tiktokPixel',
       'linkedinInsight'
@@ -677,6 +678,7 @@ describe('what Site settings says of an added service (#3616)', () => {
       openpanel: { service: 'https://dashboard.openpanel.dev/', setting: 'https://openpanel.dev/docs/sdks/script' },
       swetrix: { service: 'https://swetrix.com/', setting: 'https://swetrix.com/docs/install-script' },
       vemetric: { service: 'https://app.vemetric.com/', setting: 'https://vemetric.com/docs/sdks/html-script' },
+      clicky: { service: 'https://clicky.com/user/', setting: 'https://clicky.com/help/custom' },
       pinterestTag: {
         service: 'https://ads.pinterest.com/',
         setting: 'https://help.pinterest.com/en/business/article/install-the-pinterest-tag'
@@ -1586,8 +1588,14 @@ describe('telling a service of each page a visitor moves to (#3607)', () => {
         googleAnalytics: { measurementId: 'G-AB12CD34EF' }
       })
     );
-    // GoatCounter, Matomo, Swetrix and the Pinterest Tag alone ask, and none is added here.
-    expect(INTEGRATIONS.filter((i) => i.pageChanges).map((i) => i.id)).toEqual(['goatcounter', 'matomo', 'swetrix', 'pinterestTag']);
+    // GoatCounter, Matomo, Swetrix, Clicky and the Pinterest Tag alone ask, and none is added here.
+    expect(INTEGRATIONS.filter((i) => i.pageChanges).map((i) => i.id)).toEqual([
+      'goatcounter',
+      'matomo',
+      'swetrix',
+      'clicky',
+      'pinterestTag'
+    ]);
     expect(tellsPageChanges(s.site)).toBe(false);
     const files = generateProject(s);
     expect(files.has(PAGE_CHANGES)).toBe(false);
@@ -1665,7 +1673,7 @@ describe('finding a service', () => {
     expect(found('')).toHaveLength(INTEGRATIONS.length);
     expect(found('ga')).toEqual(['googleAnalytics']);
     expect(found('Self-Host')).toEqual(['plausible', 'umami', 'rybbit', 'goatcounter', 'matomo', 'openpanel', 'swetrix']);
-    expect(found('heatmaps')).toEqual(['clarity', 'posthog']);
+    expect(found('heatmaps')).toEqual(['clarity', 'posthog', 'clicky']);
     expect(found('piwik')).toEqual(['matomo']);
     expect(found('adwords')).toEqual(['googleAds']);
     expect(found('web vitals cloud')).toEqual(['cloudflare']);
