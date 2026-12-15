@@ -21,7 +21,8 @@ export function entryKeptFiles(state: ProjectState, collection: Collection, entr
   const picture = (id: string) => {
     const a = asset(id);
     if (a?.kind !== 'image') return;
-    for (const file of [a.file, ...(a.variants ?? []).map((v) => v.file)]) if (typeof file === 'string') out.add(file);
+    for (const file of [a.file, ...(Array.isArray(a.variants) ? a.variants : []).map((v) => v?.file)])
+      if (typeof file === 'string') out.add(file);
   };
   const recording = (id: string | undefined) => {
     const a = id ? asset(id) : undefined;

@@ -2,7 +2,10 @@
  * The starter's own collection entries in the sample content review (#6443): each one the website would still publish as
  * the kit wrote it, by a page of its own or by the files its fields keep, and none once it is changed, drafted or gone.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { AssetRecord, Collection, EntryDoc, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
@@ -15,8 +18,12 @@ import { validateState, type Diagnostic } from '@pipeline/validate';
 import { isSampleFinding, keptSampleKey, samplePlace, withoutKeptSamples } from '@pipeline/sample-content';
 import { starterEntryMarks } from '@shared/starter-entries';
 import { diagnosticHandoff } from '@shared/seoHandoff';
+import { ProjectSession } from '../../src/main/project/session';
 import { destinationForDiagnostic } from '../../src/renderer/src/lib/destinations';
 import { sampleInventory } from '../../src/renderer/src/lib/sample-review';
+
+const dirs: string[] = [];
+afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
 
 const run = (s: ProjectState, ...ops: unknown[]) => applyOperations(s, ops as EditOperation[]).state;
 const journal = (images = true) => createStarterState('journal', 'Kitchen notes', images);
@@ -100,8 +107,10 @@ describe('the starter’s entries with a page of their own', () => {
       entryId: a.id,
       publishedAt: '2026-01-02',
       slug: 'another-address',
-      terms: {}
+      terms: { categories: [], tags: [] }
     });
+    expect(a.terms?.categories?.length).toBeGreaterThan(0);
+    expect(again.collections.journal.entries[a.id].terms?.categories ?? []).toEqual([]);
     expect(named(again)).toHaveLength(3);
   });
 });
@@ -127,9 +136,31 @@ describe('an entry rewritten by a change made elsewhere', () => {
     expect(named(run(s, { ...own, title: 'Ours' }, { type: 'asset.replace', assetId: photo, withAssetId: 'a_mine' }))).not.toContain(
       'Ours'
     );
+    expect(named(run(s, { type: 'asset.replace', assetId: photo, withAssetId: 'a_mine' }, { ...own, title: 'Ours' }))).not.toContain(
+      'Ours'
+    );
     // One the author had changed is never taken for the starter's by a later change.
     const ours = run(s, { type: 'entry.update', collectionId: 'journal', entryId: kitchen.id, title: 'Ours' });
     expect(named(run(ours, { type: 'asset.replace', assetId: photo, withAssetId: 'a_mine' }))).not.toContain('Ours');
+  });
+
+  it('stays named in a saved version restored after the change that rewrote it was undone', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'so-starter-entries-'));
+    dirs.push(dir);
+    const start = journal();
+    start.assets.assets.a_mine = { ...start.assets.assets[photo], id: 'a_mine' };
+    const session = await ProjectSession.create(dir, start);
+    const operations: EditOperation[] = [{ type: 'asset.replace', assetId: photo, withAssetId: 'a_mine' }];
+    expect(await session.apply({ operations }, { label: 'Replace everywhere' })).toMatchObject({ ok: true });
+    const saved = await session.saveVersion('With our kitchen');
+    expect(saved, JSON.stringify(saved)).toMatchObject({ ok: true });
+    expect(await session.undo()).toMatchObject({ ok: true });
+    expect(post(session.state, KITCHEN).featuredImage).toBe(photo);
+    expect(named(session.state)).toHaveLength(3);
+    const restored = await session.restoreVersion(saved.id!, session.revision);
+    expect(restored, JSON.stringify(restored)).toMatchObject({ ok: true });
+    expect(post(session.state, KITCHEN).featuredImage).toBe('a_mine');
+    expect(named(session.state)).toHaveLength(3);
   });
 
   it('leaves the marks as they are when a change rewrites no entry', () => {
@@ -150,6 +181,14 @@ describe('an entry rewritten by a change made elsewhere', () => {
         .map((e) => e.title)
         .sort()
     );
+    // One deleted from the old site says nothing of the new kit's own entry of that ID.
+    const emptied = structuredClone(from);
+    delete emptied.collections.journal;
+    const fresh = journal(false);
+    const [first] = posts(fresh);
+    emptied.manifest = { ...emptied.manifest, starterEntries: { [first.id]: ['another kit’s'] } };
+    carryOver(fresh, emptied, () => new Set());
+    expect(named(fresh)).toHaveLength(3);
     const published = publicationState(run(edited, { type: 'entry.update', collectionId: 'journal', entryId: b.id, draft: true }));
     expect(named(published)).toHaveLength(1);
     expect(Object.keys(published.manifest.starterEntries!)).not.toContain(b.id);
@@ -213,6 +252,12 @@ describe('the starter’s entries with no page of their own', () => {
     const draft = run(s, { type: 'entry.update', collectionId: 'projects', entryId: 'en_saltmarsh1', draft: true });
     expect(publishedGalleryFiles(draft).size).toBe(2);
     expect(named(draft)).toEqual(['Harbour Trust']);
+  });
+
+  it('names the rest when a picture’s record is damaged', () => {
+    const s = structuredClone(projects());
+    (s.assets.assets.a_one as unknown as { variants: unknown }).variants = { broken: true };
+    expect(named(s).sort()).toEqual(['Harbour Trust', 'Saltmarsh Press']);
   });
 
   it('stays named when the collection’s fields change, and not when its own rows do', () => {

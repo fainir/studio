@@ -82,8 +82,10 @@ export function carriedStarterEntries(
 
 /**
  * The marks another project made from `before`'s entries starts with (a redesign, a publication): those of the entries
- * it has, and none of one left behind.
+ * it has, and none of one left behind, or gone from `before` (the other's entry of that ID is its own).
  */
 export function handedStarterEntries(before: ProjectState, after: ProjectState): Marks {
-  return Object.fromEntries(Object.entries(carriedStarterEntries(before, after) ?? {}).filter(([id]) => entryOf(after, id)));
+  return Object.fromEntries(
+    Object.entries(carriedStarterEntries(before, after) ?? {}).filter(([id]) => entryOf(before, id) && entryOf(after, id))
+  );
 }
