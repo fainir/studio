@@ -187,9 +187,24 @@ export function generatedWithSources(projected: ProjectState, live: ProjectState
 /** The project as it is published (publicationState): kept in the engine, for the script a publication runs (#5510). */
 export { publicationState };
 
-/** The text of `state`'s canonical documents other than its library's, where a record in use is named by its ID. */
+/**
+ * The text of `state`'s canonical documents other than its library's, where a record in use is named by its ID. The
+ * sample pictures a starter gave the project (`starterSite.pictures`, by asset ID) are bookkeeping, never a use (#6514).
+ */
 const namingDocsText = (state: ProjectState) =>
-  [...stateToDocs({ ...state, assets: { ...state.assets, assets: {} } })].map(([, t]) => t).join('\n');
+  [...stateToDocs({ ...withStarterPictures(state, new Set()), assets: { ...state.assets, assets: {} } })].map(([, t]) => t).join('\n');
+
+/** `state` with its starter's record of sample pictures (`starterSite.pictures`) holding only those `ids` names. */
+function withStarterPictures(state: ProjectState, ids: ReadonlySet<string>): ProjectState {
+  const mark = state.manifest.starterSite;
+  const pictures = mark?.pictures;
+  if (!mark || !pictures || typeof pictures !== 'object') return state;
+  const kept = Object.fromEntries(Object.entries(pictures).filter(([id]) => ids.has(id)));
+  if (Object.keys(kept).length === Object.keys(pictures).length) return state;
+  const { pictures: _pictures, ...rest } = mark;
+  void _pictures;
+  return { ...state, manifest: { ...state.manifest, starterSite: Object.keys(kept).length ? { ...rest, pictures: kept } : rest } };
+}
 
 /**
  * `state`'s library as the publication has it: the records its other canonical documents name (a page's picture, an
@@ -220,7 +235,8 @@ export async function libraryAsShipped(dir: string, state: ProjectState, { keepG
     assets[id] =
       shipped && (shipped.length !== a.bytes || sha(shipped) !== a.hash) ? { ...a, bytes: shipped.length, hash: sha(shipped) } : a;
   }
-  return { ...state, assets: { ...state.assets, assets } };
+  // The starter's record of its sample pictures keeps only those the publication has (#6514).
+  return withStarterPictures({ ...state, assets: { ...state.assets, assets } }, new Set(Object.keys(assets)));
 }
 
 /**
