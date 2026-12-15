@@ -6232,12 +6232,8 @@ function linksOfSite(state: ProjectState): SiteLink[] {
   return out;
 }
 
-/**
- * A draft link in words an author can find it by: where it is (the page or Header/Footer, and the component holding
- * it), the words on it, and the draft it goes to. "Feature cards on Home: “See the winter stock” goes to Winter stock
- * preview (/winter-stock-preview/)".
- */
-export function describeDraftLink(state: ProjectState, l: DraftLink): string {
+/** Where a draft link is: the page or Header/Footer, and the component holding it there. */
+export function draftLinkPlace(state: ProjectState, l: DraftLink): string {
   const layout = l.owner.kind === 'template' || l.owner.kind === 'archive' ? state.collections[l.owner.id] : undefined;
   const archive = l.owner.kind === 'archive';
   const tree =
@@ -6261,7 +6257,16 @@ export function describeDraftLink(state: ProjectState, l: DraftLink): string {
           ? `${entry.entry.title} (${entry.collection.settings.name})`
           : (state.pages[l.owner.id]?.title ?? 'A page');
   const node = tree?.nodes[l.nodeId];
-  const where = node && node.kind === 'instance' ? `${displayName(state, node)} on ${place}` : place;
+  return node && node.kind === 'instance' ? `${displayName(state, node)} on ${place}` : place;
+}
+
+/**
+ * A draft link in words an author can find it by: where it is (the page or Header/Footer, and the component holding
+ * it), the words on it, and the draft it goes to. "Feature cards on Home: “See the winter stock” goes to Winter stock
+ * preview (/winter-stock-preview/)".
+ */
+export function describeDraftLink(state: ProjectState, l: DraftLink): string {
+  const where = draftLinkPlace(state, l);
   const draft = draftTarget(state, l);
   const to = draft ? `${draft.title} (${draft.route}${l.anchor ? `#${l.anchor}` : ''})` : 'a draft page';
   const waiting = scheduledTarget(state, l);
