@@ -3513,6 +3513,8 @@ export interface PostImportPreviewPost {
   draftReason?: string;
   /** A WordPress post published on the old site, with or without a password. */
   wasLive?: true;
+  /** How many comments readers could see under it on the old WordPress site (#6284), none of which come in. Absent for none. */
+  comments?: number;
   route: string;
   /** The slug it had, when it takes a numbered one because its address is taken. */
   wantedSlug?: string;
@@ -3595,6 +3597,8 @@ export interface PostImportPreviewPage {
   draftHere?: boolean;
   /** Why a page published at the source arrives as a draft. */
   draftReason?: string;
+  /** How many comments readers could see under it on the old site, as a post's. */
+  comments?: number;
   /** The address it had on the old site. */
   oldPath?: string;
   /** That old address, which `route` is not, kept working: it sends visitors to `route`. */
@@ -3936,6 +3940,12 @@ export interface PostImportPreview {
   authors?: PostImportAuthors;
   /** What is not imported at all. */
   skipped: string[];
+  /**
+   * What the posts' and pages' own `comments` don't say of the old site's comments (#6284): those on the page that
+   * listed its latest posts (`postsPage`), which has no page here, and whether the source doesn't say how many there
+   * are (`unknown`), as a database dump made without its comments. Absent for neither.
+   */
+  readerComments?: { postsPage?: { title: string; comments: number }; unknown?: true };
   /**
    * A plain website's own files (#4562), added to Assets with its pages: its stylesheets (by their paths in the
    * folder), kept together in one ZIP file, since the pages take the theme's design; and how many fonts and pictures
@@ -4405,6 +4415,8 @@ export interface SheetOmission {
 export interface PostImportDestination {
   kind: 'post' | 'page';
   id: string;
+  /** The collection a post went into, when not the one imported into: its language's (#6313). */
+  collectionId?: string;
   title: string;
   /** A page's address on the site (#5953). */
   route?: string;
@@ -4431,6 +4443,17 @@ export interface PostImportPictureLeft {
   featuredIn?: string[];
   /** Those of `in` whose text shows it, by `kind:id`: a post can have it as both. */
   textIn?: string[];
+}
+
+/**
+ * A post or page whose readers' comments stayed on the old WordPress site (#6284): how many there are, and the address
+ * (`was`) it had there. `at` opens it here; the old posts page, which the collection's index took the place of, has none.
+ */
+export interface PostImportThread {
+  title: string;
+  comments: number;
+  was?: string;
+  at?: PostImportDestination;
 }
 
 /** Posts imported (see commitPostImport), with the history entry that undoes them. */
@@ -4464,6 +4487,8 @@ export interface PostImportResult {
    * the receipt keeps them on the list of what is left to do.
    */
   checks?: Array<PostImportDestination & { notes: string[] }>;
+  /** Each post and page imported or updated whose readers' comments were left behind (#6284). Absent for none. */
+  readerComments?: PostImportThread[];
   /** How many old addresses the import kept working as redirects in Site settings (#3779). */
   redirects?: number;
   /** The WordPress menus put in place of the header's and footer's own links (#3706), by name. */

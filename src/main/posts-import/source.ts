@@ -220,6 +220,8 @@ export interface SourcePost {
   draftReason?: string;
   /** A WordPress post published on the old site, with or without a password: the review says so of those kept as drafts. */
   wasLive?: true;
+  /** How many comments readers could see under it on the old site (#6284), none of which the import brings. */
+  comments?: number;
   /** Its author's name, for a source that gives one (WordPress): never an email address. */
   author?: string;
   /**
@@ -297,6 +299,8 @@ export interface SourcePage {
   postId?: string;
   /** Its text could not be read, so it arrives as a draft with none. */
   unread?: boolean;
+  /** How many comments readers could see under it on the old site (SourcePost.comments). */
+  comments?: number;
   /** Its title in the export, as the report names it. */
   from: string;
   title: string;
@@ -628,9 +632,11 @@ export interface ParsedSource {
   /**
    * The page that listed a WordPress site's latest posts (`page_for_posts`, #4102), which only its database names, by
    * its ID and its old address (none for a site whose addresses are queries): left out of its pages, as the
-   * collection's index is that page here.
+   * collection's index is that page here. `thread`: its title and how many comments readers left on it (#6284).
    */
-  postsPage?: { id: string; oldPath?: string };
+  postsPage?: { id: string; oldPath?: string; thread?: { title: string; comments: number } };
+  /** A WordPress database that doesn't say how many comments its posts and pages have (WordPressSite.commentsUnread). */
+  commentsUnread?: true;
   /**
    * The published pages of a WordPress export read with its pages that its author may name as the one that listed the
    * site's latest posts (#6127), which an export doesn't name: each by its ID, title and old address. `chosen`: the one

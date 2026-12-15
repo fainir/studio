@@ -610,7 +610,7 @@ export async function wordpressSource(
         ? chosenPostsPage
         : '';
   /** That page, published, which the collection's index takes the place of, with its title for the report. */
-  let postsPage: { id: string; oldPath?: string } | undefined;
+  let postsPage: ParsedSource['postsPage'];
   let postsPageTitle: string | undefined;
   const postsPageWords: string[] = [];
   /** The pages an export offers the author to name as its posts page (#6127). */
@@ -988,8 +988,13 @@ export async function wordpressSource(
       // Two items with its ID: neither comes in as a page. An export's author named the first; a database, as before, the last.
       if (!postsPage || options) {
         const oldPath = oldPathOf(item.link, siteOrigin);
-        postsPage = { id: postsPageId, ...(oldPath ? { oldPath } : {}) };
         postsPageTitle = htmlToPlain(item.title.slice(0, FIELD_CHARS)) || 'Untitled page';
+        postsPage = {
+          id: postsPageId,
+          ...(oldPath ? { oldPath } : {}),
+          // Its readers' comments are left behind with it, though no page here is its own (#6284).
+          ...(item.comments ? { thread: { title: postsPageTitle, comments: item.comments } } : {})
+        };
         // The index has no sharing words of its own, so the ones the old page had are told, to be written again (#6162).
         const { seo, notes } = wordpressSeo(item.meta, seoItem(item, postsPageTitle), item.link, siteOrigin, site.seoPlugin);
         noteAioseo(item.meta);
@@ -1723,6 +1728,7 @@ export async function wordpressSource(
         // Who wrote it is known even when its text is not: a new draft of it is credited to them.
         ...credit(item.author),
         ...(status.live ? { wasLive: true as const } : {}),
+        ...(item.comments ? { comments: item.comments } : {}),
         ...shared.keys,
         ...custom,
         ...(search.seo ? { seo: search.seo } : {}),
@@ -1779,6 +1785,7 @@ export async function wordpressSource(
               ? { draftReason: read.draftReason }
               : {}),
       ...(status.live ? { wasLive: true as const } : {}),
+      ...(item.comments ? { comments: item.comments } : {}),
       ...credit(login),
       ...(() => {
         // The entry's excerpt may be the teaser; a placeholder takes only the one the author wrote. Never one from a
@@ -1853,6 +1860,7 @@ export async function wordpressSource(
       ...(/^[1-9]\d{0,19}$/.test(parent) ? { parent: `wp:${parent}` } : {}),
       ...(Number.isSafeInteger(menuOrder) && menuOrder ? { menuOrder } : {}),
       ...(failed ? { unread: true as const } : {}),
+      ...(item.comments ? { comments: item.comments } : {}),
       from: title,
       title,
       slug: decodeSlug(item.slug.slice(0, 400)),
@@ -2039,7 +2047,8 @@ export async function wordpressSource(
     ...(menuRead.menus.length ? { menus: menuRead.menus } : {}),
     skipped: out,
     ...(settings ? { settings } : {}),
-    ...(site.readNote ? { readNote: site.readNote } : {})
+    ...(site.readNote ? { readNote: site.readNote } : {}),
+    ...(site.commentsUnread ? { commentsUnread: true as const } : {})
   };
 }
 
@@ -2156,6 +2165,7 @@ export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'
     ...(site.seoPlugin ? { seoPlugin: site.seoPlugin } : {}),
     ...(site.pageBuilders ? { pageBuilders: { ...site.pageBuilders } } : {}),
     ...(site.aioseoUnread ? { aioseoUnread: true as const } : {}),
+    ...(site.commentsUnread ? { commentsUnread: true as const } : {}),
     terms: site.terms
       .filter(
         (t) =>

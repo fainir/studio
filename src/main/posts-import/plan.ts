@@ -343,6 +343,8 @@ export interface PlannedPost {
   draftReason?: string;
   /** It was published on the old site (see SourcePost). */
   wasLive?: true;
+  /** How many comments readers left under it, none of them brought (see SourcePost). */
+  comments?: number;
   /** Its byline (#4334), as its entry is credited: absent for no one. */
   credits?: EntryAuthorCredit[];
   /** The day the source says it was last revised. */
@@ -410,6 +412,8 @@ export interface PlannedPage {
   route: string;
   /** The language it is written in, when its source declares one that isn't the one it would be in here (#5980). */
   language?: string;
+  /** How many comments readers left under it, none of them brought (see SourcePage). */
+  comments?: number;
   /** The address it had on the old site. */
   oldPath?: string;
   /** That old address, which its route is not, kept working for it. */
@@ -555,6 +559,10 @@ export interface PostImportPlan {
      * the collection has an index to take its place, or one is named.
      */
     postsPageOffer?: ParsedSource['postsPageOffer'];
+    /** The old posts page's own comments (#6284), left behind with the page: the collection's index takes its place. */
+    postsPageThread?: { title: string; comments: number; oldPath?: string };
+    /** See ParsedSource.commentsUnread. */
+    commentsUnread?: true;
     readNote?: string;
   };
   collection: {
@@ -1490,6 +1498,25 @@ export function knownPosts(state: ProjectState, collectionId: string | null = nu
       (Object.hasOwn(out.here.files, i.folder) ? out.here.files[i.folder] : (out.here.files[i.folder] = [])).push(i.file);
   }
   return out;
+}
+
+/**
+ * The posts and pages selected plan `plan` brings or updates whose readers' comments stay on the old site (#6284), the
+ * posts first, then the pages, then the old posts page the collection's index takes the place of, which has no page here.
+ */
+export function commentThreads(
+  plan: PostImportPlan
+): Array<{ title: string; comments: number; oldPath?: string; post?: PlannedPost; page?: PlannedPage }> {
+  const of = (p: PlannedPost | PlannedPage) => {
+    const oldPath = p.oldPath ?? p.migration?.queryAddress;
+    return { title: p.title, comments: p.comments!, ...(oldPath ? { oldPath } : {}) };
+  };
+  const page = plan.source.postsPageThread;
+  return [
+    ...plan.posts.filter((p) => p.comments).map((post) => ({ ...of(post), post })),
+    ...plan.pages.filter((p) => p.comments).map((page) => ({ ...of(page), page })),
+    ...(page && (plan.posts.length || plan.pages.length) ? [page] : [])
+  ];
 }
 
 /**
@@ -3205,6 +3232,7 @@ export function planPostImport(
       draft,
       ...(draftReason ? { draftReason } : {}),
       ...(p.wasLive ? { wasLive: true as const } : {}),
+      ...(p.comments ? { comments: p.comments } : {}),
       ...(credits.length ? { credits } : {}),
       ...(p.updatedAt && isCalendarDate(p.updatedAt) ? { updatedAt: p.updatedAt } : {}),
       ...(excerpt ? { excerpt: excerpt.text } : {}),
@@ -3423,6 +3451,7 @@ export function planPostImport(
       title: title.text,
       route: pr,
       ...(language ? { language } : {}),
+      ...(p.comments ? { comments: p.comments } : {}),
       ...(p.oldPath ? { oldPath: p.oldPath } : {}),
       ...(redirectFrom ? { redirectFrom } : {}),
       ...(lostAddress ? { lostAddress, ...(lostReason ? { lostReason } : {}) } : {}),
@@ -4498,6 +4527,16 @@ export function planPostImport(
       ...(source.postTypes ? { postTypes: source.postTypes } : {}),
       // Offered only while the collection has an index to take the page's place, or while one is named, to let go of.
       ...(source.postsPageOffer && (source.postsPageOffer.chosen || postsIndexed) ? { postsPageOffer: source.postsPageOffer } : {}),
+      ...(content && source.postsPage?.thread
+        ? {
+            postsPageThread: {
+              title: source.postsPage.thread.title,
+              comments: source.postsPage.thread.comments,
+              ...(source.postsPage.oldPath ? { oldPath: source.postsPage.oldPath } : {})
+            }
+          }
+        : {}),
+      ...(source.commentsUnread ? { commentsUnread: true as const } : {}),
       ...(source.readNote ? { readNote: source.readNote } : {})
     },
     collection: {
@@ -4783,7 +4822,14 @@ function plannedPageHere(
     ...(intro ? { introNodeId: intro } : {}),
     ...(p.unread ? { unread: true as const } : {})
   };
-  const base = { key: p.key, from: p.from, pageId, route: here.route, ...(p.oldPath ? { oldPath: p.oldPath } : {}) };
+  const base = {
+    key: p.key,
+    from: p.from,
+    pageId,
+    route: here.route,
+    ...(p.comments ? { comments: p.comments } : {}),
+    ...(p.oldPath ? { oldPath: p.oldPath } : {})
+  };
   if (p.unread)
     return {
       ...base,
