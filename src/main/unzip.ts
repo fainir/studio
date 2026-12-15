@@ -580,7 +580,9 @@ export interface Prepared {
  * and the private one (whatever it adds there moves into place with the project); what it returns is called (and
  * waited for) as the project lands there (`landed`, whose failure never undoes the move), or when it then doesn't land
  * in that folder after all (`undo`): a failed or called-off move, or someone else's files in it. Aborting `signal`
- * any time before the final move removes everything written; the ZIP file itself is only read. With `handover` the
+ * any time before the final move removes everything written; the ZIP file itself is only read. `onPlacing` hears true
+ * once the move has begun, when aborting can no longer stop the project landing (#6450), and false should that move fail
+ * (aborting then still removes everything). With `handover` the
  * project is marked as handed over (#2405), or as the backup it is (#5898), before it moves into place, so it never appears without its mark.
  */
 export async function unpackProject(
@@ -592,10 +594,11 @@ export async function unpackProject(
     signal?: AbortSignal;
     beforePublish?: (dir: string, staged: string) => Promise<Prepared | void>;
     onProgress?: (done: number, total: number) => void;
+    onPlacing?: (placing: boolean) => void;
     handover?: boolean;
   } = {}
 ): Promise<string> {
-  const { signal, beforePublish, onProgress, handover } = opts;
+  const { signal, beforePublish, onProgress, onPlacing, handover } = opts;
   const total = filesToWrite(project.entries, project.root);
   const base = folderBase(name);
   const tmp = await fs.mkdtemp(join(parent, '.siteorigin-open-'));
@@ -622,12 +625,18 @@ export async function unpackProject(
         throw e;
       }
       let prepared: Prepared | void = undefined;
+      let placing = false;
       try {
         prepared = await beforePublish?.(dest, tmp);
         // The last chance to call it off is just before the move (after Windows lets go of the claim): from the move
         // on, the project is in place.
-        await replaceEmptyFolder(tmp, dest, () => signal?.throwIfAborted());
+        await replaceEmptyFolder(tmp, dest, () => {
+          signal?.throwIfAborted();
+          placing = true;
+          onPlacing?.(true);
+        });
       } catch (e) {
+        if (placing) onPlacing?.(false);
         if (prepared?.undo) undos.push(prepared.undo);
         // Someone else's files arrived in the claimed folder: they stay, and the next name is tried. A move that failed
         // with the name still free (Windows reports a file held open in the private folder as EPERM) is no collision.

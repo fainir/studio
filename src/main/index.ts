@@ -2772,8 +2772,9 @@ function registerIpc() {
   handle('projects:recentPicture', (dir: unknown) => controller.recentPicture(dir), { anytime: true });
   // The unpacking dialog's Cancel, or the downloading dialog's, which names the download it shows (#3413).
   handle('projects:cancelOpen', (download?: unknown) => {
-    if (download === undefined) controller.cancelUnpacking();
-    else if (typeof download === 'number') controller.cancelDownload(download);
+    if (download === undefined) return controller.cancelUnpacking();
+    if (typeof download === 'number') controller.cancelDownload(download);
+    return null;
   });
   // A recent project's card pointed at or focused on Welcome, or none any more (#1767): a folder path, or null.
   handle('projects:warm', (dir?: unknown) => controller.warm(typeof dir === 'string' && dir ? dir : null));

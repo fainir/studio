@@ -833,11 +833,14 @@ export function DuplicateProjectModal({ onClose, onOpen }: { onClose: () => void
  * A project ZIP file being unpacked into a new folder (#263), over Welcome or the open project, from the moment its
  * folder is chosen until the copy is ready (then Trust this project follows) or has gone. It counts the files written
  * against the ZIP file's total, so a long unpacking reads as one rather than as a hang. Cancel, or Esc, calls it off:
- * nothing it wrote is left, and the ZIP file was only read. A failure closes it and is told as a notice.
+ * what it wrote is removed, and the ZIP file was only read. Only once the main process has answered is that said: a
+ * cancel that comes while the finished copy is already moving into its folder is too late, and says the copy is kept
+ * if it gets there (#6450), then Trust this project names where it is. A failure closes it and is told as a notice.
  */
 export function UnpackingModal() {
   const [unpacking, setUnpacking] = useState<Unpacking | null>(null);
-  const [cancelling, setCancelling] = useState(false);
+  // Cancel pressed: 'asking' until the main process says what it did, then what that was.
+  const [cancelling, setCancelling] = useState<false | 'asking' | 'cancelled' | 'late'>(false);
   const [since, setSince] = useState<number | null>(null);
   // The unpacking the dialog is showing: progress on it keeps the dialog as it is, a new one starts it afresh.
   const current = useRef<string | null>(null);
@@ -867,8 +870,15 @@ export function UnpackingModal() {
   if (!unpacking) return null;
   const cancel = () => {
     keepFocusInDialog(document.activeElement);
-    setCancelling(true);
-    void api.projects.cancelOpen().catch(() => setCancelling(false));
+    setCancelling('asking');
+    // An answer that comes once another unpacking has taken the dialog is left out of it.
+    const asked = current.current;
+    const answered = (next: typeof cancelling) => current.current === asked && setCancelling(next);
+    // Null: the unpacking has just ended, and the dialog with it; nothing more is said.
+    void api.projects.cancelOpen().then(
+      (r) => r && answered(r),
+      () => answered(false)
+    );
   };
   return (
     <Modal
@@ -876,19 +886,23 @@ export function UnpackingModal() {
       describedBy="unpack-status"
       icon={<FileArchive />}
       onClose={cancel}
-      busy={cancelling}
+      busy={!!cancelling}
       dismissOnBackdrop={false}
       footer={
-        <button className="btn busy-cancel" data-autofocus disabled={cancelling} onClick={cancel}>
-          {cancelling ? 'Canceling…' : 'Cancel'}
+        <button className="btn busy-cancel" data-autofocus disabled={!!cancelling} onClick={cancel}>
+          {cancelling && cancelling !== 'late' ? 'Canceling…' : 'Cancel'}
         </button>
       }
     >
       <div className="unpack-body">
         <p id="unpack-status" className="unpack-status" role="status">
-          {cancelling
-            ? 'Nothing unpacked is kept, and the ZIP file is unchanged.'
-            : 'Making a working copy of the project. The ZIP file is only read, and Cancel removes the unfinished copy.'}
+          {cancelling === 'cancelled'
+            ? 'Everything unpacked so far is being removed. The ZIP file is unchanged.'
+            : cancelling === 'late'
+              ? 'It’s too late to cancel: the finished copy is already moving into the new folder. If it gets there, it’s kept, and you’re asked before anything in it runs. The ZIP file is unchanged.'
+              : cancelling
+                ? 'Canceling. The ZIP file is unchanged.'
+                : 'Making a working copy of the project. The ZIP file is only read, and Cancel removes the unfinished copy.'}
         </p>
         <div className="sr-only" role="status">
           {told.current?.text ?? ''}
@@ -914,7 +928,15 @@ export function UnpackingModal() {
           )}
           <div className="unpack-count" aria-hidden="true">
             <Spinner decorative />
-            <span>{cancelling ? 'Removing the unfinished copy…' : (count ?? 'Starting…')}</span>
+            <span>
+              {cancelling === 'cancelled'
+                ? 'Removing the unfinished copy…'
+                : cancelling === 'late'
+                  ? 'Finishing the copy…'
+                  : cancelling
+                    ? 'Canceling…'
+                    : (count ?? 'Starting…')}
+            </span>
             {elapsed && !cancelling && <span className="elapsed">{elapsed}</span>}
           </div>
         </div>

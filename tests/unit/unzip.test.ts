@@ -618,6 +618,53 @@ describe('unpacking a project into a new folder', () => {
     expect(readdirSync(parent)).toEqual([]);
   });
 
+  it('says when the move has begun, past calling off, and when a move fails so calling off works again (#6450)', async () => {
+    const zip = zipFile([{ name: 'siteorigin.project.json', data: '{}' }]);
+    const parent = temp();
+    const heard: boolean[] = [];
+    // Called off while the move is under way: the project still lands, and is kept.
+    const abort = new AbortController();
+    const rename = fsp.rename.bind(fsp);
+    const moving = vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
+      abort.abort();
+      return rename(from, to);
+    });
+    const dest = await unpackProject(zip, await project(zip), parent, 'cafe', {
+      signal: abort.signal,
+      onPlacing: (p) => heard.push(p)
+    });
+    moving.mockRestore();
+    expect(dest).toBe(join(parent, 'cafe'));
+    expect(heard).toEqual([true]);
+    expect(tree(parent)).toEqual(['cafe/siteorigin.project.json']);
+    // Called off before the move: never heard as begun.
+    heard.length = 0;
+    const early = new AbortController();
+    const off = unpackProject(zip, await project(zip), temp(), 'cafe', {
+      signal: early.signal,
+      beforePublish: async () => early.abort(),
+      onPlacing: (p) => heard.push(p)
+    });
+    await expect(off).rejects.toMatchObject({ name: 'AbortError' });
+    expect(heard).toEqual([]);
+    // A move that fails takes it back, and a cancel meanwhile then removes everything.
+    heard.length = 0;
+    const other = temp();
+    const late = new AbortController();
+    const refused = vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
+      // Someone else's file arrives in the claimed folder (which Windows has let go of by now) as it is called off.
+      mkdirSync(String(to), { recursive: true });
+      writeFileSync(join(String(to), 'theirs.txt'), 'mine');
+      late.abort();
+      return rename(from, to);
+    });
+    const lost = unpackProject(zip, await project(zip), other, 'cafe', { signal: late.signal, onPlacing: (p) => heard.push(p) });
+    await expect(lost).rejects.toMatchObject({ name: 'AbortError' });
+    refused.mockRestore();
+    expect(heard).toEqual([true, false]);
+    expect(tree(other)).toEqual(['cafe/theirs.txt']);
+  });
+
   it('undoes what was done for a claimed folder the project never lands in, and only that (#6472)', async () => {
     const zip = zipFile([{ name: 'cafe/siteorigin.project.json', data: '{}' }]);
     const parent = temp();
