@@ -2,7 +2,8 @@
  * Project health's on-demand checks, in a real browser (#5307): the responsive layout check runs only when Check
  * responsive layout is pressed (never as the project changes), says what each width found with the way to the element
  * at the width it was measured at, and is called off when Project health closes; the project's own styles nothing uses
- * are listed with a Remove that asks for nothing in their place; and a design warning offers Fix with AI.
+ * are listed with a Remove that asks for nothing in their place; and a design warning offers Fix with AI. An entry's own
+ * page is checked as a page is (#6369).
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -11,6 +12,7 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
+import type { EditOperation } from '@shared/ops';
 import type { ResponsiveCheckResult } from '@shared/responsive-check';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -32,7 +34,9 @@ const ENTRY = [
   'window.__edit = (revision) => flushSync(() => useStore.setState({ snapshot: snapshot(revision) }));',
   // Project health closing.
   'window.__close = () => flushSync(() => root.unmount());',
-  'window.__store = () => { const s = useStore.getState(); return { modal: s.modal, selection: s.selection, viewport: s.viewport, pageId: s.pageId }; };'
+  // The editor showing something else (a post previewed).
+  'window.__show = (view) => flushSync(() => useStore.setState(view));',
+  'window.__store = () => { const s = useStore.getState(); return { modal: s.modal, selection: s.selection, viewport: s.viewport, pageId: s.pageId, templateMode: s.templateMode }; };'
 ].join('\n');
 
 /**
@@ -99,7 +103,20 @@ describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)'
   let page: Page;
   let errors: string[];
   const base = createStarterState('business', 'Test Studio', false);
-  const state = applyOperations(base, [{ type: 'token.create', group: 'color', label: 'Teal', value: '#008080' }]).state;
+  const state = applyOperations(base, [
+    { type: 'token.create', group: 'color', label: 'Teal', value: '#008080' },
+    { type: 'collection.create', collectionId: 'journal', name: 'Journal', kind: 'editorial', singularName: 'Post', route: '/journal/' },
+    {
+      type: 'entry.create',
+      collectionId: 'journal',
+      entryId: 'en_spring',
+      title: 'Spring classes',
+      slug: 'spring-classes',
+      publishedAt: '2026-01-02',
+      draft: false
+    },
+    { type: 'entry.create', collectionId: 'journal', entryId: 'en_autumn', title: 'Autumn notes', slug: 'autumn-notes' }
+  ] as EditOperation[]).state;
   const home = state.site.homePageId;
   const hero = state.pages[home].rootIds[0];
   const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
@@ -190,6 +207,56 @@ describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)'
       modal: null,
       viewport: 834,
       selection: { owner: { kind: 'page', id: home }, instancePath: [], nodeId: hero }
+    });
+  });
+
+  it('checks the entry in preview, or any other, names it, and shows its element in the layout on that entry (#6369)', async () => {
+    await open();
+    const select = section().locator('select');
+    expect(await select.locator('optgroup').evaluateAll((gs) => gs.map((g) => (g as HTMLOptGroupElement).label))).toEqual([
+      'Pages',
+      'Journal'
+    ]);
+    expect((await select.locator('optgroup').nth(1).locator('option').allTextContents()).sort()).toEqual([
+      'Draft: Autumn notes (/journal/autumn-notes/)',
+      'Spring classes (/journal/spring-classes/)'
+    ]);
+    expect(await select.inputValue()).toBe(home);
+
+    // Previewed: the entry on the canvas, then wherever a visitor's link went on to.
+    const preview = (at: string | null) =>
+      page.evaluate(
+        `window.__show(${json({ post: { collectionId: 'journal', entryId: 'en_spring' }, workspace: null, mode: 'preview', postView: 'preview', postPreviewAt: at })})`
+      );
+    await preview(null);
+    await expect.poll(() => select.inputValue()).toBe('en_spring');
+    await preview('/journal/autumn-notes/');
+    await expect.poll(() => select.inputValue()).toBe('en_autumn');
+    await preview('/');
+    await expect.poll(() => select.inputValue()).toBe(home);
+    await preview('/journal/spring-classes/');
+    await expect.poll(() => select.inputValue()).toBe('en_spring');
+
+    await section().getByRole('button', { name: 'Check responsive layout' }).click();
+    expect(await page.evaluate('window.__checks')).toEqual([['w1', 'en_spring']]);
+    const layout = state.collections.journal.settings.template!;
+    const ref = { owner: { kind: 'template', id: 'journal' }, nodeId: layout.rootIds[0] };
+    const finding = { kind: 'element-overflow', message: 'Extends beyond the viewport.', text: 'Spring classes', ref };
+    const widths = [
+      { viewport: 'phone', width: 390, findings: [finding] },
+      { viewport: 'tablet', width: 834, findings: [] },
+      { viewport: 'desktop', width: 1280, findings: [] }
+    ];
+    await page.evaluate(`window.__answer(${json({ ok: true, pageId: 'en_spring', widths })})`);
+    await expect.poll(() => rows().count()).toBe(1);
+    expect((await section().locator('.health-note').last().textContent())?.trim()).toBe('Checked the “Spring classes” post.');
+
+    await rows().nth(0).getByRole('button', { name: 'Show on page' }).click();
+    expect(await page.evaluate('window.__store()')).toMatchObject({
+      modal: null,
+      viewport: 390,
+      templateMode: { collectionId: 'journal', entryId: 'en_spring' },
+      selection: { ...ref, instancePath: [] }
     });
   });
 

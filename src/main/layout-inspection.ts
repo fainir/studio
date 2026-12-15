@@ -21,7 +21,7 @@ import {
 } from '@shared/inspect-check';
 
 /**
- * `pageId`: a page's ID, or a published collection entry's or a collection index's address (see measuredTree).
+ * `pageId`: a page's or an entry's ID, or a published entry's or a collection index's address (see measuredTree).
  * `targets`: only these elements are measured; `focus`: only findings on these elements are listed.
  */
 export type LayoutRequest = { requestId: string; pageId: string; width: number } & InspectLayoutOptions;
@@ -72,6 +72,7 @@ export interface LayoutDeps {
 /** How long a page that looked behind is given before it is loaded again. */
 export const RETRY_MS = 1500;
 export const NOT_CAUGHT_UP = 'The preview has not caught up with the latest changes to this page.';
+export const NO_SUCH_PAGE = 'There is no such page on the site.';
 /** How long a check may take, from the request: a page may be loaded twice (two 20s attempts plus a pause). */
 export const INSPECT_DEADLINE_MS = 50000;
 /** What a check called off by its asker answers (measureWhenPublished's `cancel`). */
@@ -197,6 +198,8 @@ export async function inspectLayoutPage(req: LayoutRequest, deps: LayoutDeps): P
     staleImages(state(), req.pageId, report).length
   )
     report = { error: NOT_CAUGHT_UP };
+  // Deleted, or left without a page, while it was measured: nothing could tell whose page the load showed.
+  if (state() && !page && !(report as { error?: unknown } | null)?.error) report = { error: NO_SUCH_PAGE };
   if (report && typeof report === 'object') {
     // The section and image address lists are only for these checks; they are not evidence for the AI.
     delete (report as { sections?: unknown }).sections;
@@ -216,7 +219,7 @@ function measure(req: LayoutRequest, attempt: number, deps: LayoutDeps): Promise
     const preview = deps.preview();
     const page = measuredTree(deps.state(), req.pageId);
     if (!preview) return { answer: { error: 'The preview is not running.' } };
-    if (!page) return { answer: { error: 'There is no such page on the site.' } };
+    if (!page) return { answer: { error: NO_SUCH_PAGE } };
     const url = deps.pageUrl ? deps.pageUrl(page.route) : preview + page.route;
     if (url === null) return { answer: { error: 'The preview is not running.' } };
     return {

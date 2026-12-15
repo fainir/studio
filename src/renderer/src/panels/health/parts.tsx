@@ -6,7 +6,7 @@ import type { ElementRef, ProjectState } from '@shared/types';
 import type { GuestRole } from '@shared/live/limits';
 import { focusInspector } from '../../lib/inspector-focus';
 import { guestReaches, guestReachesOwner } from '../../lib/remote-session';
-import { goToShellPart, pageOutOfSight, selectPage } from '../../lib/actions';
+import { goToShellPart, openLayout, pageOutOfSight, selectPage } from '../../lib/actions';
 import { openEditorDestination } from '../../lib/open-destination';
 import { guestCanSend, type SeoHandoff } from '@shared/seoHandoff';
 import { Disclosure as Fold, claimDialogFocus } from '../../components/ui';
@@ -44,6 +44,14 @@ export function showElement(ref: ElementRef, entryId?: string) {
   // Focus goes on to the element's Inspector, not back to the status bar the dialog was opened from.
   const fromDialog = claimDialogFocus();
   setState({ modal: null, mode: 'edit', selection: ref, rightTab: 'inspect', dockOpen: true });
+  if (fromDialog) focusInspector(1000, () => getState().selection === ref);
+}
+
+/** Shows an element of an entry's page on that entry: its collection's layout, or the shared header or footer around it. */
+export function showEntryElement(ref: ElementRef, collectionId: string, entryId: string) {
+  if (!openLayout(collectionId, entryId)) return;
+  const fromDialog = claimDialogFocus();
+  setState({ modal: null, selection: ref, rightTab: 'inspect', dockOpen: true });
   if (fromDialog) focusInspector(1000, () => getState().selection === ref);
 }
 

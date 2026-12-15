@@ -6537,8 +6537,8 @@ export interface BuilderApi {
     /** Stop the checks running for the project open as `opening` (#4632): their answers are no longer wanted. */
     cancelPackageChecks(opening: string): Promise<void>;
     /**
-     * Project health's responsive layout check (#5307): measure page `pageId` of the project open as `opening` at
-     * phone, tablet and desktop widths, in hidden windows, now. A second check for the project calls the first off.
+     * Project health's responsive layout check (#5307): measure page `pageId` of the project open as `opening`, or the
+     * page the preview shows for the entry with that ID (#6369), at phone, tablet and desktop widths, in hidden windows, now. A second check for the project calls the first off.
      */
     checkResponsiveLayout(opening: string, pageId: string): Promise<ResponsiveCheckResult>;
     /** Call off the responsive layout check running for the project open as `opening` (#5307), its windows with it. */

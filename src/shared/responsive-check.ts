@@ -64,6 +64,7 @@ export interface ResponsiveWidthResult {
 }
 
 export type ResponsiveCheckResult =
+  /** `pageId`: the page's ID, or the ID of the entry whose page was measured. */
   | { ok: true; pageId: string; widths: ResponsiveWidthResult[] }
   /** Not run, or stopped: the project closed, another check took its place, or the author called it off. */
   | { ok: false; message: string; stopped?: true };
