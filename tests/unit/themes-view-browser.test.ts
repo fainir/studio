@@ -923,13 +923,15 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     // Top picks: by rating alone, with no featured designs leading.
     await choose(sortFacet(), 'Top picks');
     await expect.poll(async () => (await cards()).slice(0, 2)).toEqual(['Tours', 'Surf school']);
-    // On this computer narrows to its few designs as any filter does (#6388): Sort stays where it was, with the order
-    // chosen, and the catalogue's designs are by top picks again once it is off.
+    // On this computer narrows to its few designs as any filter does (#6388): Sort stays where it was, at its width. Its
+    // unrated designs are shown in the Hot order without letting go of the order chosen: the catalogue's designs are by
+    // top picks again once it is off.
     const local = page.getByRole('button', { name: 'On this computer', exact: true });
+    const sortWidth = (await page.locator('.np-sort-facet').boundingBox())!.width;
     await local.click();
     await expect.poll(() => local.getAttribute('aria-pressed')).toBe('true');
-    expect(await page.locator('.np-sort-facet').count()).toBe(1);
-    expect(await sortShown()).toBe('Top picks');
+    await expect.poll(sortShown).toBe('Hot');
+    expect((await page.locator('.np-sort-facet').boundingBox())!.width).toBe(sortWidth);
     await local.click();
     await expect.poll(sortShown).toBe('Top picks');
     await expect.poll(async () => (await cards()).slice(0, 2)).toEqual(['Tours', 'Surf school']);
