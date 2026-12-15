@@ -302,9 +302,9 @@ describe('the readers’ comments a WordPress import leaves behind (#6284)', () 
     expect(commentThreads(selectPlan(plan, 'update', keep)).map((t) => t.title)).toEqual(['Harbour lights', 'Letters']);
     // All kept: the old posts page's are not said either, in the review or the results.
     const indexed = planPostImport(after, await ofExport(paper, '20'), '2026-12-15');
-    const every = new Set([...indexed.posts.map((p) => p.entryId), ...indexed.pages.map((p) => p.pageId)]);
+    const every = [new Set(indexed.posts.map((p) => p.entryId)), new Set(indexed.pages.map((p) => p.pageId))] as const;
     expect(indexed.source.postsPageThread).toBeDefined();
-    expect([commentedItems(postImportPreview('r', indexed), never), commentThreads(selectPlan(indexed, 'update', every))]).toEqual([
+    expect([commentedItems(postImportPreview('r', indexed), never), commentThreads(selectPlan(indexed, 'update', ...every))]).toEqual([
       [],
       []
     ]);

@@ -1507,13 +1507,13 @@ export function knownPosts(state: ProjectState, collectionId: string | null = nu
 export function commentThreads(
   plan: PostImportPlan
 ): Array<{ title: string; comments: number; oldPath?: string; post?: PlannedPost; page?: PlannedPage }> {
-  const of = (p: PlannedPost | PlannedPage) => ({ title: p.title, comments: p.comments!, ...(p.oldPath ? { oldPath: p.oldPath } : {}) });
+  const of = (p: PlannedPost | PlannedPage) => {
+    const oldPath = p.oldPath ?? p.migration?.queryAddress;
+    return { title: p.title, comments: p.comments!, ...(oldPath ? { oldPath } : {}) };
+  };
   const page = plan.source.postsPageThread;
   return [
-    // A post whose old address is a query (`/?p=42`) has it in its record alone.
-    ...plan.posts
-      .filter((p) => p.comments)
-      .map((post) => ({ ...(post.imported?.address ? { oldPath: post.imported.address } : {}), ...of(post), post })),
+    ...plan.posts.filter((p) => p.comments).map((post) => ({ ...of(post), post })),
     ...plan.pages.filter((p) => p.comments).map((page) => ({ ...of(page), page })),
     ...(page && (plan.posts.length || plan.pages.length) ? [page] : [])
   ];
