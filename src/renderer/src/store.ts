@@ -6417,11 +6417,14 @@ export interface ConfirmRequest {
    */
   opener?: HTMLElement | null;
   /**
-   * A choice to make with the answer, as a checkbox under the details, unticked each time: its label. Keeping the answer
+   * A choice to make with the answer, as a checkbox under the details, the same each time (unticked, unless
+   * `rememberTicked`): its label. Keeping the answer
    * (#4623), or archiving the other variations with a promoted one (#5435). Asked with confirmRemembering, which says
    * whether it was ticked when the question was confirmed.
    */
   remember?: string;
+  /** The box starts ticked: what it does is what nearly everyone asked wants, and the answer can be undone (#6187). */
+  rememberTicked?: boolean;
   /** true = confirm, false = the cancel button, null = dismissed (Escape, ×, backdrop): stay where you were. With
    *  `remember`, `remembered` says whether its box was ticked as it was confirmed. */
   resolve: (ok: boolean | null, remembered?: boolean) => void;
@@ -6473,7 +6476,7 @@ export function confirmDialog(req: Omit<ConfirmRequest, 'resolve' | 'id' | 'reme
  * was confirmed (never for a cancel or a dismissal).
  */
 export function confirmRemembering(
-  req: Omit<ConfirmRequest, 'resolve' | 'id'> & { remember: string }
+  req: Omit<ConfirmRequest, 'resolve' | 'id'> & { remember: string | undefined }
 ): Promise<{ ok: boolean | null; remember: boolean }> {
   return askConfirm(req);
 }

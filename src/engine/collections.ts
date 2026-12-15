@@ -5,6 +5,7 @@
  */
 import { oldEntryAddressProblem, oldUrlOnSite, redirectTargetKey, splitRedirectTarget, withoutAddress } from '@shared/redirects';
 import { isLinkedFileKind } from '@shared/document-files';
+import { detachedEntry, detachedFrom, isArticleAddress, linksHome, linksLeftBehind } from '@shared/source-links';
 import type {
   ArchiveDates,
   ArchiveSort,
@@ -1523,11 +1524,14 @@ export function collectionUpdate(
   // An article's stays the theme's as it is, and an edited layout is the author's.
   const follows = (collectionKind(c.settings) === 'structured' || op.kind === 'structured') && isDefaultLayout(state, c.settings);
   applyIdentity(c.settings, op);
-  // Detached, its entries are local: edited here, and left alone by syncs. Nothing says they came from the source any
-  // more, so no later sync of it can claim them.
+  // Detached, its entries are local: edited here, and left alone by syncs. Nothing says a source writes them any more, so
+  // no later sync of it can claim them: only the address each article had there is kept, which links may still go to.
+  if (op.bringLinksHome && op.sourceId !== null)
+    fail(`Links to the ${c.settings.name} collection's source become links here only as it is detached: send sourceId null with them.`);
   if (op.sourceId === null) {
+    const home = op.bringLinksHome ? linksHome(state, c.settings.id).entries : {};
     delete c.settings.sourceId;
-    for (const e of Object.values(c.entries)) delete e.source;
+    for (const [id, e] of Object.entries(c.entries)) c.entries[id] = { ...detachedEntry(e), ...own(home, id) };
   }
   const name = c.settings.name;
   const was = { route: c.settings.route, detail: hasDetailPages(c.settings), archive: hasArchivePages(c.settings) };
@@ -2076,15 +2080,17 @@ export function strandedSyncedEntry(before: ProjectState, after: ProjectState): 
   return null;
 }
 
-/** Whether `after` is `before` with each entry given where it came from (`source`, from `sourceId`) and nothing else. */
-function sameEntriesBut(before: Record<string, EntryDoc>, after: Record<string, EntryDoc>, sourceId: string): boolean {
-  const ids = Object.keys(after);
+/**
+ * Whether `before`'s entries are `c`'s, of `state`, as detaching it from the source it is synced from left them, its
+ * links brought home or not (#6187), and nothing else.
+ */
+function detachedEntries(before: Record<string, EntryDoc>, c: Collection, state: ProjectState): boolean {
+  const ids = Object.keys(c.entries);
   if (ids.length !== Object.keys(before).length) return false;
+  const left = detachedFrom(state);
   return ids.every((id) => {
-    const [b, a] = [own(before, id), after[id]];
-    if (!b || b.source !== undefined || a.source?.sourceId !== sourceId) return false;
-    const { source: _given, ...rest } = a;
-    return sameValue(b, rest);
+    const [b, a] = [own(before, id), c.entries[id]];
+    return !!b && b.source === undefined && a.source?.sourceId === c.settings.sourceId && left(a, b);
   });
 }
 
@@ -2162,8 +2168,8 @@ export function syncedEntryChange(before: ProjectState, after: ProjectState, exc
     // author's, and a sync writes what its source says only into those the collection has.
     if (was.settings.sourceId === c.settings.sourceId && (lessRetired(was, c) || lessRetired(c, was))) continue;
     // Attached again as it was detached (an undo of Detach): the very same entries, each given back only where it came
-    // from, by the source it is attached to.
-    if (!isSyncedCollection(was.settings) && sameEntriesBut(was.entries, c.entries, c.settings.sourceId!)) continue;
+    // from, by the source it is attached to, and the links that came home with it.
+    if (!isSyncedCollection(was.settings) && detachedEntries(was.entries, c, after)) continue;
     return `would change the entries of the ${c.settings.name} collection, which is synced from an external source, so they are read-only here. Change them in the source, or detach the collection from it first.`;
   }
   return null;
@@ -2564,7 +2570,8 @@ export function entryUpdate(
   // A Webflow item's record names the item it is (#6271), so a later export finds it whatever its slug becomes. Only
   // an entry that remembers no origin takes one: where a post or another item came from is never replaced.
   if (op.imported !== undefined) {
-    if (entry.imported !== undefined && JSON.stringify(entry.imported) !== JSON.stringify(op.imported))
+    // One detached from a source (#6187) remembers only its article's address there: an import of that site knows it better.
+    if (entry.imported !== undefined && entry.imported.kind !== 'source' && JSON.stringify(entry.imported) !== JSON.stringify(op.imported))
       fail(`“${entry.title}” already remembers where it was imported from, which an update never replaces.`);
     setImported(entry, op.imported);
   }
@@ -2790,6 +2797,9 @@ function linksIn(v: unknown, out: LinkValue[] = []): LinkValue[] {
   return out;
 }
 
+/** How many addresses a warning about an entry's links names. */
+const MAX_LEFT_NAMED = 3;
+
 /**
  * What is wrong with the project's collections, as hand edits can leave them: settings, addresses (checked against
  * `routes`, every page's and old page address's, which it extends), entries, their groupings, fields, pictures and
@@ -2805,6 +2815,8 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
     else routes.set(key, label);
   };
   const entryIds = new Map<string, string>();
+  // The addresses each detached entry's links still have on the site its source was on (#6187).
+  const leftBehind = linksLeftBehind(state);
   for (const [cid, c] of Object.entries(state.collections ?? {})) {
     const s = c?.settings;
     const owner = { kind: 'collection' as const, id: cid };
@@ -3023,6 +3035,17 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
           owner: eo,
           site: 'imported'
         });
+      const there = leftBehind.get(eid);
+      if (there) {
+        const more = there.length - MAX_LEFT_NAMED;
+        out.push({
+          severity: 'warning',
+          code: 'ENTRY_LINKS_TO_SOURCE',
+          message: `${what} still links to the site it was synced from: ${there.slice(0, MAX_LEFT_NAMED).join(', ')}${more > 0 ? ` and ${more} more` : ''}. Before that site is shut down, link to a page or a file of this website instead, or remove ${there.length === 1 ? 'the link' : 'the links'}.`,
+          owner: eo,
+          site: 'source-links'
+        });
+      }
       if (!isCalendarDate(e.publishedAt))
         out.push({
           severity: 'warning',
@@ -3668,6 +3691,7 @@ function entryImportProblem(imported: unknown): boolean {
     const id = (v: unknown) => typeof v === 'string' && WEBFLOW_ID_RE.test(v);
     return !id(i.collection) || !id(i.item) || (i.locale !== undefined && !id(i.locale));
   }
+  if (i.kind === 'source') return !isArticleAddress(i.url);
   return true;
 }
 
@@ -3679,7 +3703,8 @@ function entrySourceProblem(source: unknown): string | null {
     !text('externalId') ||
     !text('contentHash') ||
     !text('syncedAt') ||
-    Number.isNaN(Date.parse(src.syncedAt as string))
+    Number.isNaN(Date.parse(src.syncedAt as string)) ||
+    (src.address !== undefined && !isArticleAddress(src.address))
   )
     return 'where it was synced from is damaged.';
   return null;

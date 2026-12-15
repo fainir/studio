@@ -3379,6 +3379,12 @@ export const OPERATION_SCHEMAS = {
       .optional()
       .describe(
         'null detaches it from the external source its entries are synced from, so they can be edited here. Attaching is done by a sync.'
+      ),
+    bringLinksHome: z
+      .literal(true)
+      .optional()
+      .describe(
+        'With sourceId null: links between its articles that still go to the source\u2019s own site become links to their entries here, where the entry and the place in its text they go to are known.'
       )
   }),
   'collection.remove': z

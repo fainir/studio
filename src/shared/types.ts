@@ -189,7 +189,7 @@ export interface LinkValue {
    * address of a hosted payment provider (shared/payment-links.ts, #5508).
    */
   target: string;
-  /** Optional in-page anchor for page links. */
+  /** On a `page` or an `entry` link: the ID of the section, or the place in the entry's text (#6187), it goes to. */
   anchor?: string;
   /**
    * What follows an entry's, a page's or a library file's address, from its "?" on ("?mode=briefing"): kept on `entry`,
@@ -3007,6 +3007,12 @@ export interface EntrySource {
   syncedAt: string;
   /** A hash of the source record as last synced, so a sync can tell whether it changed. */
   contentHash: string;
+  /**
+   * The web address of the record's own page on the source's site, where its kind of source gives one (a Ghost or
+   * WordPress post's, a feed item's): how a link to it in another entry's text is known once the collection is detached
+   * (#6187, shared/source-links.ts).
+   */
+  address?: string;
 }
 
 /** What a sync does with an entry whose record the source no longer has: draft it (saved links stay; the website leaves it out), delete it, or leave it. */
@@ -3476,12 +3482,15 @@ export type EntryAuthorCredit = { authorId: string } | { credit: string };
  * What an entry was imported from: a WordPress post (the site's address, as its export names it, and the post's ID
  * there), a Markdown file (the folder it was read from, as a digest of its real path, and the file's path in it), or a
  * Webflow CMS item (its collection's, locale's and item's IDs there, as a CMS export's columns give them: #6271), which
- * a later export of that collection is matched to whatever its slug has become.
+ * a later export of that collection is matched to whatever its slug has become. Or, for an entry of a collection detached
+ * from its source (#6187), the web address the article had there, which links to it still go to until they are changed:
+ * only detaching gives one, never an operation.
  */
 export type EntryImport = (
   | { kind: 'wordpress'; site: string; postId: string }
   | { kind: 'markdown'; folder: string; file: string }
   | { kind: 'webflow'; collection: string; item: string; locale?: string }
+  | { kind: 'source'; url: string }
 ) & {
   /**
    * The address the source had the post at on the website, lowercased: its own there, or one the import kept working

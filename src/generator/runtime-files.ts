@@ -666,7 +666,7 @@ export const RICHTEXT_SVELTE = `<script>
 {#snippet code(s)}{#if s.code}<code>{@render lines(s.text)}</code>{:else}{@render lines(s.text)}{/if}{/snippet}
 {#snippet marked(s)}{#if s.strong && s.em}<strong><em>{@render code(s)}</em></strong>{:else if s.strong}<strong>{@render code(s)}</strong>{:else if s.em}<em>{@render code(s)}</em>{:else}{@render code(s)}{/if}{/snippet}
 {#snippet tree(node)}{#if node.type === 'ol'}<ol class={LIST_CLASS.ol} start={node.start}>{#each node.items as item, j (j)}<li>{@render inline(item.spans)}{#each item.children as child, k (k)}{@render tree(child)}{/each}</li>{/each}</ol>{:else}<ul class={LIST_CLASS[node.type]}>{#each node.items as item, j (j)}<li>{@render inline(item.spans)}{#each item.children as child, k (k)}{@render tree(child)}{/each}</li>{/each}</ul>{/if}{/snippet}
-{#snippet words(run)}{#each run as s, j (j)}{@render marked(s)}{/each}{/snippet}
+{#snippet words(run)}{#each run as s, j (j)}{#if s.id}<span id={s.id}>{@render marked(s)}</span>{:else}{@render marked(s)}{/if}{/each}{/snippet}
 {#snippet inline(spans)}{#each linkRuns(spans) as r, i (i)}{#if r.link}<SoLink link={r.link} appearance="link">{@render words(r.spans)}</SoLink>{:else}{@render words(r.spans)}{/if}{/each}{#if String(spans?.at(-1)?.text ?? '').endsWith('\\n')}<br />{/if}{/snippet}
 
 {#if items}

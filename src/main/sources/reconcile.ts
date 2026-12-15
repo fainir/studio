@@ -200,8 +200,14 @@ export function planSourceSync(
   };
   const planned = new Set<string>();
   const seen = new Set<string>();
-  const stamp = (entryId: string, externalId: string, hash: string) =>
-    (plan.provenance[entryId] = { sourceId: source.id, externalId, syncedAt, contentHash: hash });
+  const stamp = (entryId: string, r: NormalizedRecord, hash: string) =>
+    (plan.provenance[entryId] = {
+      sourceId: source.id,
+      externalId: r.externalId,
+      syncedAt,
+      contentHash: hash,
+      ...(r.address !== undefined ? { address: r.address } : {})
+    });
   /**
    * What a record's entry is stamped with: its hash, or, written without a picture, the pictures left out, the
    * collection's fields as they were (a field's default, or a cell made optional, changes what an entry without the
@@ -257,7 +263,7 @@ export function planSourceSync(
       planned.add(id);
       const kept = written(r, hash);
       plan.creates.push({ entryId: id, record: r, hash: kept });
-      stamp(id, r.externalId, kept);
+      stamp(id, r, kept);
       continue;
     }
     const entry = c.entries[entryId];
@@ -266,7 +272,7 @@ export function planSourceSync(
       if (entry.draft === (r.draft === true)) plan.unchanged++;
       else {
         plan.republish.push({ entryId, record: r, hash });
-        stamp(entryId, r.externalId, hash);
+        stamp(entryId, r, hash);
       }
       continue;
     }
@@ -280,7 +286,7 @@ export function planSourceSync(
     }
     const kept = written(r, hash);
     plan.updates.push({ entryId, record: r, hash: kept });
-    stamp(entryId, r.externalId, kept);
+    stamp(entryId, r, kept);
   }
   const removal = sourceRemoval(source);
   for (const [externalId, entryId] of [...index].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {

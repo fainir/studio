@@ -31,6 +31,7 @@ import { isBinding } from '@shared/types';
 import { propBindingSchema } from '@shared/bindings';
 import {
   linkRuns,
+  cleanSpans,
   fenceToMarkdown,
   isImageBlock,
   isListBlock,
@@ -183,7 +184,9 @@ function spansMarkdown(ctx: MarkdownContext, spans: RichSpan[]): string[] {
     const body = words ? `${mark}${s.code ? inlineCode(words) : escapeInline(words)}${mark}` : '';
     return lead + body + trail;
   };
-  const parts = linkRuns(spans).map(({ link, spans: run }) => {
+  // A place links go to is on the page, not in its Markdown: the words on either side of it are written as one run.
+  const whole = spans.some((s) => s?.id) ? cleanSpans(spans.map(({ id: _id, ...s }) => s)) : spans;
+  const parts = linkRuns(whole).map(({ link, spans: run }) => {
     const [lead, words, trail] = aroundSpace(run.map(marked).join(''));
     return lead + (link && words ? linked(words, markdownHref(ctx, link)) : words) + trail;
   });

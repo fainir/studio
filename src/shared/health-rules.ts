@@ -80,6 +80,7 @@ export const HEALTH_RULES: Readonly<Record<string, string>> = {
   ENTRY_TEXT_HIDDEN: 'Entry text the layout doesn’t show',
   ENTRY_AUTHORS_INVALID: 'Entry authors that can’t be read',
   ENTRY_SOURCE_INVALID: 'Entry sources that can’t be read',
+  ENTRY_LINKS_TO_SOURCE: 'Links to the site a detached collection was synced from',
   ENTRY_DATE_INVALID: 'Entry dates that can’t be read',
   TERM_UNKNOWN: 'Entries filed under unknown terms',
   FIELD_VALUE_INVALID: 'Entry fields with values that can’t be used',
