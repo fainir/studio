@@ -217,6 +217,15 @@ describe('the handover section of an exported README', () => {
     for (const leak of ['zddEQ4e6', 'a1b2c3d4e5f6']) expect(text).not.toContain(leak);
   });
 
+  it('lists OpenPanel when added, without its client ID (#5761)', () => {
+    const s = handoverSite();
+    expect(projectHandover(s, trees(s))).not.toContain('OpenPanel');
+    s.site.integrations = { openpanel: { clientId: '3f2a9c1e-7b4d-4e8a-9c2f-1a5d6e8b0c47' } };
+    const text = projectHandover(s, trees(s));
+    expect(text).toContain('- OpenPanel: the service’s own account holds the data\n');
+    expect(text).not.toContain('3f2a9c1e');
+  });
+
   it('lists Cabin Analytics when added (#5758)', () => {
     const s = handoverSite();
     expect(projectHandover(s, trees(s))).not.toContain('Cabin');

@@ -794,7 +794,8 @@ describe('a counted link on the published site', () => {
       'Matomo',
       'Ahrefs Web Analytics',
       'DataFast',
-      'Cabin Analytics'
+      'Cabin Analytics',
+      'OpenPanel'
     ]);
     const fathom = run(none, {
       type: 'site.update',
@@ -853,6 +854,7 @@ describe('a counted link on the published site', () => {
       AhrefsAnalytics: { sendEvent: record('ahrefs') },
       datafast: record('datafast'),
       cabin: { event: record('cabin') },
+      op: (_: 'track', ...args: unknown[]) => record('openpanel')(...args),
       location: { host: 'away.test' },
       document
     });
@@ -893,7 +895,8 @@ describe('a counted link on the published site', () => {
       matomo: ['Links', 'Book a call', url],
       ahrefs: ['Book a call', { props: { url } }],
       datafast: ['book_a_call', { url }],
-      cabin: ['Book a call']
+      cabin: ['Book a call'],
+      openpanel: ['Book a call', { url }]
     });
     // DataFast's goal names are lowercase letters, digits, _, - and :, and two of them are calls of its own (#5759).
     const goal = (name: string) => {
