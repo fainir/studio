@@ -15,7 +15,7 @@ import { formatRefusal, isOtherFormat } from '@shared/format';
 import { validateState } from '@pipeline/validate';
 import { ASSETS_DOC, DOC_DIR, MANIFEST_FILE, foreignDocument, isCanonicalPath, readProject } from './documents';
 import { assetSearchText } from './asset-files';
-import { atomicWrite, ensureDir, ensureParents, safeJoin, sha, syncDir } from './fsutil';
+import { atomicWrite, ensureDir, ensureParents, refusalOf, safeJoin, sha, syncDir } from './fsutil';
 import { BACKUP_OWED, FATAL_CODES, LOCAL_DIR } from './session-shared';
 import { GENERATED_MANIFEST } from './snapshot-inventory';
 import { type SavedVersion, VERSION_DAMAGED, VersionStore, claimedFiles, heldAsMedia, heldHere } from './versions';
@@ -253,11 +253,19 @@ export async function restoreForRepair(dir: string, id: string, damaged?: string
   const kept = new Map<string, string>();
   let archive: string;
   let live: string[];
+  let takenOut: string | undefined;
   try {
     // Never through a link: the copies stay in this project's own folder.
     archive = safeJoin(dir, `${REPAIR_DIR}/${name}`);
     if (await linkOnTheWay(dir, `${REPAIR_DIR}/${name}`)) throw new Error(`${REPAIR_DIR} is a link`);
     live = await documentFiles(dir);
+    if (damaged === undefined) {
+      takenOut = live.includes(SITE_DOC) ? SITE_DOC : live.find((rel) => rel.toLowerCase() === SITE_DOC);
+      // One that can't be taken out would be reached only once the folder's other documents had changed.
+      const st = await fs.lstat(join(dir, takenOut ?? SITE_DOC), { bigint: true }).catch(() => null);
+      if (st && (!takenOut || refusalOf(st)))
+        throw new Error(`${SITE_DOC} can’t be replaced (it is a link, is read-only or has another name)`);
+    }
     for (const rel of live) kept.set(rel, await keep(dir, archive, rel));
     await keepUnnamedImports(dir, archive, docs);
   } catch (e) {
@@ -288,10 +296,8 @@ export async function restoreForRepair(dir: string, id: string, damaged?: string
     // own (by whatever case the disk gave its name) is taken out first: the folder reads as damaged from then until it
     // is back, through a retry after a restore cut short too, which finds it out already.
     const keystone = damaged ?? SITE_DOC;
-    const folded = SITE_DOC.toLowerCase();
-    const takenOut =
-      damaged === undefined ? (live.includes(SITE_DOC) ? SITE_DOC : live.find((rel) => rel.toLowerCase() === folded)) : undefined;
-    let takenMode: number | undefined;
+    // Out already (a retry), it goes back with the mode of the manifest beside it.
+    let takenMode = ((await fs.stat(join(dir, MANIFEST_FILE)).catch(() => null))?.mode ?? 0o644) & 0o777;
     if (takenOut) {
       if (await linkOnTheWay(dir, takenOut)) throw new Error(`${takenOut} is reached through a link, so it can’t be restored`);
       if (!(await holdsCopy(takenOut))) throw changed(takenOut);
@@ -302,7 +308,7 @@ export async function restoreForRepair(dir: string, id: string, damaged?: string
       await syncDir(dirname(abs));
       await syncDir(dirname(join(archive, takenOut)));
       kept.delete(takenOut);
-      keptFolded.delete(folded);
+      keptFolded.delete(SITE_DOC);
     }
     // A live file named as a version's document but for case is that document's own file only where the disk ignores
     // case: its folder then lists one of the two names, where a disk that minds case lists both.
@@ -343,7 +349,7 @@ export async function restoreForRepair(dir: string, id: string, damaged?: string
       // Checked again the moment before the new file takes its place (and before each retry Windows needs), and with
       // the mode of the file it replaces.
       const replaced = await atomicWrite(abs, docs.get(rel)!, {
-        ...(st ? { mode: st.mode & 0o777 } : rel === keystone && takenMode !== undefined ? { mode: takenMode } : {}),
+        ...(st ? { mode: st.mode & 0o777 } : rel === keystone ? { mode: takenMode } : {}),
         beforeReplace: () => holdsCopy(rel),
         retryCheck: () => holdsCopy(rel)
       });

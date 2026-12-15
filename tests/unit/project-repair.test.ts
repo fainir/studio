@@ -423,7 +423,7 @@ describe('a project whose documents are inconsistent (#6377)', () => {
     const archive = (restored as { archive: string }).archive;
     expect(readFileSync(join(archive, SITE), 'utf8')).toBe(site);
     // Put back with the mode the folder's own had.
-    expect(statSync(join(dir, SITE)).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') expect(statSync(join(dir, SITE)).mode & 0o777).toBe(0o600);
     expect(JSON.parse(readFileSync(join(dir, page), 'utf8'))).toEqual(JSON.parse(text));
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     expect(c.session?.state.site.description).toBe('First');
@@ -523,5 +523,29 @@ describe('a project whose documents are inconsistent (#6377)', () => {
     expect(await c.repairDamaged(dir, one.id)).toMatchObject({ ok: true, name: 'One' });
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     await c.close();
+  });
+
+  it('changes nothing when the site document can’t be taken out', async () => {
+    const { dir, home, newerHome, site, one } = await olderVersion();
+    const c = new Controller(() => null);
+    expect((await c.trustAndOpen(dir)).damaged?.versions.map((v) => v.id)).toEqual([one]);
+    const refused = {
+      ok: false,
+      message:
+        'The project’s files could not be set aside, so nothing was changed: siteorigin/site.json can’t be replaced (it is a link, is read-only or has another name)'
+    };
+    const unchanged = () => {
+      expect(readFileSync(join(dir, home), 'utf8')).toBe(newerHome);
+      expect(readFileSync(join(dir, SITE), 'utf8')).toBe(site);
+    };
+    chmodSync(join(dir, SITE), 0o444);
+    expect(await c.repairDamaged(dir, one)).toEqual(refused);
+    unchanged();
+    chmodSync(join(dir, SITE), 0o644);
+    if (process.platform === 'win32') return;
+    renameSync(join(dir, SITE), join(dir, 'siteorigin/elsewhere.json'));
+    symlinkSync('elsewhere.json', join(dir, SITE));
+    expect(await c.repairDamaged(dir, one)).toEqual(refused);
+    unchanged();
   });
 });
