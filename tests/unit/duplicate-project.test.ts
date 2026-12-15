@@ -604,7 +604,12 @@ describe('a duplicated project (#176)', () => {
         cpSync(original, otherDir, { recursive: true, filter: (p) => !other || p !== join(original, '.siteorigin') });
         const manifest = read(otherDir, 'siteorigin.project.json');
         const otherId = other ? `${manifest.projectId}x` : manifest.projectId;
-        writeFileSync(join(otherDir, 'siteorigin.project.json'), JSON.stringify({ ...manifest, projectId: otherId }, null, 2));
+        if (other) writeFileSync(join(otherDir, 'siteorigin.project.json'), JSON.stringify({ ...manifest, projectId: otherId }, null, 2));
+        // A document both kinds of copy keep is the other client's too: an older copy of this one keeps its manifest as it is.
+        writeFileSync(
+          join(otherDir, 'siteorigin/site.json'),
+          JSON.stringify({ ...read(otherDir, 'siteorigin/site.json'), tagline: 'Client B 903' }, null, 2)
+        );
         writeFileSync(
           join(otherDir, 'siteorigin/brief.json'),
           JSON.stringify({ ...read(otherDir, 'siteorigin/brief.json'), notes: 'Private supper Client B 903' }, null, 2)

@@ -121,6 +121,7 @@ import { GENERATED_MANIFEST } from '../project/snapshot-inventory';
 import { trustSummary } from '../project/trust-summary';
 import { repairVersions, restoreForRepair } from '../project/repair';
 import { readSourceSyncStatus, SOURCE_SYNC_FILE } from '../sources/sync-status';
+import { readFileAt } from '../project/stable-read';
 import { atomicWrite, readIfExists, safeJoin, safeJoinLooking, sha, stageWrites, syncStaged } from '../project/fsutil';
 import { PUBLISHED_FILE } from '@shared/published';
 import type { FolderWatch } from '../folder-watch';
@@ -920,15 +921,22 @@ async function foldersMoved(was: FolderStamps): Promise<boolean> {
  * nothing about the folders says so. The copy only leaves files out, so each one it has is the folder's.
  */
 async function copiedAsHeld(copy: string, dir: string): Promise<boolean> {
+  // Read as regular files alone, so a pipe put in the folder's place never holds the copy (and the saves behind it).
   const same = async (rel: string) => {
-    const [a, b] = await Promise.all([fs.readFile(join(copy, rel)), fs.readFile(join(dir, rel))]);
-    return a.equals(b);
+    const [a, b] = await Promise.all([readFileAt(join(copy, rel)), readFileAt(join(dir, rel))]);
+    return typeof a !== 'string' && typeof b !== 'string' && a.bytes.equals(b.bytes);
+  };
+  // A file another app keeps beside the documents (Finder's .DS_Store, a sync tool's) is no document of either project.
+  const walk = async (rel: string): Promise<boolean> => {
+    for (const e of await fs.readdir(join(copy, rel), { withFileTypes: true })) {
+      const inner = join(rel, e.name);
+      if (e.name.startsWith('.')) continue;
+      if (!(await (e.isDirectory() ? walk(inner) : same(inner)))) return false;
+    }
+    return true;
   };
   try {
-    if (!(await same(MANIFEST_FILE))) return false;
-    const files = (await fs.readdir(join(copy, DOC_DIR), { recursive: true, withFileTypes: true })).filter((e) => e.isFile());
-    for (const e of files) if (!(await same(relative(copy, join(e.parentPath, e.name))))) return false;
-    return true;
+    return (await same(MANIFEST_FILE)) && (await walk(DOC_DIR));
   } catch {
     return false;
   }
