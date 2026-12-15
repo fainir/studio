@@ -376,15 +376,11 @@ export async function openEntryField(
   const still = () => getState().post?.entryId === entryId;
   const held = valueName ? `[data-entry-value="${CSS.escape(valueName)}"]` : undefined;
   if (ok && held && row && still()) {
-    // A row's cells show only while the row is open: its head opens it, then the cell takes focus. One that can't be
-    // opened (a read-only entry's) is brought into view.
-    const head = `${held} #list-head-${CSS.escape(row.id)}`;
+    // A row's cells show only while it is open: its list opens it (read-only too, where its head can't be pressed).
+    setState({ openRow: { seq: Date.now(), entryId, field: valueName!, itemId: row.id } });
     const cell = `${held} #list-item-${CSS.escape(row.id)} [data-field="${CSS.escape(row.cell)}"]`;
-    revealInWriter(head, held, still, inInspector, (el) => {
-      if (el.getAttribute('aria-expanded') === 'false') el.click();
-      // One with no text to type in (a link to the site's feed, say) takes focus at its first control.
-      revealInWriter(`${cell} ${typed}`, `${cell} :is(select, button)`, still, inInspector);
-    });
+    // One with no text to type in (a link to the site's feed, say) takes focus at its first control.
+    revealInWriter(`${cell} ${typed}`, `${cell} :is(select, button)`, still, inInspector);
   } else if (ok && writer && still()) revealInWriter(writer, held, still, inInspector);
   return ok;
 }
@@ -678,13 +674,7 @@ function focusWhenShown(selectors: string | string[], from: Element | null) {
   requestAnimationFrame(step);
 }
 
-function revealInWriter(
-  control: string,
-  field?: string,
-  still: () => boolean = () => true,
-  inInspector = false,
-  /** What to do with the control once it is in view, in place of focusing it. */ then?: (el: HTMLElement) => void
-) {
+function revealInWriter(control: string, field?: string, still: () => boolean = () => true, inInspector = false) {
   let frames = 0;
   // Asked for even when the dock is open: focus writing puts it out of sight, and asking for a panel ends that mode.
   if (inInspector) setState({ rightTab: 'inspect', dockOpen: true });
@@ -701,8 +691,7 @@ function revealInWriter(
     if (body?.id) document.querySelector<HTMLButtonElement>(`.section-head[aria-controls="${CSS.escape(body.id)}"]`)?.click();
     requestAnimationFrame(() => {
       el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-      if (then) then(el);
-      else el.focus({ preventScroll: true });
+      el.focus({ preventScroll: true });
     });
   };
   requestAnimationFrame(step);

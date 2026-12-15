@@ -1150,6 +1150,8 @@ export interface State {
   stylePart: { selection: ElementRef; part: string } | null;
   /** The list item open in the inspector, revealed on the page while it is edited. Never saved. */
   revealedItem: RevealedItem | null;
+  /** A row of an entry's list field to open in the writer (#6407), until the field's editor has. */
+  openRow: { seq: number; entryId: string; field: string; itemId: string } | null;
   /** A code placement's text being typed in the Inspector, shown on the page before it is saved. Never saved. */
   typedText: TypedText | null;
   /** Bumped when a Layers row asks for its layer to be shown on the page, even one already selected (see showLayer). */
@@ -1693,6 +1695,7 @@ const live = create<State>((set) => ({
   framedPart: null,
   stylePart: null,
   revealedItem: null,
+  openRow: null,
   typedText: null,
   showSelection: 0,
   showMoved: null,

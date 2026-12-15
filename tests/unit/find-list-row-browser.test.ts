@@ -78,6 +78,8 @@ async function bundle(): Promise<string> {
 }
 
 const FIELDS = {
+  // Another list, whose row has the ID of one of the card's.
+  hours: { type: 'list', label: 'Hours', fields: { value: { type: 'string', label: 'Value' } } },
   card: {
     type: 'list',
     label: 'Card',
@@ -108,7 +110,7 @@ function site(): ProjectState {
         entryId: `en_${kind}`,
         title: 'Leaking taps and pipes',
         draft: false,
-        values: { card: ROWS }
+        values: { hours: [{ id: 'i_call', value: 'All day' }], card: ROWS }
       } as unknown as EditOperation
     ])
   );
@@ -136,10 +138,10 @@ describe.skipIf(!browserInstalled)('opening a match in a row of an entry’s lis
     );
   /** The row and the field the focus is in, and what its control holds. */
   const focused = () =>
-    page.evaluate(() => {
-      const el = document.activeElement as HTMLInputElement | null;
-      return [el?.closest('.list-editor-body')?.id, el?.closest('[data-field]')?.getAttribute('data-field'), el?.value ?? el?.textContent];
-    });
+    page.evaluate(`(() => {
+      const el = document.activeElement;
+      return [el?.closest('.list-editor-body')?.id, el?.closest('[data-field]')?.dataset.field, el?.value ?? el?.textContent];
+    })()`);
 
   beforeAll(async () => {
     [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
@@ -175,7 +177,7 @@ describe.skipIf(!browserInstalled)('opening a match in a row of an entry’s lis
   ] as const)
     it(`opens the row and focuses the field the match is in (${kind})`, async () => {
       await mount(start, kind);
-      const row = (id: string) => page.locator(`${where} #list-head-${id}`);
+      const row = (id: string) => page.locator(`${where} [data-entry-value="card"] #list-head-${id}`);
       expect(await row('i_call').getAttribute('aria-expanded')).toBe('false');
       expect(await open(kind, '+15550100142', 'link')).toBe(true);
       await expect.poll(focused).toEqual(['list-item-i_call', 'link', '+15550100142']);
@@ -188,4 +190,15 @@ describe.skipIf(!browserInstalled)('opening a match in a row of an entry’s lis
       await open(kind, 'jobs@harbour.example', 'link');
       await expect.poll(focused).toEqual(['list-item-i_mail', 'link', 'jobs@harbour.example']);
     });
+
+  it('opens the row of a synced entry, to read', async () => {
+    const synced = structuredClone(start);
+    synced.collections.structured.settings.sourceId = 'airtable';
+    await mount(synced, 'structured');
+    expect(await open('structured', '+15550100142', 'link')).toBe(true);
+    const number = page.locator('[data-entry-value="card"] #list-item-i_call [data-field="link"] input');
+    await number.waitFor();
+    expect([await number.inputValue(), await number.isDisabled()]).toEqual(['+15550100142', true]);
+    expect(await page.locator('[data-entry-value="hours"] #list-item-i_call').isVisible()).toBe(false);
+  });
 });
