@@ -284,9 +284,7 @@ describe('the collection table view', () => {
       } as EditOperation
     ]);
     expect(text('en_bread')).toBe('20');
-    expect(sorted(s, 'field.price', 'asc').slice(0, 2)).toEqual(['en_soup', 'en_tart']);
-    expect(sorted(s, 'field.price', 'asc')).toContain('en_bread');
-    expect(sorted(s, 'field.price', 'desc').at(-1)).toBe('en_soup');
+    expect(sorted(s, 'field.price', 'desc')).toEqual([...['en_steak', 'en_bread'].sort(byList(s)), 'en_tart', 'en_soup']);
   });
 
   it('sorts by a column either way, empty cells last, ties in the list’s own order', () => {
