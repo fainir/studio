@@ -664,7 +664,7 @@ export function EntryBoundNote({
   const field = reader ? entryRead(value, reader.key) : '';
   if (!reader || !field) return null;
   return (
-    <p className="faint insp-note" data-testid="entry-bound-note">
+    <p className="faint insp-note" data-testid="entry-bound-note" tabIndex={-1}>
       {label}: each {'list' in reader && reader.list ? reader.list.itemLabel.toLowerCase() : entryNounLower(reader.collection)}’s{' '}
       {(reader.fields[field]?.label ?? entryFieldLabel(reader.collection, field)).toLowerCase()}.
     </p>

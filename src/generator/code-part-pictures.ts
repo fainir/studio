@@ -89,6 +89,9 @@ function listed(code: string): string[] {
 
 /** What an expression's value can be: each branch of its `?:`, the last of its `&&`s, either side of its `||` and `??`. */
 function values(expr: string): string[] {
+  // `$derived(…)` is what it is given.
+  const rune = /^\s*\$(?:derived|state)(?:\.raw)?\s*(?:<[^()]*>)?\s*\(/.exec(expr);
+  if (rune && !expr.slice(closes(expr, rune[0].length - 1)).trim()) return values(expr.slice(rune[0].length, expr.lastIndexOf(')')));
   return outcomes(expr).flatMap((e) => {
     const sides: string[] = [];
     let from = 0;
@@ -111,8 +114,8 @@ const given = (pattern: string) => pattern.match(new RegExp(NAME, 'g')) ?? [];
 const escaped = (name: string) => name.replace(/\$/g, '\\$');
 
 /**
- * Plain code with, of each picture copied with settings of its own (`{ ...logo, alt: other.alt }`), only the picture
- * kept: what it copies, or what it takes its file from instead (`{ ...logo, src: photo.src }`).
+ * Plain code with, of each picture written out (`{ ...logo, alt: other.alt }`), only what gives its file kept: what it
+ * copies, or a file of its own instead (`{ ...logo, src: photo.src }`).
  */
 function picturesOnly(code: string): string {
   let e = code;
@@ -126,11 +129,12 @@ function picturesOnly(code: string): string {
       entries.push([from, to]);
       from = to + 1;
     }
-    const is = (re: RegExp) => entries.filter(([from, to]) => re.test(e.slice(from, to)));
-    const copies = is(/^\s*\.\.\./);
-    if (!copies.length) continue;
-    const files = is(/^\s*(?:src|srcset|sources)\s*(?::|$)/);
-    const kept = files.length ? files : copies;
+    // The last to give a file wins, as in the code: a spread after `src` replaces it.
+    const copy = ([from, to]: [number, number]) => /^\s*\.\.\./.test(e.slice(from, to));
+    const file = entries.findLastIndex(([from, to]) => /^\s*(?:src|srcset|sources)\s*(?::|$)/.test(e.slice(from, to)));
+    const copies = entries.slice(file + 1).filter(copy);
+    const kept = copies.length ? copies : entries.slice(file, file + 1);
+    if (file < 0 && !copies.length) continue;
     for (const [from, to] of entries) if (!kept.some((k) => k[0] === from)) e = e.slice(0, from) + blank(e.slice(from, to)) + e.slice(to);
   }
   return e;
@@ -138,6 +142,20 @@ function picturesOnly(code: string): string {
 
 /** A bracket that names a place in the list before it (`pictures[0]`, `slides?.[current]`), not a list of its own. */
 const SUBSCRIPT = /(?:[\w$)\]]|\?\.)\s*$/;
+
+/** A function's parameters, up to its body: an arrow's (with the type it says it returns, if any) or a `function`'s. */
+const FUNCTION = new RegExp(`(?:(${NAME})|\\(((?:[^()]|\\([^()]*\\))*)\\)(?:\\s*:[^=;(){}?]+)?)\\s*=>|\\bfunction\\b[^(]*\\(([^)]*)\\)`);
+
+/** A function's body with the bodies of the functions inside it blanked out, whose returns are theirs. */
+function ownCode(body: string): string {
+  let e = body;
+  const heads = new RegExp(FUNCTION, 'g');
+  for (let m = heads.exec(e); m; m = heads.exec(e)) {
+    const at = m.index + m[0].length + e.slice(m.index + m[0].length).search(/\S|$/);
+    if (e[at] === '{') e = e.slice(0, at) + blank(e.slice(at, closes(e, at))) + e.slice(closes(e, at));
+  }
+  return e;
+}
 
 /**
  * An expression with what is not its value blanked out: a function's own parameters wherever its body uses them, the
@@ -149,7 +167,16 @@ function valueOnly(expr: string): { value: string; returned: string[] } {
   const returned: string[] = [];
   const without = (code: string, names: string[]) =>
     names.reduce((x, n) => x.replace(new RegExp(`(?<![\\w$]|(?<!\\.\\.)\\.)${escaped(n)}(?![\\w$])`, 'g'), blank), code);
-  const heads = new RegExp(`(?:(${NAME})|\\(((?:[^()]|\\([^()]*\\))*)\\))\\s*=>|\\bfunction\\b[^(]*\\(([^)]*)\\)`, 'g');
+  const cut = (asks: (before: string, c: string) => boolean) => {
+    for (let i = 0; i < e.length; i++) {
+      if (!'(['.includes(e[i]) || !asks(e.slice(0, i), e[i])) continue;
+      const to = closes(e, i) - 1;
+      e = e.slice(0, i + 1) + blank(e.slice(i + 1, to)) + e.slice(to);
+    }
+  };
+  // A test's own function is left out whole, before what any function returns is read.
+  cut((before, c) => c === '(' && ASKS.test(`${before}(`));
+  const heads = new RegExp(FUNCTION, 'g');
   for (let m = heads.exec(e); m; m = heads.exec(e)) {
     const start = m.index + m[0].length;
     const body = start + e.slice(start).search(/\S|$/);
@@ -157,19 +184,14 @@ function valueOnly(expr: string): { value: string; returned: string[] } {
     const end = block ? closes(e, body) : expressionEnd(e, body);
     const inner = without(e.slice(body, end), given(m[1] ?? m[2] ?? m[3] ?? ''));
     if (block)
-      for (const r of inner.matchAll(/\breturn\b/g)) {
+      for (const r of ownCode(inner).matchAll(/\breturn\b/g)) {
         const at = r.index + r[0].length;
         returned.push(inner.slice(at, expressionEnd(inner, at)));
       }
     e = e.slice(0, m.index) + blank(e.slice(m.index, body)) + (block ? blank(inner) : inner) + e.slice(end);
     heads.lastIndex = start;
   }
-  for (let i = 0; i < e.length; i++) {
-    const before = e.slice(0, i);
-    if (!(e[i] === '(' && ASKS.test(`${before}(`)) && !(e[i] === '[' && SUBSCRIPT.test(before))) continue;
-    const to = closes(e, i) - 1;
-    e = e.slice(0, i + 1) + blank(e.slice(i + 1, to)) + e.slice(to);
-  }
+  cut((before, c) => c === '[' && SUBSCRIPT.test(before));
   return { value: e, returned };
 }
 
@@ -211,7 +233,7 @@ function propsOf(script: string, def: ComponentDefinition): { props: Map<string,
 function givenInScript(script: string, name: string): string[] {
   const n = escaped(name);
   const out: string[] = [];
-  const take = (re: RegExp) => {
+  const take = (re: RegExp): void => {
     for (const m of script.matchAll(re)) {
       const at = m.index + m[0].length;
       out.push(script.slice(at, expressionEnd(script, at)));
@@ -226,7 +248,7 @@ function givenInScript(script: string, name: string): string[] {
     const open = m.index + m[0].length;
     const end = closes(script, open);
     const is = /^\s*=(?!=)/.exec(script.slice(end));
-    if (is && given(script.slice(open, end)).includes(name)) {
+    if (is && (given(script.slice(open, end)) as string[]).includes(name)) {
       const at = end + is[0].length;
       out.push(script.slice(at, expressionEnd(script, at)));
     }
@@ -312,11 +334,14 @@ function readSources(def: ComponentDefinition, source: string, partId: string): 
   /** Every field read on the way (`item.wide`), which says which of a list's pictures is meant when it holds several. */
   const asked = new Set<string>();
   const seen = new Set<string>();
+  // Code that leads on without end, or nearly, is given up on: the picture's own section is still a step away.
+  let left = 500;
   const follow = (expr: string, around: Given[]) => {
+    if (left-- <= 0) return;
     for (const value of values(expr)) {
       const { value: e, returned } = valueOnly(value);
       for (const r of returned) follow(r, around);
-      for (const m of expr.matchAll(new RegExp(`\\.\\s*(${NAME})`, 'g'))) asked.add(m[1]);
+      for (const m of e.matchAll(new RegExp(`\\.\\s*(${NAME})`, 'g'))) asked.add(m[1]);
       for (const m of e.matchAll(new RegExp(`(?<![\\w$]|(?<!\\.\\.)\\.)${NAME}`, 'g'))) {
         const name = m[0];
         const rest = e.slice(m.index + name.length);

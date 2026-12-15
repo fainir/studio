@@ -116,6 +116,41 @@ ${shown('nameShown ? { ...logo, decorative: true } : logo')}`;
     expect(from(`<div class={so_o?.media}><SoImage image={image} /></div>`, props)).toEqual([]);
   });
 
+  it('leaves out what only tests a picture, or says its words', () => {
+    const props = { badge: image(), photo: image(), fallback: image() };
+    expect(from(`<script>const x = $derived(badge.assetId ? photo : fallback);</script>${shown('x')}`, props)).toEqual([
+      'photo',
+      'fallback'
+    ]);
+    expect(from(shown("{ src: '/placeholder.jpg', alt: badge.alt }"), props)).toEqual([]);
+    expect(from(shown('{ src: photo.src, ...fallback }'), props)).toEqual(['fallback']);
+    expect(from(shown('{ ...fallback, srcset: photo.srcset }'), props)).toEqual(['photo']);
+    const cards = { cards: list('Cards', 'Card', { thumbnail: image(), hero: image() }), photo: image() };
+    expect(
+      from(
+        `<script>const x = $derived(cards.filter((c) => { return has(photo) && c.thumbnail.assetId; }).map((c) => c.hero)[0]);</script>${shown('x')}`,
+        cards
+      )
+    ).toEqual(['cards.hero']);
+  });
+
+  it('reads TypeScript: typed constants, and a helper that says what it returns', () => {
+    const props = { image: image(), fallback: image() };
+    expect(
+      from(
+        `<script lang="ts">const copy = (image: Pic): Pic => ({ ...image }); const x: Pic | null = $derived(copy(fallback));</script>${shown('x')}`,
+        props
+      )
+    ).toEqual(['fallback']);
+  });
+
+  it('takes no longer for functions inside functions', () => {
+    let expr = 'photo';
+    for (let i = 0; i < 40; i++) expr = `[0].map(() => { return ${expr}; })[0]`;
+    // Each level read twice over would never end.
+    expect(from(`<script>const x = $derived(${expr});</script>${shown('x')}`, { photo: image() })).toEqual(['photo']);
+  });
+
   it('ends where names lead round to themselves', () => {
     expect(from(`<script>let a = b; let b = a;</script>${shown('a')}`, { image: image() })).toEqual([]);
   });
@@ -130,9 +165,9 @@ describe('the ways to a part’s picture', () => {
   const row = (id: string, assetId: string | null) => ({ id, image: photo(assetId) });
 
   it('gives each picture apart, at its own row, and leaves out the rows with none', () => {
-    expect(places({ image: photo('a'), moreImages: [row('x', null), row('y', 'a')] })).toEqual([
+    expect(places({ image: photo('a'), moreImages: [row('x', null), row('y', 'b')] })).toEqual([
       { label: 'Photograph', assetId: 'a', at: { prop: 'image' } },
-      { label: 'More photographs, photograph 2', assetId: 'a', at: { prop: 'moreImages', itemId: 'y', field: 'image' } }
+      { label: 'More photographs, photograph 2', assetId: 'b', at: { prop: 'moreImages', itemId: 'y', field: 'image' } }
     ]);
   });
 
@@ -141,10 +176,20 @@ describe('the ways to a part’s picture', () => {
     expect(places({}).map((p) => p.label)).toEqual(['Photograph', 'Open more photographs list']);
   });
 
+  it('shows a picture an object’s own default gives', () => {
+    const featured = { type: 'object', label: 'Featured', default: { image: photo('a') }, fields: { image: image() } };
+    const own = def(shown('has(main) ? main : featured.image'), { main: image('Main'), featured });
+    expect(picturePlaces(state, own, { id: 'n', props: { main: photo('b'), featured: {} } } as unknown as InstanceNode, 'media')).toEqual([
+      { label: 'Main', assetId: 'b', at: { prop: 'main' } },
+      { label: 'Featured image', assetId: 'a', at: { prop: 'featured', field: 'image' } }
+    ]);
+  });
+
   it('opens the list as a whole when it has many pictures or a collection fills it', () => {
     const many = Array.from({ length: 7 }, (_, i) => row(`r${i}`, 'a'));
     const whole = { label: 'Open more photographs list', list: true, at: { prop: 'moreImages' } };
     expect(places({ image: photo('a'), moreImages: many })[1]).toEqual(whole);
+    expect(places({ image: photo('a'), moreImages: many.slice(1) })).toHaveLength(7);
     expect(places({ image: photo('a') }, { listSources: { moreImages: {} } } as never)[1]).toEqual(whole);
   });
 });

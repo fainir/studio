@@ -7,6 +7,7 @@ import { List } from 'lucide-react';
 import type { ComponentDefinition, ElementRef, ImageValue, InstanceNode, ListItem, ProjectState } from '@shared/types';
 import { isBinding, isEntryBinding } from '@shared/types';
 import { contentHiddenProps } from '@shared/hidden-fields';
+import { effectiveItem } from '@shared/page-teasers';
 import { placementRuleFields } from '@shared/prop-rules';
 import { codePartPictureSources } from '@generator/code-part-pictures';
 import { AssetImage } from '../../components/AssetImage';
@@ -35,6 +36,8 @@ export function picturePlaces(state: ProjectState, def: ComponentDefinition, ins
   const empty: PicturePlace[] = [];
   const add = (place: PicturePlace, has: boolean) => void (has ? full : empty).push(place);
   const fileOf = (v: unknown) => (v as ImageValue | null | undefined)?.assetId ?? undefined;
+  const fieldOf = (v: unknown, fallback: Record<string, unknown>, field: string) =>
+    [v as Record<string, unknown> | null | undefined, fallback].find((x) => x && Object.hasOwn(x, field))?.[field];
   for (const { prop, field } of sources) {
     if (hidden.includes(prop)) continue;
     const schema = def.properties[prop];
@@ -44,14 +47,16 @@ export function picturePlaces(state: ProjectState, def: ComponentDefinition, ins
       const assetId = bound ? undefined : fileOf(value);
       add({ label: schema.label, assetId, at: { prop } }, bound || !!assetId);
     } else if (schema.type === 'object' && field) {
-      const assetId = bound ? undefined : fileOf((value as Record<string, unknown> | undefined)?.[field]);
+      const assetId = bound ? undefined : fileOf(fieldOf(value, schema.default, field) ?? schema.fields[field].default);
       add({ label: `${schema.label} ${schema.fields[field].label.toLowerCase()}`, assetId, at: { prop, field } }, bound || !!assetId);
     } else if (schema.type === 'list' && field) {
       const whole: PicturePlace = { label: `Open ${schema.label.toLowerCase()} list`, list: true, at: { prop } };
       const connected = bound || Object.hasOwn(inst.listSources ?? {}, prop);
       const items = !connected && Array.isArray(value) ? (value as ListItem[]) : [];
       const pictured = items.flatMap((item, i) => {
-        const assetId = fileOf(Object.hasOwn(item, field) ? item[field] : schema.fields[field].default);
+        // A page list's card shows the picture of the page it links to until it has its own.
+        const shown = effectiveItem(state, schema, item);
+        const assetId = fileOf(Object.hasOwn(shown, field) ? shown[field] : schema.fields[field].default);
         return assetId && item.id ? [{ item, i, assetId }] : [];
       });
       const several = sources.filter((s) => s.prop === prop).length > 1;
