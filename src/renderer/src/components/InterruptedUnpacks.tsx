@@ -77,16 +77,20 @@ function LeftFolder({ label, help, path }: { label: string; help: string; path: 
  */
 export function InterruptedUnpacksModal({
   left,
+  busy,
+  setBusy,
   reload,
   onClose,
   onOpenProject
 }: {
   left: InterruptedUnpack[];
+  /** The one being cleared, or left as it is: Welcome's, so it still says so when the dialog is closed and opened again. */
+  busy: string | null;
+  setBusy: (id: string | null) => void;
   reload: () => Promise<void>;
   onClose: () => void;
   onOpenProject: (dir: string) => void;
 }) {
-  const [busy, setBusy] = useState<string | null>(null);
   const [problems, setProblems] = useState<Record<string, string>>({});
   // Closing never waits for a clear: the disk it is on may have stopped answering. One that fails then is a notice.
   const shown = useRef(true);
@@ -97,7 +101,13 @@ export function InterruptedUnpacksModal({
   // The last of them has gone (cleared, or cleared by hand while this was open): there is nothing more to say.
   const none = left.length === 0;
   useEffect(() => {
-    if (none) onClose();
+    if (!none) return;
+    onClose();
+    // The notice that opened this has gone with it, so focus goes to the first thing in its rail.
+    requestAnimationFrame(() => {
+      if (!document.activeElement || document.activeElement === document.body)
+        document.querySelector<HTMLElement>('.welcome-action')?.focus();
+    });
   }, [none, onClose]);
   if (none) return null;
   const run = async (u: InterruptedUnpack, work: () => Promise<{ ok: true } | { ok: false; message: string }>, done?: string) => {

@@ -116,14 +116,22 @@ describe('what a stopped unpacking left', () => {
     expect((await nextRun().list())[0]).not.toHaveProperty('empty');
     expect(await nextRun().clear((await nextRun().list())[0].id, trash)).toEqual({ ok: true });
 
-    for (const where of ['final', 'claimed'] as const) {
-      await unpack(where);
-      const [left] = await nextRun().list();
-      expect(left).toMatchObject({ files: hiddenPath(), empty: join(parent, 'fynbos') });
-      expect(left).not.toHaveProperty('finished');
-      expect(await nextRun().clear(left.id, trash)).toEqual({ ok: true });
-      expect(readdirSync(parent)).toEqual([]);
-    }
+    await unpack('claimed');
+    const [left] = await nextRun().list();
+    expect(left).toMatchObject({ files: hiddenPath(), empty: join(parent, 'fynbos') });
+    expect(left).not.toHaveProperty('finished');
+    expect(await nextRun().clear(left.id, trash)).toEqual({ ok: true });
+    expect(readdirSync(parent)).toEqual([]);
+
+    // An empty folder it never recorded as made may be anyone's by now: not told of, and never removed.
+    await unpack('final');
+    const [unsure] = await nextRun().list();
+    expect(unsure).toMatchObject({ files: hiddenPath() });
+    expect(unsure).not.toHaveProperty('empty');
+    await nextRun().freeName(parent, 'fynbos');
+    expect(await nextRun().clear(unsure.id, trash)).toEqual({ ok: true });
+    expect(readdirSync(parent)).toEqual(['fynbos']);
+    rmdirSync(join(parent, 'fynbos'));
 
     await unpack('ended');
     expect(readdirSync(parent)).toEqual(['fynbos']);
@@ -137,6 +145,7 @@ describe('what a stopped unpacking left', () => {
     const id = recordFiles()[0].replace('.json', '');
     expect(await records.clear(id, trash)).toEqual({ ok: true });
     await records.dismiss(id);
+    await records.freeName(parent, 'fynbos');
     expect(trashed).toEqual([]);
     expect(recordFiles()).toHaveLength(1);
     expect(readdirSync(parent)).toHaveLength(2);
@@ -181,6 +190,22 @@ describe('what a stopped unpacking left', () => {
     const records = nextRun();
     await unpack('ended', records);
     expect(await records.list()).toMatchObject([{ empty: join(parent, 'fynbos'), copy: join(parent, 'fynbos-2') }]);
+    // Another folder there since is not that copy.
+    renameSync(join(parent, 'fynbos-2'), join(parent, 'moved'));
+    mkdirSync(join(parent, 'fynbos-2'));
+    expect((await nextRun().list())[0]).not.toHaveProperty('copy');
+  });
+
+  it('never names a copy of other files as the one to use, though the project has the same name', async () => {
+    await unpack('claimed');
+    const other = temp();
+    writeFileSync(join(other, 'siteorigin.project.json'), '{"name":"Fynbos"}');
+    zip = join(temp(), 'fynbos.zip');
+    await zipDirectory(other, zip, 'fynbos-source');
+    const records = nextRun();
+    await unpack('ended', records);
+    expect(readdirSync(parent)).toContain('fynbos-2');
+    expect((await records.list())[0]).not.toHaveProperty('copy');
   });
 
   it('is not told of a record changed by hand to lead elsewhere', async () => {
@@ -261,11 +286,29 @@ describe('clearing what a stopped unpacking left', () => {
   it('keeps the folder of the project’s name once something is in it', async () => {
     await unpack('claimed');
     const { id } = await left();
-    writeFileSync(join(parent, 'fynbos', 'mine.txt'), 'mine');
+    // Named as a system names its own, but someone's.
+    writeFileSync(join(parent, 'fynbos', '._notes'), 'mine');
     expect(await left()).not.toHaveProperty('empty');
+    await nextRun().freeName(parent, 'fynbos');
     expect(await nextRun().clear(id, trash)).toEqual({ ok: true });
     expect(readdirSync(parent)).toEqual(['fynbos']);
-    expect(readdirSync(join(parent, 'fynbos'))).toEqual(['mine.txt']);
+    expect(readdirSync(join(parent, 'fynbos'))).toEqual(['._notes']);
+  });
+
+  it('touches nothing when a file arrives while it checks', async () => {
+    await unpack('claimed');
+    const { id } = await left();
+    const files = hiddenPath();
+    const lstat = fsp.lstat.bind(fsp);
+    let last = 0;
+    vi.spyOn(fsp, 'lstat').mockImplementation((async (p: string, o: never) => {
+      // Looked at once as the check begins and again as it goes through: it has been passed by then.
+      if (p === join(files, 'zz-brief.md') && ++last === 2) writeFileSync(join(files, 'siteorigin', 'arrived.md'), 'mine');
+      return lstat(p, o);
+    }) as never);
+    expect(await nextRun().clear(id, trash)).toMatchObject({ ok: false, message: expect.stringContaining('added or changed') });
+    expect(last).toBeGreaterThanOrEqual(2);
+    expect(trashed).toEqual([]);
   });
 
   it('says so when the Trash refuses it, and keeps it listed', async () => {

@@ -35,10 +35,10 @@ const RECORD = z.object({
   parentId: z.string().nullable(),
   /** The hidden folder. `id` is its number on its disk, which it keeps when it is moved into place. */
   files: z.object({ folder: z.string().regex(PRIVATE_FOLDER), id: z.string().nullable() }),
-  /** The empty folder last made for it. `id` is null while it is being made, or on a disk that numbers no folders. */
+  /** The empty folder last made for it. With no `id` (it was still being made, or its disk numbers none) it may be anyone's, and is left alone. */
   final: z.object({ folder: FOLDER, id: z.string().nullable() }).nullable(),
-  /** The folder a later unpacking of the same project made its working copy in. */
-  copy: z.string().nullable(),
+  /** The folder a later unpacking of the same files made its working copy in. */
+  copy: z.object({ dir: z.string(), id: z.string().nullable() }).nullable(),
   /** The folder in the ZIP file that holds the project ('' or 'name/'), and each file unpacked, in order: its path there, size and CRC-32. */
   root: z.string(),
   unpacked: z.array(z.tuple([z.string(), z.number(), z.number()])).max(MAX_ENTRIES)
@@ -73,15 +73,18 @@ async function folderAt(path: string): Promise<string | null | undefined> {
   return st.ino === 0n || st.ino === 0xffffffffffffffffn ? null : String(st.ino);
 }
 
-/** Whether `dir` holds nothing but the files a system leaves in a folder that was looked at (.DS_Store). */
+/** The files a system makes by itself in a folder that is looked at: they hold nothing of anyone's. */
+const VIEWED = new Set(['.DS_Store', 'Thumbs.db']);
+
+/** Whether `dir` holds nothing but those. */
 async function isEmpty(dir: string): Promise<boolean> {
-  return (await fs.readdir(dir, { withFileTypes: true })).every((e) => e.isFile() && isSystemClutter(e.name));
+  return (await fs.readdir(dir, { withFileTypes: true })).every((e) => e.isFile() && VIEWED.has(e.name));
 }
 
 /** Remove the empty folder `dir`, with what a system left in it: one that holds anything else by now stays (rmdir refuses it). */
 async function removeEmpty(dir: string): Promise<void> {
   for (const e of await fs.readdir(dir, { withFileTypes: true }))
-    if (e.isFile() && isSystemClutter(e.name)) await fs.rm(join(dir, e.name), { force: true });
+    if (e.isFile() && VIEWED.has(e.name)) await fs.rm(join(dir, e.name), { force: true });
   await fs.rmdir(dir);
 }
 
@@ -109,7 +112,7 @@ async function look(r: Kept): Promise<Left | null> {
       const manifest = await fs.lstat(join(dir, MANIFEST)).catch(() => null);
       return { ...left, finished: manifest?.isFile() && (await handoverMarked(dir)) ? dir : null };
     }
-    return { ...left, empty: (r.final.id === null || id === r.final.id) && (await isEmpty(dir)) ? dir : null };
+    return { ...left, empty: r.final.id !== null && id === r.final.id && (await isEmpty(dir)) ? dir : null };
   } catch {
     return null;
   }
@@ -122,6 +125,12 @@ async function crcOf(path: string): Promise<number> {
   let crc = 0;
   for await (const chunk of createReadStream(path)) crc = crc32(chunk as Buffer, crc);
   return crc;
+}
+
+/** Everything in `dir`, with what changes when any of it does: two looks that differ had something change between them. */
+async function contents(dir: string): Promise<string> {
+  const names = (await fs.readdir(dir, { recursive: true })).sort();
+  return JSON.stringify(await Promise.all(names.map((n) => fs.lstat(join(dir, n)).then((s) => [n, s.ino, s.size, s.mtimeMs]))));
 }
 
 /**
@@ -247,11 +256,12 @@ export class UnpackRecords {
     };
   }
 
-  /** Say on what is left of earlier unpackings of the same project in the same folder where its working copy is. */
-  private async copied(u: { name: string; zip: string; parent: string }, copy: string) {
+  /** Say on what is left of earlier unpackings of the same files into the same folder where their working copy is. */
+  private async copied(u: Pick<Kept, 'parent' | 'unpacked'>, dir: string) {
+    const copy = { dir, id: (await folderAt(dir)) ?? null };
     for (const id of await this.kept()) {
       const r = await this.read(id);
-      if (r && r.parent === u.parent && (r.zip === u.zip || r.name === u.name)) await this.write(id, { ...r, copy });
+      if (r && r.parent === u.parent && JSON.stringify(r.unpacked) === JSON.stringify(u.unpacked)) await this.write(id, { ...r, copy });
     }
   }
 
@@ -287,7 +297,7 @@ export class UnpackRecords {
       await this.forget(id);
       return null;
     }
-    const copy = r.copy !== null && (await folderAt(r.copy).catch(() => undefined)) !== undefined ? r.copy : null;
+    const copy = r.copy && (await folderAt(r.copy.dir).catch(() => undefined)) === r.copy.id ? r.copy.dir : null;
     return {
       id,
       name: r.name,
@@ -325,7 +335,10 @@ export class UnpackRecords {
     if (left.files) {
       let held: Awaited<ReturnType<typeof holdsOnlyUnpacked>>;
       try {
+        const before = await contents(left.files);
         held = await holdsOnlyUnpacked(left.files, r);
+        // Checking takes a while: something may have arrived meanwhile, from another computer it is synced with, say.
+        if (held === 'unpacked' && (await contents(left.files)) !== before) held = 'changed';
       } catch (e) {
         return { ok: false, message: `The unfinished files couldn’t be checked, so nothing was cleared: ${why(e)}` };
       }

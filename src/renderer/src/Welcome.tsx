@@ -465,6 +465,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   // What unpacking a ZIP file left when the app was stopped part way (#6451), and whether the dialog on it is open.
   const [interrupted, loadInterrupted] = useInterruptedUnpacks();
   const [interruptedOpen, setInterruptedOpen] = useState(false);
+  const [interruptedBusy, setInterruptedBusy] = useState<string | null>(null);
   const closeInterrupted = useCallback(() => setInterruptedOpen(false), []);
   const refusedPacks = useStore((st) => st.packs.refused);
   const devThemeDirs = useStore((st) => st.packs.devDirs);
@@ -1963,6 +1964,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       {interruptedOpen && !covered && (
         <InterruptedUnpacksModal
           left={interrupted}
+          busy={interruptedBusy}
+          setBusy={setInterruptedBusy}
           reload={loadInterrupted}
           onClose={closeInterrupted}
           onOpenProject={(dir) => {
