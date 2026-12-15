@@ -1927,8 +1927,8 @@ export class Controller {
     return this.sources.cancelRecordImport(requestId);
   }
 
-  syncSource(sourceId: string, opening: string, run?: LandingRun): Promise<SourceSyncResult> {
-    return this.sources.syncSource(sourceId, opening, run);
+  syncSource(sourceId: string, opening: string, run?: LandingRun, allow?: string): Promise<SourceSyncResult> {
+    return this.sources.syncSource(sourceId, opening, run, allow);
   }
 
   sanityDraft(sourceId: string, request: SanityDraftRequest, opening: string): Promise<SanityDraftResult> {

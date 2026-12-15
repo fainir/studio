@@ -148,7 +148,7 @@ import {
   type PublishFocus,
   type ReadinessContent
 } from '../lib/publish-readiness';
-import { SOURCE_SYNC_FAILURES, sourceSyncFailureCode } from '@shared/sources';
+import { SOURCE_SYNC_FAILURES, sourceSyncEnded, sourceSyncFailureCode } from '@shared/sources';
 import { SyncTime } from './SourceSyncNote';
 import { hostingStageText } from '../lib/hosting-run';
 import { PublishPanel, listEndpointRoutes, publishModeOf, useHostingPublish } from './PublishPanel';
@@ -1055,14 +1055,20 @@ function FailedSyncs({
     >
       <h4 className="export-review-head" id={`${baseId}-head`}>
         <TriangleAlert aria-hidden />
-        <span className="grow">{syncs.length === 1 ? 'A source’s last sync failed' : 'Sources’ last syncs failed'}</span>
+        <span className="grow">
+          {syncs.length === 1
+            ? `A source’s last sync ${sourceSyncEnded(syncs[0].code)}`
+            : syncs.some((f) => f.code === 'no-records')
+              ? 'Sources’ last syncs didn’t go through'
+              : 'Sources’ last syncs failed'}
+        </span>
       </h4>
       <ul className="export-review-list">
         {syncs.map((f, i) => (
           <li key={`${f.collectionId}:${f.sourceId}`} data-testid="export-source-sync-note">
             <div className="export-review-row">
               <span className="export-review-what" id={`${baseId}-${i}`}>
-                {f.collectionName}: the last sync from {f.sourceName} failed on <SyncTime at={f.failedAt} />.{' '}
+                {f.collectionName}: the last sync from {f.sourceName} {sourceSyncEnded(f.code)} on <SyncTime at={f.failedAt} />.{' '}
                 {SOURCE_SYNC_FAILURES[sourceSyncFailureCode(f.code)]}{' '}
                 {!f.attached ? (
                   'No entries from the source have come through yet.'

@@ -4881,6 +4881,22 @@ export interface SourceSyncCounts {
   images: number;
 }
 
+/**
+ * What a sync that found no records would take from the website (#6231): every entry the source brought before, made a
+ * draft or deleted, as its settings say. A changed filter or a fault at the source reads just like records withdrawn on
+ * purpose, so nothing is changed until the author allows it.
+ */
+export interface SourceWithdrawal {
+  /** Names this very withdrawal, of these settings: a sync given it goes ahead only while it would still make the same one. */
+  token: string;
+  removal: 'unpublish' | 'remove';
+  /** The entries it would make drafts, or delete, and how many of them are published now. */
+  entries: number;
+  published: number;
+  /** The titles of the first few, in the collection's order. */
+  titles: string[];
+}
+
 /** What a sync of a source changed, or why it changed nothing. */
 export type SourceSyncResult =
   | (SourceSyncCounts & {
@@ -4906,6 +4922,8 @@ export type SourceSyncResult =
       code?: string;
       /** When the source may be synced from the editor again (#4558): with `code: 'cooldown'`, the sync was not tried. */
       cooldownUntil?: number;
+      /** With `code: 'no-records'` (#6231): what the sync would have withdrawn, for the author to allow. */
+      withdrawal?: SourceWithdrawal;
     };
 
 /**
@@ -5835,8 +5853,11 @@ export interface BuilderApi {
           stoppedOn?: SourceStoppedOn;
         }
     >;
-    /** Sync external source `sourceId` into its collection now. */
-    syncSource(sourceId: string, opening: string): Promise<SourceSyncResult>;
+    /**
+     * Sync external source `sourceId` into its collection now. `allow`: the token of the withdrawal an earlier sync was
+     * held on (#6231), which the author allowed.
+     */
+    syncSource(sourceId: string, opening: string, allow?: string): Promise<SourceSyncResult>;
     /**
      * Read or change the documents of Sanity source `sourceId`, whose drafts are edited here (#4651): list them, read one,
      * save its draft, publish, discard its draft, unpublish, or read its history. Changes are made in Sanity, guarded by

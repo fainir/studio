@@ -21,7 +21,14 @@ import {
   type StoryblokRegion
 } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import type { SourceCutText, SourceDroppedLinks, SourceSettingsDraft, SourceStruckText, SourceSyncResult } from '@shared/api';
+import type {
+  SourceCutText,
+  SourceDroppedLinks,
+  SourceSettingsDraft,
+  SourceStruckText,
+  SourceSyncResult,
+  SourceWithdrawal
+} from '@shared/api';
 import {
   cutTextText,
   struckTextText,
@@ -31,6 +38,7 @@ import {
   MAX_CONVERTER,
   sourceFingerprint,
   STORYBLOK_REGIONS,
+  withdrawalText,
   type SourceConnectGrant,
   type SourceWriteGrant
 } from '@shared/sources';
@@ -94,8 +102,11 @@ export interface SourceToolHost {
   connect?(change: SourceConnectChange, confirm: (review: SourceConnectReview) => Promise<boolean>): Promise<SourceConnectResult>;
   /** Once the tested connection has landed: the author allowed those settings to be read, and sign in, on this computer. */
   approveConnect?(ticket: string): Promise<boolean>;
-  /** Sync source `sourceId` into its collection now, as one of this run's changes: only settings allowed on this computer. */
-  sync?(sourceId: string): Promise<SourceSyncResult>;
+  /**
+   * Sync source `sourceId` into its collection now, as one of this run's changes: only settings allowed on this
+   * computer. `allow`: the token of the withdrawal a sync was held on (#6231), once the author allowed it.
+   */
+  sync?(sourceId: string, allow?: string): Promise<SourceSyncResult>;
 }
 
 /** What connect_external_source asks of a collection's source, its settings in the shape a source keeps them. */
@@ -410,7 +421,7 @@ export const CONNECT_SOURCE_DESCRIPTION =
 export const CONNECT_SOURCE_BRIEF =
   "Connect or change a collection's source (kind, settings, token as a secret's name). The app asks the author before a new address is read; tested before it is saved; a missing secret opens Connect external source.";
 export const SYNC_SOURCE_DESCRIPTION =
-  'Sync an external source into its collection now, as Sync now in Content does, when the author asks: every record read, its entries created, updated or unpublished as its settings say, as one change of this request. Only a source whose settings were saved in Connect external source, or connected with connect_external_source, on this computer. Returns how many entries were created, updated, unchanged, unpublished, removed and kept.';
+  'Sync an external source into its collection now, as Sync now in Content does, when the author asks: every record read, its entries created, updated or unpublished as its settings say, as one change of this request. When the source sends no records at all, the app asks the author before its entries go. Only a source whose settings were saved in Connect external source, or connected with connect_external_source, on this computer. Returns how many entries were created, updated, unchanged, unpublished, removed and kept.';
 export const SYNC_SOURCE_BRIEF =
   'Sync a source now (as Sync now does); returns created, updated, unchanged, unpublished, removed and kept counts.';
 export const REMOVE_SOURCE_DESCRIPTION =
@@ -731,6 +742,22 @@ export function sourceConnectQuestion(r: SourceConnectReview): { text: string; c
   return { text, choices: [allow, r.created ? 'Don’t connect' : 'Keep it as it is'], allow };
 }
 
+/** The app's own question before a sync that found no records takes a collection's entries offline (#6231). */
+function sourceWithdrawalQuestion(
+  name: string,
+  collection: string,
+  w: SourceWithdrawal
+): { text: string; choices: [string, string]; detail: string; allow: string } {
+  const more = w.entries - w.titles.length;
+  const allow = w.removal === 'remove' ? 'Delete them' : 'Make them drafts';
+  return {
+    text: `“${name}” sent no records. Syncing it now would ${withdrawalText(w, collection)}. A changed filter or a problem at the source can look the same. Go on?`,
+    choices: ['Keep the entries', allow],
+    detail: [...w.titles, ...(more > 0 ? [`${more} more`] : [])].join('\n'),
+    allow
+  };
+}
+
 /** What the author declined in each run, by what they were asked: never asked again in that run. */
 const declinedIn = new WeakMap<ToolHost, Set<string>>();
 
@@ -899,7 +926,29 @@ async function syncSourceNow(args: SyncSourceArgs, host: ToolHost): Promise<Tool
   if ('error' in found) return found.error;
   const { source } = found;
   const before = host.revision();
-  const r = await host.sources!.sync!(source.id);
+  // The source sent nothing, and its entries would all go (#6231): the author's to allow, never the model's. Declined
+  // once in this request, the source is not read again in it: whatever it sent next could take them all the same.
+  const declined = declinedIn.get(host) ?? new Set<string>();
+  declinedIn.set(host, declined);
+  const key = JSON.stringify(['withdraw', source.id]);
+  const kept = () =>
+    toolError(
+      'SCOPE_MISMATCH',
+      `The source ${source.id} sent no records, and the author did not allow its entries to go. Nothing was changed: tell them the entries are as the last sync that succeeded left them, and to check the source. Never sync it again in this request.`,
+      { details: { sourceId: source.id, code: 'no-records' }, recoverable: false }
+    );
+  if (declined.has(key)) return kept();
+  let r = await host.sources!.sync!(source.id);
+  const withdrawal = !r.ok ? r.withdrawal : undefined;
+  if (withdrawal) {
+    const q = sourceWithdrawalQuestion(source.name, state.collections[source.collectionId].settings.name, withdrawal);
+    const answer = host.confirm ? await host.confirm(q.text, q.choices, q.detail) : undefined;
+    if (answer !== undefined && (answer === q.allow || TYPED_YES.test(answer))) r = await host.sources!.sync!(source.id, withdrawal.token);
+    else {
+      declined.add(key);
+      return kept();
+    }
+  }
   if (!r.ok)
     return toolError('VALIDATION_FAILED', r.message, {
       details: { sourceId: source.id, ...(r.code ? { code: r.code } : {}) },
