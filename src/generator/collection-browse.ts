@@ -19,7 +19,7 @@ import { collectionKind, hasArchivePages, isDraftEntry, isTermId } from '@shared
 import { collectionLanguage } from '@shared/languages';
 import { normalizeConnection } from '@shared/collection-rows';
 import { CURRENT_COLLECTION, normalizeCollectionQuery } from '@shared/collection-query';
-import { entryFieldLabel, entryFieldValue, type EntryReadContext } from '@shared/entry-fields';
+import { entryFieldLabel, entryFieldPresent, entryFieldValue, type EntryReadContext } from '@shared/entry-fields';
 import { entryRow, recordFacts, type RecordFact } from '@shared/entry-feed';
 import { archiveEntries } from '@shared/archive-sort';
 import { allTrees, childLists } from '@engine/tree';
@@ -232,7 +232,9 @@ function controlValue(
     return typeof raw === 'string' && !(reference && raw === '') ? [raw] : [];
   }
   if (kind === 'yesno') return raw === true;
-  if (kind === 'range' || kind === 'number') return typeof raw === 'number' && Number.isFinite(raw) ? raw : null;
+  // A number never filled in is no number here either, as its card shows none (#6412).
+  if (kind === 'range' || kind === 'number')
+    return typeof raw === 'number' && Number.isFinite(raw) && entryFieldPresent(ctx, key, raw) ? raw : null;
   return typeof raw === 'string' ? raw : '';
 }
 

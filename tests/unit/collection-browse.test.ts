@@ -343,8 +343,8 @@ describe('the browse index', () => {
       'field.listed': '2026-03-02'
     });
     expect(rows.find((r) => r.id === 'en_harbour')!.values).toMatchObject({ 'field.garden': false });
-    // No price reads as the field's default, zero, which is a price.
-    expect(rows.find((r) => r.id === 'en_orchard')!.values['field.price']).toBe(0);
+    // A price never filled in is unknown to the controls, as its card shows none (#6412); a zero the entry gives is a price.
+    expect(rows.find((r) => r.id === 'en_orchard')!.values['field.price']).toBeNull();
     expect(rows.find((r) => r.id === 'en_quay')!.values['field.price']).toBe(0);
   });
 
@@ -534,7 +534,7 @@ describe('the matching code', () => {
     expect(ids(h, { yesno: { 'field.garden': 'no' } })).toEqual(['en_cafe', 'en_quay', 'en_orchard', 'en_harbour']);
     // A range is inclusive, open at either end, and an entry without the number is outside every range.
     expect(ids(h, { min: { 'field.price': '450000' } })).toEqual(['en_cafe', 'en_dune', 'en_cliff']);
-    expect(ids(h, { max: { 'field.price': '0' } })).toEqual(['en_quay', 'en_orchard']);
+    expect(ids(h, { max: { 'field.price': '0' } })).toEqual(['en_quay']);
     expect(ids(h, { min: { 'field.bedrooms': '3' }, max: { 'field.bedrooms': '4.5' } })).toEqual(['en_cafe', 'en_dune']);
     expect(ids(h, { min: { 'field.price': 'x' } })).toEqual(entries.map((e) => e.id));
     expect(h.isActive({ ...none, min: { 'field.price': ' ' } })).toBe(false);
@@ -544,7 +544,7 @@ describe('the matching code', () => {
 
   it('sorts both ways, entries without a value last either way, ties in the index order', async () => {
     const h = await helper();
-    expect(ids(h, { sort: 'field.price:asc' })).toEqual(['en_quay', 'en_orchard', 'en_harbour', 'en_cliff', 'en_cafe', 'en_dune']);
+    expect(ids(h, { sort: 'field.price:asc' })).toEqual(['en_quay', 'en_harbour', 'en_cliff', 'en_cafe', 'en_dune', 'en_orchard']);
     expect(ids(h, { sort: 'field.price:desc' })).toEqual(['en_dune', 'en_cafe', 'en_cliff', 'en_harbour', 'en_quay', 'en_orchard']);
     expect(ids(h, { sort: 'title:asc' })).toEqual(['en_cafe', 'en_cliff', 'en_dune', 'en_harbour', 'en_orchard', 'en_quay']);
     expect(ids(h, { sort: 'publishedAt:asc' })).toEqual(['en_cliff', 'en_harbour', 'en_dune', 'en_orchard', 'en_quay', 'en_cafe']);
