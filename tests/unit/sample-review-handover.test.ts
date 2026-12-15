@@ -119,15 +119,17 @@ describe('sample content kept, in a project handed over (#6374)', () => {
       .map((m) => m && { id: m[1], node: c.session!.state.pages[m[1]].nodes[m[2]] })
       .find((f) => f?.node.kind === 'instance');
     if (found?.node.kind !== 'instance') throw new Error('no kept sample in a placed design');
+    const before = new Set(Object.keys(c.session!.state.pages[found.id].nodes));
     const r = await c.apply({
       operations: [
-        { type: 'node.insert', newNodeId: 'n_second', owner: { kind: 'page', id: found.id }, componentId: found.node.componentId }
+        { type: 'node.insert', newNodeId: 'n_second', owner: { kind: 'page', id: found.id }, definitionId: found.node.definitionId }
       ]
     });
-    expect(r.ok).toBe(true);
+    expect(r).toMatchObject({ ok: true });
     const added = named(c).filter((k) => k !== left);
     expect(added.length).toBeGreaterThan(0);
-    expect(added.every((k) => k.includes('"nodeId":"n_second"'))).toBe(true);
+    // Each in the section just added: what was kept in the first one stays kept.
+    expect(added.filter((k) => before.has(/"nodeId":"(\w+)"/.exec(k)?.[1] ?? ''))).toEqual([]);
   });
 
   it('keeps the file for the next opening while this one can’t save it', async () => {
