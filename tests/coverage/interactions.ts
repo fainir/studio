@@ -5584,10 +5584,10 @@ export const INTERACTIONS: Interaction[] = [
       'chat:Mode',
       'chat:Ask without making changes',
       'chat:Switch to Edit',
-      'item:Chat:Ask',
-      'item:Chat:Edit',
+      'item:useScopeChip:Ask',
+      'item:useScopeChip:Edit',
       'chat:Open in inspector',
-      'item:Chat:<data>'
+      'item:useScopeChip:<data>'
     ],
     outcome:
       'The answer quotes the site and names the Inspector’s path while the site and its history stay unchanged; the editor says the AI is reading and editing goes on; Open in inspector opens the page, selects the element and focuses the field, and says so once the row is gone',
@@ -5674,7 +5674,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'assistant',
     intent: 'Show the assistant a particular photo from my library',
     start: 'Two different photos both named hero in the library',
-    routes: ['chat:Images', 'item:Chat:Browse in Assets…', 'panel:Assets › Use in AI chat', 'item:Chat:<data>', 'item:Chat:* (*)'],
+    routes: ['chat:Images', 'item:answersAndFiles:Browse in Assets…', 'panel:Assets › Use in AI chat', 'item:answersAndFiles:* (*)'],
     outcome:
       'The photo goes to the chat from its details and stays across a page switch; removed before sending, nothing is sent; sent, the model gets its asset ID and name and never the picture; a question shows both photos told apart by ID and the choice answers with that exact one',
     scenario: 'Blank starter · scripted model server',
@@ -5716,7 +5716,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'assistant',
     intent: 'Answer the assistant’s question with a photo of my own, from my library or my computer',
     start: 'The AI waits on a question about which photo to use, and the photo is not among those it offered',
-    routes: ['item:Chat:Add an image from your computer…'],
+    routes: ['item:answersAndFiles:Add an image from your computer…', 'item:answersAndFiles:<data>'],
     outcome:
       'A library photo picked from the answer box’s image menu, or one image dropped, pasted or added from the computer, answers the question; a new one is imported into Assets beside the waiting request, kept when it is stopped, and never attached to the next message; the model gets its asset ID, size and alt suggestion; a question about scope or where forms send, or one already answered, takes no image (issue #1968)',
     scenario: 'Blank starter · scripted model',
@@ -5810,7 +5810,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'assistant',
     intent: 'Attach a photo from this computer to my message without leaving the chat',
     start: 'a photo on this computer and the Attach files menu open',
-    routes: ['item:Chat:Images from your computer…'],
+    routes: ['item:answersAndFiles:Images from your computer…'],
     outcome:
       'The image chooser opens; each picture is imported into Assets as a dropped one is (with the import review) and joins the unsent message, ticked in From Assets; cancelling changes nothing',
     scenario: 'Business starter · fake model adapter',
@@ -5828,7 +5828,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'assistant',
     intent: 'Find out what is sent of the files and images I attach before I send them',
     start: 'a provider set up and the Attach files menu open',
-    routes: ['item:Chat:What happens to files and images…'],
+    routes: ['item:answersAndFiles:What happens to files and images…'],
     outcome: 'The Chat guide opens at Context, listing what is sent of text files, images, screenshots and library images, one fact a line',
     scenario: 'Business starter, a provider set up',
     proof: [
@@ -5919,7 +5919,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'assistant',
     intent: 'Give the assistant my own copy from a Markdown, text, CSV, TSV or JSON file to build pages from',
     start: 'terms.md and a pricing CSV on this computer',
-    routes: ['item:Chat:Text files…'],
+    routes: ['item:answersAndFiles:Text files…'],
     outcome:
       'Each file joins the unsent message as a removable chip and stays with it as it moves, is sent and is tried again; binary, invalid, oversized and extra files are refused by name; the model gets each file whole or its start, reads the rest with read_attached_file, and nothing goes into Assets or an export',
     scenario: 'Business starter · fake model adapter',
@@ -6239,9 +6239,9 @@ export const INTERACTIONS: Interaction[] = [
       'chat:Keep in Ask',
       'chat:Use for edit',
       'panel:Inspector › Try variations',
-      'item:Chat:Try 2 variations',
-      'item:Chat:Try 3 variations',
-      'item:Chat:Send as one request instead',
+      'item:ComposerFoot:Try 2 variations',
+      'item:ComposerFoot:Try 3 variations',
+      'item:ComposerFoot:Send as one request instead',
       'item:context-menu:Try variations…'
     ],
     outcome:
@@ -6318,8 +6318,7 @@ export const INTERACTIONS: Interaction[] = [
       'item:ConversationSwitcher:Clear history…',
       'chat:Message',
       'chat:Not sent yet › draft',
-      'chat:Continue',
-      'item:Chat:<data>'
+      'chat:Continue'
     ],
     outcome:
       'A continued conversation moves to the top; it is renamed and found by a phrase from a later request; one is deleted after a cancelled attempt, its draft with it; each conversation keeps its own draft across switches, projects and a restart; an unfinished request offers Continue; after a reopen the kept threads and the site edit are there',
@@ -6495,8 +6494,9 @@ export const INTERACTIONS: Interaction[] = [
     start: 'A project open, two providers set up',
     routes: [
       'chat:Model',
-      'item:Chat:Make * the default',
-      'item:Chat:Make Automatic the default',
+      'item:useModelMenu:<data>',
+      'item:useModelMenu:Make * the default',
+      'item:useModelMenu:Make Automatic the default',
       'dialog:App settings › AI assistant › Default model'
     ],
     outcome:
@@ -7276,7 +7276,7 @@ export const INTERACTIONS: Interaction[] = [
       'command:settings',
       'command:settings-ai',
       'item:Toolbar:App settings…',
-      'item:Chat:Default model and providers…',
+      'item:useModelMenu:Default model and providers…',
       'dialog:App settings › AI assistant › API key'
     ],
     outcome:
