@@ -227,6 +227,38 @@ describe.skipIf(!browserInstalled)('Site styles’ Change theme (#4992)', { time
   const choose = (name: string) => page.locator('.ss-theme-option', { has: page.locator('strong', { hasText: name }) }).click();
   const evaluate = <T>(js: string) => page.evaluate<T>(js);
 
+  it('Change theme carries its label alone, and still says whether the chooser is open (#6721)', async () => {
+    await load([foundation], fresh([]));
+    const change = page.getByRole('button', { name: 'Change theme' });
+    const state = () =>
+      change.evaluate((b) => ({
+        expanded: b.getAttribute('aria-expanded'),
+        controls: b.getAttribute('aria-controls'),
+        marks: b.querySelectorAll('.disclosure-mark, svg').length,
+        text: b.textContent
+      }));
+    const closed = await state();
+    expect(closed).toMatchObject({ expanded: 'false', marks: 0, text: 'Change theme' });
+    expect(closed.controls).toBeTruthy();
+    // By mouse: it opens the chooser it names, and stays a bare label while open.
+    await change.click();
+    await page.locator('.ss-theme-option').first().waitFor();
+    expect(await state()).toMatchObject({ expanded: 'true', marks: 0, text: 'Change theme' });
+    expect(await page.locator(`[id="${closed.controls}"]`).count()).toBe(1);
+    await change.click();
+    await expect.poll(() => page.locator('.ss-theme-option').count()).toBe(0);
+    expect(await state()).toMatchObject({ expanded: 'false', marks: 0 });
+    // By keyboard, the same.
+    await change.focus();
+    await page.keyboard.press('Enter');
+    await page.locator('.ss-theme-option').first().waitFor();
+    expect(await state()).toMatchObject({ expanded: 'true', marks: 0 });
+    await change.focus();
+    await page.keyboard.press('Space');
+    await expect.poll(() => page.locator('.ss-theme-option').count()).toBe(0);
+    expect(await state()).toMatchObject({ expanded: 'false', marks: 0 });
+  });
+
   it('opens with the site’s theme the only one installed, offering the catalogue’s themes to download', async () => {
     await open([foundation], fresh([entry('harbor', 'Harbor')]));
     await expect.poll(listed).toEqual(['Foundation: Current', 'Harbor: Download']);
