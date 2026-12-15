@@ -1259,13 +1259,15 @@ export function pasteArticle(root: HTMLElement, pasted: RichText, state: Project
   // Nothing is deleted for a paste that cannot go there: both ends of the selection are in blocks it can split (or pictures).
   const r = sel.getRangeAt(0);
   const topOf = (n: Node) => {
-    while (n.parentNode && n.parentNode !== root) n = n.parentNode;
+    while (n !== root && n.parentNode && n.parentNode !== root) n = n.parentNode;
     return n;
   };
   const splits = (n: Node) => n === root || (n instanceof HTMLElement && (SPLITS.has(n.tagName) || n.tagName === 'FIGURE'));
   if (!splits(topOf(r.startContainer)) || !splits(topOf(r.endContainer))) return false;
   // What is selected goes first, as typing over it would take it: the blocks it ran across join, as the browser joins them.
   if (!sel.isCollapsed) doc.execCommand('delete');
+  // Everything deleted, a table or a rule among it, leaves no paragraph to paste into (#6519).
+  wrapLooseLines(root);
   if (!sel.rangeCount || !root.contains(sel.anchorNode)) return false;
   // Where the paste goes, marked with a character the text does not hold, so it is found again once the block is read.
   const words = root.textContent ?? '';
@@ -1883,6 +1885,52 @@ export function setBlock(root: HTMLElement, tag: ArticleBlockTag): boolean {
     return el;
   });
   return true;
+}
+
+/** What may stand directly under the writer's root; any other node there is part of a line not yet in a paragraph. */
+const ROOT_BLOCKS = new Set(['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'PRE', 'UL', 'OL', 'TABLE', 'FIGURE', 'HR']);
+
+/**
+ * Put each line standing loose under the root in a paragraph of its own, keeping the selection where it was. Typing over
+ * everything, when a table or a rule comes first, leaves the browser's words directly under the root (and deleting
+ * everything leaves a bare line break, or nothing): no block for a style, a list or a Markdown marker to change (#6519).
+ * Never while words are being composed, which moving them would end.
+ */
+export function wrapLooseLines(root: HTMLElement): void {
+  const loose = (n: Node) => !(n instanceof Element && ROOT_BLOCKS.has(n.tagName)) && n.nodeType !== Node.COMMENT_NODE;
+  const nodes = [...root.childNodes];
+  if (nodes.length && !nodes.some((n) => loose(n) && (n instanceof Element || !!n.textContent))) return;
+  const sel = root.ownerDocument.getSelection();
+  // An end of the selection given as a place among the root's children is kept by the child beside it.
+  const hold = (node: Node | null, offset: number) => {
+    if (!node || !root.contains(node)) return null;
+    if (node !== root) return () => [node, offset] as const;
+    const prev = root.childNodes[offset - 1];
+    const next = root.childNodes[offset];
+    // Kept on the loose side, which moves into a paragraph, and before a line break that ends it: words typed after
+    // that would start a second line.
+    const ends = prev && loose(prev) && !(next && loose(next));
+    const before = ends ? (prev.nodeName === 'BR' ? prev : undefined) : next;
+    const beside = before ?? prev;
+    if (!beside) return () => [root.firstChild ?? root, 0] as const;
+    return () => {
+      const parent = beside.parentNode!;
+      return [parent, [...parent.childNodes].indexOf(beside as ChildNode) + (before ? 0 : 1)] as const;
+    };
+  };
+  const anchor = hold(sel?.anchorNode ?? null, sel?.anchorOffset ?? 0);
+  const focus = hold(sel?.focusNode ?? null, sel?.focusOffset ?? 0);
+  if (!nodes.length) root.appendChild(emptyParagraph(root.ownerDocument));
+  let p: HTMLElement | null = null;
+  for (const n of nodes) {
+    // An empty text node starts no line of its own.
+    if (!loose(n)) p = null;
+    else if (p || n instanceof Element || n.textContent) {
+      if (!p) root.insertBefore((p = root.ownerDocument.createElement('p')), n);
+      p.appendChild(n);
+    }
+  }
+  if (sel && anchor && focus) sel.setBaseAndExtent(...anchor(), ...focus());
 }
 
 /** The blocks setBlock turns into another kind: never a picture, a table or a rule. */
