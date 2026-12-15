@@ -274,3 +274,66 @@ describe('from the damaged project dialog', () => {
     expect(readFileSync(join(dir, SITE), 'utf8')).toBe(DAMAGED);
   });
 });
+
+describe('a project whose manifest is missing (#6370)', () => {
+  const MANIFEST = 'siteorigin.project.json';
+  /** A closed project with "One" saved, edited since, and then its manifest moved away; its documents and versions stay. */
+  async function manifestless() {
+    const dir = join(tmp('so-repair-'), 'cafe');
+    mkdirSync(dir);
+    const s = await ProjectSession.create(dir, createStarterState('blank', 'Cafe', false));
+    expect((await s.apply({ operations: [{ type: 'site.update', description: 'First' }] }, { label: 'First' })).ok).toBe(true);
+    const one = await s.saveVersion('One');
+    expect(one.ok).toBe(true);
+    await s.close();
+    const manifest = readFileSync(join(dir, MANIFEST), 'utf8');
+    rmSync(join(dir, MANIFEST));
+    return { dir, one: one.id!, id: (JSON.parse(manifest) as { id: string }).id };
+  }
+  const choose = async (path: string) => {
+    const { dialog } = await import('electron');
+    vi.mocked(dialog.showOpenDialog).mockResolvedValue({ canceled: false, filePaths: [path] });
+  };
+
+  it('offers its readable versions to Find folder…, Open project… and a folder opened by name, and restores it', async () => {
+    const { dir, one, id } = await manifestless();
+    const c = new Controller(() => null);
+    const offered = (r: Awaited<ReturnType<typeof c.open>>) => {
+      expect(r.ok).toBe(false);
+      expect(r.damaged).toMatchObject({ dir, versions: [{ id: one, name: 'One' }] });
+      expect(r.damaged?.reason).toContain(MANIFEST);
+    };
+    await choose(dir);
+    offered(await c.open(undefined, { folder: true, replaces: dir }));
+    offered(await c.open(undefined, { folder: true }));
+    offered(await c.open(dir));
+    // Offering it changed nothing in the folder.
+    expect(existsSync(join(dir, MANIFEST))).toBe(false);
+    expect(await c.repairDamaged(dir, one)).toMatchObject({ ok: true, name: 'One' });
+    // The project comes back as itself, by its own ID, and opens.
+    expect((JSON.parse(readFileSync(join(dir, MANIFEST), 'utf8')) as { id: string }).id).toBe(id);
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    expect(c.session?.state.site.description).toBe('First');
+    await c.close();
+  });
+
+  it('is still no project, and nothing is written, when none of its versions can be read or it has none', async () => {
+    const { dir, one } = await manifestless();
+    damageObject(dir, one, SITE);
+    const c = new Controller(() => null);
+    await choose(dir);
+    const unreadable = await c.open(undefined, { folder: true, replaces: dir });
+    expect(unreadable.damaged).toBeUndefined();
+    expect(unreadable.message).toBeTruthy();
+    // An ordinary folder is answered as it always was, and nothing is made in it.
+    const plain = tmp('so-plain-');
+    writeFileSync(join(plain, 'notes.txt'), 'hello');
+    await choose(plain);
+    const r = await c.open(undefined, { folder: true, replaces: dir });
+    expect(r.damaged).toBeUndefined();
+    expect(r.message).toMatch(/not a SiteOrigin Studio project/);
+    expect(readdirSync(plain)).toEqual(['notes.txt']);
+    expect((await c.open(plain)).damaged).toBeUndefined();
+    expect(readdirSync(plain)).toEqual(['notes.txt']);
+  });
+});
