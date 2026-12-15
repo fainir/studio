@@ -630,4 +630,28 @@ describe('a duplicated project (#176)', () => {
       expect(read(others, 'siteorigin.project.json').projectId).toBe(otherId);
     });
   });
+
+  it('copies nothing when the copy’s manifest names no project, and still copies once the preview sets up beside it (#6454)', async () => {
+    const sites = temp('sites');
+    const original = await makeProject(sites, 'storefront', 'Storefront');
+    const c = controller();
+    expect((await c.trustAndOpen(original)).ok).toBe(true);
+    const opts = { mode: 'copy' as const, name: 'Coast archive 716', parentDir: sites, opening: c.openingKey! };
+    // Rewritten in place while the files are read, and back as it was before the copy is looked at: only the copy says.
+    const manifestFile = join(original, 'siteorigin.project.json');
+    const text = readFileSync(manifestFile, 'utf8');
+    env.beforeCopy = () => writeFileSync(manifestFile, JSON.stringify({ ...JSON.parse(text), projectId: undefined }));
+    env.duringCopy = () => writeFileSync(manifestFile, text);
+    expect(await c.duplicate(opts)).toEqual({
+      ok: false,
+      field: 'form',
+      message: expect.stringMatching(/^This project’s folder was moved or replaced while it was copied/)
+    });
+    expect(readdirSync(sites)).toEqual(['storefront']);
+    // A file another app adds to the project as it is copied (Finder's, as the preview's output folder or the website
+    // tools' link would be) is not a move.
+    env.beforeCopy = () => writeFileSync(join(original, '.DS_Store'), '');
+    expect(await c.duplicate(opts)).toEqual({ ok: true, dir: join(sites, 'coast-archive-716'), name: 'Coast archive 716' });
+    expect(read(join(sites, 'coast-archive-716'), 'siteorigin.project.json').workingCopyName).toBe('Coast archive 716');
+  });
 });

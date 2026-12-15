@@ -874,19 +874,28 @@ function createOptions(opts: unknown): opts is CreateProjectOptions {
 }
 
 /**
- * The folder at `dir` as it stands (#6454): its identity on its disk, when the disk gives one, and its status time,
- * which a move of the folder changes, away and back again included. Null when it isn't a folder.
+ * The folder at `dir` as it stands (#6454): its identity on its disk ('' when the disk gives none), and its status and
+ * modified times. Null when it isn't a folder.
  */
-function folderStamp(dir: string): string | null {
+function folderStamp(dir: string): { id: string; ctime: bigint; mtime: bigint } | null {
   try {
     const st = statSync(dir, { bigint: true, throwIfNoEntry: false });
     if (!st?.isDirectory()) return null;
-    // A disk that gives no file numbers is told by the time alone.
     const known = st.ino !== 0n && st.ino !== 0xffffffffffffffffn;
-    return `${known ? `${st.dev}:${st.ino}` : ''}@${st.ctimeNs}`;
+    return { id: known ? `${st.dev}:${st.ino}` : '', ctime: st.ctimeNs, mtime: st.mtimeNs };
   } catch {
     return null;
   }
+}
+
+/**
+ * Whether the folder at `dir` is no longer the one stamped `was`: another in its place, or this one moved, away and back
+ * again included, which changes its status time alone. A file added or removed in it (the preview's output folder, the
+ * website tools' link) changes both times at once, and is not a move.
+ */
+function folderMoved(dir: string, was: NonNullable<ReturnType<typeof folderStamp>>): boolean {
+  const now = folderStamp(dir);
+  return !now || now.id !== was.id || (now.ctime !== was.ctime && now.ctime !== now.mtime);
 }
 
 /** Whether the manifest in `dir` names the project `projectId`: a copy that can't be read as this project's isn't one. */
@@ -6800,7 +6809,7 @@ export class ProjectLifecycle {
           const put = await otherProjectIn(dir, id);
           if (put) throw Object.assign(new Error(replacedDuplicateMessage(put.name, own)), { code: 'REPLACED' });
         }
-        if (!folder || folderStamp(s.dir) !== folder || !(await namesProject(tmp, id)))
+        if (!folder || folderMoved(s.dir, folder) || !(await namesProject(tmp, id)))
           throw Object.assign(new Error(DUPLICATE_FOLDER_REPLACED), { code: 'REPLACED' });
         copiedPin = lockPins(s.state);
         await writeExportedSources(tmp, s.state, { keep: true });
