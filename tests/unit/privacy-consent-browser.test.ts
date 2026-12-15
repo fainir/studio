@@ -740,16 +740,17 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     const other = await context.newPage();
     other.on('pageerror', (e) => errors.push(e.message));
     const loaded = other.goto(`${SITE}/held/`, { waitUntil: 'load' });
-    await expect.poll(() => other.evaluate(() => document.readyState).catch(() => null)).toBe('loading');
-    // The session ID Betterloop's script kept in that tab on an earlier page, beside the visitor's own.
-    await other.evaluate(() => {
-      sessionStorage.setItem('_fp_sid', 'a1b2c3d4e5f60718');
+    await expect.poll(() => other.evaluate<string>('document.readyState').catch(() => null)).toBe('loading');
+    // The session ID Betterloop's script kept in that tab on an earlier page, beside the visitor's own, and another
+    // app's value of the same name in the host's lasting storage, which is not Betterloop's.
+    await other.evaluate(`sessionStorage.setItem('_fp_sid', 'a1b2c3d4e5f60718');
       sessionStorage.setItem('step', 'keep');
-    });
+      localStorage.setItem('_fp_sid', 'another app');`);
     await tab.getByRole('button', { name: 'Privacy settings' }).click();
     await Promise.all([tab.waitForEvent('load'), tab.getByRole('button', { name: 'Reject' }).click()]);
-    await expect.poll(() => other.evaluate(() => Object.keys(sessionStorage).sort())).toEqual(['step']);
-    expect(await other.evaluate(() => document.readyState)).toBe('loading');
+    await expect.poll(() => other.evaluate<string[]>('Object.keys(sessionStorage).sort()')).toEqual(['step']);
+    expect(await other.evaluate<string | null>("localStorage.getItem('_fp_sid')")).toBe('another app');
+    expect(await other.evaluate<string>('document.readyState')).toBe('loading');
     release();
     await loaded;
   });

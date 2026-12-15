@@ -52,7 +52,7 @@ export function LinkCountControls({
     : '';
   // Its view of named events counts only names without spaces.
   const betterloop = services.includes(integration('betterloop').name)
-    ? ' Betterloop names its event with underscores for spaces, so Book a call is Book_a_call.'
+    ? ' Betterloop names its event with periods for spaces, so Book a call is Book.a.call.'
     : '';
   const cabin = services.includes(integration('cabin').name)
     ? ' Cabin Analytics records events only on a Cabin plan that includes them.'

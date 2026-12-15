@@ -915,27 +915,47 @@ describe('a counted link on the published site', () => {
       vemetric: ['trackEvent', 'Book a call', { eventData: { url }, beacon: true }],
       seline: ['Book a call', { url }],
       clicky: ['Book a call'],
-      betterloop: ['Book_a_call']
+      betterloop: ['Book.a.call']
     });
     // DataFast's goal names are lowercase letters, digits, _, - and :, and two of them are calls of its own (#5759).
     const goal = (name: string) => {
       send(INTEGRATIONS.find((i) => i.id === 'datafast')!.event!(settings), loaded(), name);
       return (calls.datafast as unknown[])[0];
     };
-    // A name Betterloop's view of named events counts: a letter, then letters, digits, _, -, . and :, at most 80, and
-    // never one starting with $, which it keeps for its own (#6518).
+    // A name Betterloop's view of named events counts: a letter, then letters, digits, _, -, . and :, at most 80, never
+    // one starting with $, which it keeps for its own, and never a run its script would send as [id] (#6518).
     const named = (name: string) => {
       send(INTEGRATIONS.find((i) => i.id === 'betterloop')!.event!(settings), loaded(), name);
       return (calls.betterloop as unknown[])[0];
     };
-    expect(['Réserver une table !', '$time_on_page', '$10 offer', 'v1.2:beta-x', '予約', `${'a'.repeat(79)} b`].map(named)).toEqual([
-      'Reserver_une_table',
-      'time_on_page',
-      'link_10_offer',
+    const names = [
+      'Réserver une table !',
+      '$time_on_page',
+      '$10 offer',
       'v1.2:beta-x',
+      'Request a free quotation',
+      'form submitted',
+      'Supercalifragilisticexpialidocious',
+      '予約',
+      'word '.repeat(20)
+    ].map(named);
+    expect(names).toEqual([
+      'Reserver.une.table',
+      'time_on_page',
+      'link.10.offer',
+      'v1.2:beta-x',
+      'Request.a.free.quotation',
+      // Apart from a sent form's form_submitted.
+      'form.submitted',
+      'Supercalifragilisticexp',
       'link_click',
-      'a'.repeat(79)
+      'word.'.repeat(15) + 'word'
     ]);
+    // As Betterloop's script would send each: what it reads as an ID ([id]) is no name at all.
+    for (const n of names as string[]) {
+      expect(n, n).toMatch(/^[A-Za-z][A-Za-z0-9_.:-]{0,79}$/);
+      expect(n, n).not.toMatch(/\b[a-z\d_-]{24,}\b/i);
+    }
     expect(['Réserver une table !', 'payment', 'Identify', '予約', `${'a'.repeat(63)} b`].map(goal)).toEqual([
       'reserver_une_table',
       'link_payment',
