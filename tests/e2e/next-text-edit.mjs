@@ -29,7 +29,7 @@ const hintWhole = () =>
   });
 
 /** A new Business site whose heading is rewritten from one click, the edit ended by `end`; then one click on the lead. */
-async function headingThenLead(name, end) {
+async function headingThenLead(name, end, settle) {
   const frame = await createProject(win, { name, parentDir: join(WORK, 'sites'), starter: 'business' });
   const h1 = frame.locator('h1').first();
   const lead = frame.locator('[data-so-text="lead"]').first();
@@ -45,7 +45,8 @@ async function headingThenLead(name, end) {
   await end();
   await eventually(async () => assert.equal((await hero()).props.heading, 'Waterwise gardens', 'the heading is saved'));
   await eventually(async () => assert.equal(await h1.getAttribute('contenteditable'), null, 'the edit has ended'));
-  await win.waitForTimeout(1500);
+  // Right away, the click may wait for the heading's save to reach the page: it says the same.
+  if (settle) await win.waitForTimeout(1500);
   await clickPreview(win, lead);
   await eventually(async () => assert.equal(await chipName.innerText(), 'Supporting text', 'the click selects the paragraph'));
   await hint.waitFor();
@@ -59,7 +60,7 @@ async function headingThenLead(name, end) {
 
 step('the heading ended with Enter: one click on the paragraph says how to type in it');
 await win.waitForSelector('.welcome');
-const first = await headingThenLead('Kloof Gardens', () => win.keyboard.press('Enter'));
+const first = await headingThenLead('Kloof Gardens', () => win.keyboard.press('Enter'), true);
 await win.screenshot({ path: join(SHOTS, 'next-text-edit.png') });
 
 step('it shows whole over a phone’s frame too');
@@ -117,6 +118,9 @@ await win.locator('.ov-chip').getByRole('button', { name: 'Edit text', exact: tr
 await eventually(async () => assert.notEqual(await second.lead.getAttribute('contenteditable'), null, 'the pencil edits it too'));
 await win.keyboard.press('Escape');
 await eventually(async () => assert.equal(await second.lead.getAttribute('contenteditable'), null));
+await clickPreview(win, second.h1);
+await eventually(async () => assert.equal(await chipName.innerText(), 'Heading'));
+await win.waitForTimeout(500);
 assert.equal(await hint.count(), 0, 'Edit text ends the lesson as well');
 
 assert.deepEqual(errors, [], 'no page errors');

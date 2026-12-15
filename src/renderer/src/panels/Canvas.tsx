@@ -2160,7 +2160,10 @@ export function Canvas() {
     sameRef(typeHint.selected, selection) &&
     (typeHint.bind ? !definitionMode && canInlineEditCode(codeTextTarget(snapshot.state, typeHint.bind)) : canInlineEdit(typeHint.ref));
   useEffect(() => {
-    if (typeHintShown) setAnnouncement(TYPE_HINT);
+    if (!typeHintShown) return;
+    setAnnouncement(TYPE_HINT);
+    // Gone with the words shown, so the next text selected says it again.
+    return () => setAnnouncement((said) => (said === TYPE_HINT ? '' : said));
   }, [typeHintShown]);
   /** Run a move of the selection and tell screen readers where it went among its siblings, from and to. */
   async function announcedMove(move: () => Promise<unknown>) {

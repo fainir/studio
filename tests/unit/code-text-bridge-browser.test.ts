@@ -127,6 +127,22 @@ describe.skipIf(!browserInstalled)('marked text of a code component in the previ
     await expect.poll(() => lastOf('textCommit')).toEqual({ desc: desc('features.title#b'), editId: 'e2', text: 'Building things' });
   });
 
+  // #6366: the editor says a double-click types there only where one would.
+  it('says how marked text pressed is shown where an edit of it can begin, and nothing where one is refused', async () => {
+    for (const [id, bind, rich] of [
+      ['h', 'heading', false],
+      ['body', 'body', true],
+      ['svgt', 'caption', undefined],
+      ['outer', 'outer', undefined]
+    ] as const) {
+      await page.evaluate(`window.seen = []`);
+      const b = await boxOf(id);
+      await page.mouse.click(b.x + 4, b.y + b.height / 2);
+      await expect.poll(() => lastOf('select').then((p) => p?.bind), { message: id }).toEqual(desc(bind));
+      expect((await lastOf('select'))!.rich, id).toBe(rich);
+    }
+  });
+
   // #4994: a new site's main heading takes the caret from a single press, and Get started's step selects its words.
   it('puts the caret where a press on marked text landed, and selects the whole text for an edit begun to type over', async () => {
     const b = await boxOf('h');

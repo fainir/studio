@@ -1213,8 +1213,10 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // The marked words pressed, for an Edit text on what the press selected to begin on (#6360).
           holdTextHit(text?.code && next && !p.alt && !p.meta ? text.desc : null);
           // Text the press only selected, after one that typed into the new site's heading: how to type in it (#6366).
+          // Marked text only where the page shows it as its property is (`rich`), or a double-click there begins no edit.
           const opening = s.snapshot?.workspaceKey;
-          const teach = text && next && !p.alt && !p.meta && opening && teachesTyping(opening);
+          const types = !!text && (!text.code || p.rich === text.code.rich);
+          const teach = types && next && !p.alt && !p.meta && opening && teachesTyping(opening);
           setTypeHint(teach ? { opening, selected: next, ref: text.ref, ...(text.code ? { bind: text.desc } : {}) } : null);
           // A pick the pointer made on the page leaves no focus ring in the Inspector (#1476). Compared whole, as the
           // Inspector keys its content (a part named in Component Studio is a new panel).

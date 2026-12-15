@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 
 import { bridge } from './state.js';
-import { chainFrom, commandHeld, eventTarget, pinChain, pointedAt, sameDesc, send, textBindAt } from './dom.js';
+import { chainFrom, commandHeld, eventTarget, pinChain, pointedAt, sameDesc, send, textBindAt, typeableRichAt } from './dom.js';
 import { scheduleRects } from './rects.js';
 import { toggleOverlayShown } from './overlays.js';
 import { declineHidden } from './hidden-reveal.js';
@@ -195,6 +195,7 @@ export function installEditMode() {
         ? { id: String(++hitCount), target: new WeakRef(target), at, click: true, focusAt: focusAt && new WeakRef(focusAt) }
         : null;
       const bind = pointer ? textBindAt(target) : null;
+      const rich = bind ? typeableRichAt(target) : null;
       send('select', {
         chain: chainFrom(target, true),
         alt: e.altKey,
@@ -202,6 +203,7 @@ export function installEditMode() {
         pointer,
         ...(at ? { hit: bridge.clickHit.id } : {}),
         ...(bind ? { bind } : {}),
+        ...(rich === null ? {} : { rich }),
         ...(fromEdit ? { fromEdit: true } : {})
       });
     },
