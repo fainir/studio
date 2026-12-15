@@ -1827,8 +1827,7 @@ export function Canvas() {
     reloadFrame();
   };
   // The shop shown another way (#6474, lib/shop-view.ts): the preview serves it so now, and the page is loaded again to
-  // show it. In Preview, the visitor's own address is loaded again in place, its query kept and its Back and Forward
-  // with it; without its fragment, so it is loaded again rather than scrolled to (#4511 keeps the place).
+  // show it. In Preview the page reloads itself, at the visitor's own address with its Back and Forward as they were.
   const shopView = useStore((s) => s.snapshot?.shopView ?? 'samples');
   const seenShopView = useRef({ key: workspaceKey, view: shopView });
   useEffect(() => {
@@ -1836,11 +1835,9 @@ export function Canvas() {
     seenShopView.current = { key: workspaceKey, view: shopView };
     if (seen.key !== workspaceKey || seen.view === shopView) return;
     const s = getState();
-    const at = journey.at?.address;
-    const frame = frameRef.current;
-    if (s.mode === 'preview' && frame && s.frameReady && s.runtime.state === 'ready' && at) {
+    if (s.mode === 'preview' && frameRef.current && s.frameReady && s.runtime.state === 'ready') {
       reloadingFrame(scrollMemory.current, session);
-      frame.src = s.runtime.url + at.split('#')[0];
+      post('reload');
       return;
     }
     reloadFrame();

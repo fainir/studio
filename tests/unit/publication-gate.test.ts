@@ -339,11 +339,17 @@ describe('publication gate', () => {
       writeFileSync(file('src/lib/A.svelte'), '<p>a, edited</p>');
       gate.release('1', ['src/lib/A.svelte']);
       await vi.advanceTimersByTimeAsync(10);
-      // The same bytes a moment later: Vite is to read the module again, so the report must reach it.
-      gate.news(file('src/lib/A.svelte'));
+      // A report of the same bytes a moment later is taken for a repeat.
       vite.watcher.emit('change', file('src/lib/A.svelte'));
       await vi.advanceTimersByTimeAsync(10);
-      expect(vite.told).toEqual(['change src/lib/A.svelte']);
+      expect(vite.messages()).toHaveLength(1);
+      // Told it is news, while another save is held: Vite is to read the module again, so the report waits with the
+      // batch and reaches it.
+      gate.hold('2');
+      gate.news(file('src/lib/A.svelte'));
+      vite.watcher.emit('change', file('src/lib/A.svelte'));
+      gate.release('2', []);
+      await vi.advanceTimersByTimeAsync(GATE_LIMITS.settleMs + 20);
       expect(vite.messages()).toHaveLength(2);
     });
 

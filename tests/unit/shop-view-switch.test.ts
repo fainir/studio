@@ -54,11 +54,21 @@ describe('switching the shop the canvas shows', () => {
       expect(switchingShopView(getState())).toBe('visitors');
       await switchShopView('visitors');
       expect(asked).toEqual(['visitors']);
-      // Another opening has no switch of its own under way.
-      expect(switchingShopView({ ...getState(), snapshot: snapshot({}, 'w2') })).toBeNull();
+      // Another opening has no switch of its own under way, and one it starts is not ended by the first one's answer.
+      setState({ snapshot: snapshot({}, 'w2') });
+      expect(switchingShopView(getState())).toBeNull();
+      const first = release;
+      held = new Promise((done) => (release = done));
+      const other = switchShopView('visitors');
+      expect(switchingShopView(getState())).toBe('visitors');
+      first();
+      await going;
+      expect(switchingShopView(getState())).toBe('visitors');
       release();
       held = null;
-      await going;
+      await other;
+      expect(switchingShopView(getState())).toBeNull();
+      setState({ snapshot: snapshot() });
       expect(switchingShopView(getState())).toBeNull();
       // The view is the preview's, as its snapshot says: until then the canvas still shows samples.
       expect(shownShopView(getState())).toBe('samples');
@@ -66,13 +76,13 @@ describe('switching the shop the canvas shows', () => {
       expect([shownShopView(getState()), showsVisitorShop(getState())]).toEqual(['visitors', true]);
       // Already shown: nothing is asked.
       await switchShopView('visitors');
-      expect(asked).toEqual(['visitors']);
+      expect(asked).toEqual(['visitors', 'visitors']);
 
       // A switch the preview refuses says so.
       answer = () => null;
       const toasts = getState().toasts.length;
       await switchShopView('samples');
-      expect(asked).toEqual(['visitors', 'samples']);
+      expect(asked).toEqual(['visitors', 'visitors', 'samples']);
       expect(getState().toasts.length).toBe(toasts + 1);
       expect(switchingShopView(getState())).toBeNull();
 

@@ -4663,21 +4663,23 @@ export class ProjectLifecycle {
     this.context.dev?.warmRoute(route);
   }
 
-  /** The project session whose preview shows the shop as visitors see it (setPreviewShopView); another shows samples. */
+  /** The project session whose preview is to show the shop as visitors see it (setPreviewShopView); another, samples. */
   private visitorShop: ProjectSession | null = null;
+  /** The session whose preview shows it so now, published (what the snapshot says): a page loaded from it shows it. */
+  private visitorShopShown: ProjectSession | null = null;
 
   /** How the open project's preview shows its shop (shared/shop-view.ts, #6474): what the editor's snapshot says. */
   get shopView(): ShopView {
     const session = this.context.session;
-    return !!session && this.visitorShop === session && offersVisitorShop(session.state) ? 'visitors' : 'samples';
+    return !!session && this.visitorShopShown === session && offersVisitorShop(session.state) ? 'visitors' : 'samples';
   }
 
   /**
    * Show the open project's shop as `view` in its preview (#6474): the editor's samples, or what visitors see while the
    * site has a shop and no store to read. Kept for this session's later preview servers, and said in its snapshot once
-   * a page loaded from the preview shows it (or the wait for that runs out: a held save shows it as it lands). Resolves
-   * with the view, or null when it cannot be shown: no project or preview, a live session's guest, or a site that has
-   * no visitors' view (a store connected, no shop components).
+   * a page loaded from the preview shows it: after a save being published (a hold lasts at most a minute), never before.
+   * Resolves with the view, or null when it cannot be shown: no project or preview, a live session's guest, or a site
+   * with no visitors' view (a store connected, no shop components).
    */
   async setPreviewShopView(view: unknown): Promise<ShopView | null> {
     const session = this.context.session;
@@ -4690,9 +4692,11 @@ export class ProjectLifecycle {
       // The revision the preview already serves, told again so its publication says the connection module went with it.
       const revision = this.publishedRevision ?? (this.stage ? Math.max(0, this.stagedRevision) : session.revision);
       this.notifyPreview(revision);
-      await this.previewPublished(revision, 10_000);
+      await this.previewPublished(revision, 65_000);
     }
     if (this.context.session !== session) return null;
+    // The latest asked for: a switch made meanwhile is said by its own publication, or this one.
+    this.visitorShopShown = this.visitorShop;
     this.peers.snapshots.broadcast();
     return view;
   }
