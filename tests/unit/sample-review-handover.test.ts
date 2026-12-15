@@ -153,7 +153,7 @@ describe('sample content kept, in a project handed over (#6374)', () => {
 
   it('applies in a project open read-only, which writes nothing', async () => {
     const { out, left } = await handedOver();
-    const holder = await ProjectSession.open(out);
+    const holder = await ProjectSession.open(out, 'another-app');
     // A session alone takes nothing in: the opening does, with the workspace.
     expect(existsSync(held(out))).toBe(true);
     try {
