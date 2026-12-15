@@ -33,6 +33,7 @@ import { loadPackDir, loadPacks } from '../../src/main/packs/loader';
 import { PACK_SIGNATURE, checkPackSignature } from '../../src/main/packs/signing';
 import { packManifestProblems, withoutCodeMarkers } from '../../src/main/codecheck';
 import { packTokenProblems } from '../../src/main/packs/build';
+import { rebuildReviewStops } from './rebuild-reviews';
 
 /** The folders the committed releases live in: published themes and development fixtures, for a checkout alone (packaging copies neither). */
 export const RELEASE_FOLDERS = ['resources/packs', 'resources/packs-dev'] as const;
@@ -374,8 +375,8 @@ export function missingPreviews(pack: ThemePack): string[] {
  * lock pins (its ID, version and digest), sit where the app looks for it, carry every thumbnail, hold nothing its
  * pack.json doesn't list (the loader reads only what it lists, but packaging copies the whole folder) but, for a
  * published release, the `pack.sig` a key this app trusts made over it under the key ID its pin names, record in its
- * pack.json exactly the plain-HTML checks STATIC_HTML_CHECKS declares, of the code it ships, and have code that takes
- * exactly what its manifests declare and reads the theme's CSS variables as the theme contract allows (the loader
+ * pack.json exactly the plain-HTML checks STATIC_HTML_CHECKS declares, of the code it ships, declare no Make it my own
+ * review its code has outgrown (rebuildReviewStops), and have code that takes exactly what its manifests declare and reads the theme's CSS variables as the theme contract allows (the loader
  * holds a bundled pack to that only when it is built).
  */
 export async function committedReleaseProblems(root: string, releases: readonly LockedRelease[] = LOCKED_RELEASES): Promise<string[]> {
@@ -412,6 +413,7 @@ export async function committedReleaseProblems(root: string, releases: readonly 
     if (reads.length) problems.push(`${where}: its code reads CSS variables the theme contract refuses. ${reads.join(' ')}`);
     const { record, problems: undeclared } = await staticHtmlRecord(pack, r.staticHtml);
     problems.push(...undeclared.map((p) => `${where}: ${p}`), ...staticHtmlDifferences(where, pack.staticHtml ?? {}, record));
+    problems.push(...rebuildReviewStops(pack).map((p) => `${where}: ${p}`));
     const missing = missingPreviews(pack);
     if (missing.length)
       problems.push(
@@ -519,6 +521,7 @@ export async function refreshReleases(
       // The release records exactly the checks declared for it, of the code it ships.
       const { record, problems } = await staticHtmlRecord(s.pack, r.staticHtml);
       problems.push(...staticHtmlDifferences(`${r.dir}/${STAGING}/${r.id}`, s.pack.staticHtml ?? {}, record));
+      problems.push(...rebuildReviewStops(s.pack));
       if (problems.length) throw new Error(problems.join(' '));
     }
     // Each loads alone; they must also load together, as the app loads them, before any is put in place.

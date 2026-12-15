@@ -10,6 +10,7 @@ import type { ComponentDefinition, ProjectState } from '@shared/types';
 import type { PlacementRef } from '@engine/tree';
 import { contentModeOn } from '@shared/content-mode';
 import { newId } from '@shared/ids';
+import { packsGeneration } from '@catalogue/index';
 import { rebuildApplies, rebuildRefusal } from '@shared/theme-rebuild';
 import { isVersionOf } from '@shared/component-lineage';
 import { aiChatOffered, structureOffered } from './remote-session';
@@ -19,6 +20,20 @@ import { getState, setState, type State } from '../store';
 export const REBUILD_LABEL = 'Make it my own…';
 /** The change the dialog's field holds at most: a sentence or two, as the chat's message would. */
 export const REBUILD_CHANGE_MAX = 600;
+
+/**
+ * rebuildRefusal once for each definition a snapshot holds and the packs loaded: store selectors ask it on every change
+ * to the editor, and it compares the whole definition, code included, with its theme's release.
+ */
+const refusals = new WeakMap<ComponentDefinition, { generation: number; refused: string | null }>();
+function refusalOf(def: ComponentDefinition): string | null {
+  const generation = packsGeneration();
+  const known = refusals.get(def);
+  if (known?.generation === generation) return known.refused;
+  const refused = rebuildRefusal(def);
+  refusals.set(def, { generation, refused });
+  return refused;
+}
 
 /**
  * Whether Make it my own is shown for `def`, and why it can't be used now (`problem`, null when it can). Not shown for
@@ -31,7 +46,7 @@ export function rebuildOffer(
 ): { problem: string | null } | null {
   const st = s.snapshot?.state;
   if (!st || !rebuildApplies(def) || !aiChatOffered(s) || !structureOffered(s)) return null;
-  const refused = rebuildRefusal(def);
+  const refused = refusalOf(def);
   if (refused) return { problem: refused };
   if (s.snapshot?.readOnly) return { problem: 'This project is read-only here, so nothing can be made your own.' };
   if (contentModeOn(st)) return { problem: 'Content mode protects the site’s design: unlock design editing to make a component your own.' };
