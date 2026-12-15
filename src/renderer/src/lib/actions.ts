@@ -2142,10 +2142,10 @@ function designHeld(what: string): boolean {
   return true;
 }
 
-export function openLayout(collectionId: string, entryId?: string) {
-  if (designHeld('A collection’s layout is part of the site’s design.')) return;
+export function openLayout(collectionId: string, entryId?: string): boolean {
+  if (designHeld('A collection’s layout is part of the site’s design.')) return false;
   const st = getState().snapshot?.state;
-  if (!st || !Object.hasOwn(st.collections ?? {}, collectionId)) return;
+  if (!st || !Object.hasOwn(st.collections ?? {}, collectionId)) return false;
   const samples = sampleEntries(st, collectionId);
   const entry = entryId && samples.some((e) => e.id === entryId) ? entryId : (samples[0]?.id ?? null);
   setState({
@@ -2158,6 +2158,7 @@ export function openLayout(collectionId: string, entryId?: string) {
     // Opened again over Design Variations, it is brought forward all the same (#5404).
     designVariations: null
   });
+  return true;
 }
 
 /**

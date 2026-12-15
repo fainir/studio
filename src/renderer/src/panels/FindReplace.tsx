@@ -113,10 +113,9 @@ export function openContentMatch(field: ContentField, text?: PostTextAt): Promis
     // A shared part only a collection's pages show opens on that collection's layout (#6351), brought in front of
     // whatever covers the canvas. Content mode holds layouts back and says so: Find then stays open on its results.
     const { collectionId, archive } = target.layout;
-    if (archive) {
-      if (!showArchiveLayout(collectionId) && !editIndexPage(collectionId)) return;
-    } else openLayout(collectionId);
-    if (getState().templateMode?.collectionId !== collectionId) return;
+    const entryId = (s.templateMode?.collectionId === collectionId && s.templateMode.entryId) || undefined;
+    if (archive ? !showArchiveLayout(collectionId) && !editIndexPage(collectionId) : !openLayout(collectionId, entryId))
+      return s.snapshot?.readOnly ? toast('Only a collection’s index shows this, and it can’t be opened here.', 'info') : undefined;
     if (getState().modal) setState({ modal: null });
   } else {
     if (s.modal) setState({ modal: null });
@@ -287,11 +286,15 @@ function groupsOf(matches: ContentMatch[]): MatchGroup[] {
     };
     // Each language's own version of a shared part reaches its own collections: the group reaches them all.
     for (const c of m.field.sharedCollections ?? []) if (g.collections && !g.collections.includes(c)) g.collections = [...g.collections, c];
+    if (g.shared) g.reach = reach({ ...m.field, sharedCollections: g.collections });
     g.matches.push(m);
     out.set(key, g);
   }
   return [...out.values()];
 }
+
+/** Whether the header's and the footer's matches reach the same collections. */
+const sameCollections = ([a, b]: MatchGroup[]) => a.collections?.join('\n') === b.collections?.join('\n');
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const clip = (t: string, max = 90) => (t.length > max ? `${t.slice(0, max).replace(/\s+\S*$/, '')}…` : t);
@@ -317,7 +320,7 @@ function placesText(groups: MatchGroup[], withReach = false, samePages = false, 
   const reachOf = (g: MatchGroup) => (withReach ? ` (shown on ${shellReachWords(g.pages ?? 0, g.collections)})` : '');
   // The header and footer read as one place only when they show on the same pages.
   const sharedPlaces =
-    shared.length === 2 && samePages
+    shared.length === 2 && samePages && sameCollections(shared)
       ? [`the shared header and footer${reachOf(shared[0])}`]
       : shared.map((g) => `the shared ${g.shell}${reachOf(g)}`);
   const pagePlace =
@@ -1195,7 +1198,7 @@ export function FindReplaceModal({
   ) : sharedChosen.length ? (
     <span className="find-foot-note find-foot-shared">
       {sharedChosen.length === 1 && sharedChosen[0].shell === 'footer' ? <PanelBottom aria-hidden /> : <PanelTop aria-hidden />}
-      {sharedChosen.length === 2 && samePages
+      {sharedChosen.length === 2 && samePages && sameCollections(sharedChosen)
         ? `Changes the shared header and footer on ${shellReachWords(sharedChosen[0].pages ?? 0, sharedChosen[0].collections)}.`
         : `Changes ${sharedChosen.map((g) => `the shared ${g.shell} on ${shellReachWords(g.pages ?? 0, g.collections)}`).join(' and ')}.`}
     </span>

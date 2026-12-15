@@ -93,6 +93,21 @@ describe('a shared footer only collection pages show (#6351)', () => {
     ]);
   });
 
+  it('leaves out a language version no page or collection shows', () => {
+    const s = withJournal();
+    hideFooter(s);
+    const { footer } = s.site.shell;
+    footer.nodes.n_footer_fr = { ...structuredClone(footerOf(s)), id: 'n_footer_fr', language: 'fr' };
+    footer.rootIds.push('n_footer_fr');
+    // An English journal shows the unmarked footer, a French one the French footer.
+    const shown = () => [findContent(s, 'hello@example.com'), sampleContactMatches(s).find((g) => g.kind === 'email')?.matches ?? []];
+    for (const ms of shown())
+      expect(new Set(ms.filter((m) => m.field.owner.id === 'footer').map((m) => m.field.nodeId))).toEqual(new Set([footer.rootIds[0]]));
+    s.collections.journal.settings.language = 'fr';
+    for (const ms of shown())
+      expect(new Set(ms.filter((m) => m.field.owner.id === 'footer').map((m) => m.field.nodeId))).toEqual(new Set(['n_footer_fr']));
+  });
+
   it('lists the header too, since collection pages show both parts', () => {
     const s = withJournal();
     for (const p of Object.values(s.pages)) p.showHeader = false;
@@ -109,6 +124,7 @@ describe('shellReachWords', () => {
     expect(shellReachWords(1, ['Journal'])).toBe('1 page and the Journal pages');
     expect(shellReachWords(8, ['Journal'])).toBe('8 pages and the Journal pages');
     expect(shellReachWords(0, ['Journal'])).toBe('the Journal pages');
+    expect(shellReachWords(0, ['Journal', 'Events'])).toBe('the Journal and Events pages');
     expect(shellReachWords(0, ['Journal', 'Events', 'Work'])).toBe('the Journal, Events and Work pages');
   });
 });

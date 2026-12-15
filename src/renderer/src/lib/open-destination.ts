@@ -24,7 +24,7 @@ import { claimDialogFocus, openSection } from '../components/ui';
 import { focusInspector } from './inspector-focus';
 import { ITEM_REACH_EVENT, itemReachKey, reachByItem } from './item-reach';
 import { isBinding } from '@shared/types';
-import { pageShowing } from '@shared/page-shell';
+import { pageShowing, shellCollections } from '@shared/page-shell';
 import { archivePages } from '@shared/archives';
 import { collectionKind, siteEntries } from '@shared/collections';
 import {
@@ -430,7 +430,9 @@ function showElement(
   } else {
     // A page showing the shared part, else a post's page, else a collection's index.
     const pageId = pageShowing(state, owner.id, s.definitionMode?.returnPageId ?? s.pageId, nodeId);
-    const entry = pageId ? undefined : siteEntries(state)[0];
+    // One in a collection that shows this node: a language's own version shows on that language's collections alone.
+    const shown = new Set(pageId ? [] : shellCollections(state, owner.id, nodeId).map((c) => c.id));
+    const entry = siteEntries(state).find((e) => shown.has(e.collection.settings.id));
     if (pageId) selectPage(pageId, ref);
     else if (entry) openLayout(entry.collection.settings.id, entry.entry.id);
     else if (!openCollectionShell(state)) return (void toast(`No page shows the shared ${owner.id} right now.`, 'info'), false);
