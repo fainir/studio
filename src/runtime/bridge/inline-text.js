@@ -761,7 +761,7 @@ function endEdit() {
     else el.style.removeProperty(p);
   el.style.cursor = '';
   bridge.editing = null;
-  // What is shown for the edited text is held for the selection from here, or let go.
+  // What is shown for the edited text is held for the selection from here, or let go (hidden-reveal.js).
   editOver();
   getSelection()?.removeAllRanges();
   // The edited element no longer takes typing, but keeps focus without a focus event.

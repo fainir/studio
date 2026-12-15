@@ -248,9 +248,9 @@ function editedNeed() {
   const el = edited ? editedEl() : null;
   if (!el) return need;
   if (el !== edited.el) edited.el = el;
-  // Held while it is edited, and once the edit is over for as long as the selection holding it then stays (editOver):
-  // the editor's selection reaches the page after the double-click that began the edit, so one from before it (the
-  // section around the text) is never taken for it.
+  // Held while it is edited. Once the edit is over, for as long as the selection then holding it stays: the editor's
+  // selection reaches the page after the double-click that began the edit, so one from before it (the section around
+  // the text) is not taken for it.
   if (!edited.sel && !(bridge.editing && bridge.editing.el === el)) {
     edited = null;
     return need;
