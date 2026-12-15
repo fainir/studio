@@ -20,7 +20,7 @@
  * No electron import: the record's file is passed in, so this is tested on its own.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { createReadStream, promises as fs } from 'node:fs';
+import { createReadStream, promises as fs, type Stats } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { BACKUP_KEEP_MAX, isBackupKeep } from '@shared/backup';
@@ -55,6 +55,11 @@ export interface BackupFile {
   lacking?: string[];
   /** The files of library items the site doesn't use it was made without: never said, but never taken to be in it. */
   absent?: string[];
+  /**
+   * When it was last kept for files a newer backup lacks, it couldn't be read to check it was still as written (#6433):
+   * held online only, or unreadable. It never stands alone for them then (settle). Absent once checked.
+   */
+  unchecked?: boolean;
 }
 
 /** The automatic backups of one project on this computer (its folder and ID: backupKey). */
@@ -465,6 +470,9 @@ export async function pruneBackups(
   const kept: BackupFile[] = [];
   const present: BackupFile[] = [];
   const missing: BackupFile[] = [];
+  const stats = new Map<BackupFile, Stats>();
+  /** Those whose check was told again: kept as told. */
+  const told = new Map<BackupFile, BackupFile>();
   // Oldest first as recorded (the order they were made in), whatever the clock said when each was.
   for (const f of files.filter((x) => x.folder === folder)) {
     if (basename(f.name) !== f.name || f.name.startsWith('.') || f.name.includes('\\')) continue;
@@ -478,7 +486,10 @@ export async function pruneBackups(
     // (backup drives taken in turn), and its backups are counted and kept to the number again when it is back.
     else if (st === null) missing.push(f);
     // Changed or replaced since: forgotten, neither kept as one of the newest nor removed (asWritten).
-    else if (asWritten(st, f)) present.push(f);
+    else if (asWritten(st, f)) {
+      present.push(f);
+      stats.set(f, st);
+    }
   }
   let failed = 0;
   // The newest still as they were written stay. None is read: a cloud drive may hold the older ones online only, and
@@ -488,15 +499,28 @@ export async function pruneBackups(
   // number kept (#6349): a backup made after a file went missing never displaces the last one that has it, whatever
   // else that one lacks (#6475).
   let need: Set<string> | null = null;
+  // Of those, the files a backup kept for them that couldn't be checked has, and those only such backups have (settle).
+  const doubt = new Set<string>();
+  const unsure = new Set<string>();
   for (const f of [...present].reverse()) {
     const file = join(folder, f.name);
+    // Kept for files newer ones lack: read first, since only a backup still as it was made has them (#6433). Its size
+    // and time say nothing of a byte changed in place since. One with files only unchecked ones have is read too, and
+    // kept unless it is found damaged. None other is read.
+    const holds: boolean = !!need && hasSome(f, need);
+    const surer: boolean = hasSome(f, unsure);
+    const check: Checked | null = (holds || surer) && !signal?.aborted ? await checkBackup(file, f, stats.get(f)!, signal) : null;
+    // Damaged since: forgotten, neither kept nor removed, as one changed in place is (asWritten).
+    if (check === 'damaged' && !signal?.aborted) continue;
+    const now: BackupFile = check && !signal?.aborted ? (check === 'unchecked' ? { ...f, unchecked: true } : withoutUnchecked(f)) : f;
+    if (now !== f) told.set(f, now);
     // A number that can't be kept (a record damaged since: none, a fraction, one out of range) removes nothing (#6459).
     const keep = keeping();
     const newest = !isBackupKeep(keep) || good < keep || !!signal?.aborted;
-    if (newest || (need && hasSome(f, need))) {
+    if (newest || holds || surer) {
       if (newest) good++;
       kept.push(f);
-      need = need ? lackedBy(need, f) : new Set(f.lacking);
+      need = need ? settle(need, now, doubt, unsure) : new Set(f.lacking);
       continue;
     }
     try {
@@ -512,7 +536,7 @@ export async function pruneBackups(
   kept.push(...files.filter((f) => missing.includes(f)).slice(-MISSING_KEPT));
   return {
     // In the order they were recorded.
-    files: files.filter((f) => f.folder !== folder || kept.includes(f)),
+    files: files.filter((f) => f.folder !== folder || kept.includes(f)).map((f) => told.get(f) ?? f),
     problem: failed
       ? `${failed === 1 ? 'An older backup' : `${failed} older backups`} couldn’t be removed from ${folder}, so the folder holds more than ${keeping()}.`
       : null
@@ -527,20 +551,65 @@ const lackedBy = (need: ReadonlySet<string>, f: BackupFile) =>
 const hasSome = (f: BackupFile, need: ReadonlySet<string>) => lackedBy(need, f).size < need.size;
 
 /**
+ * Of `need`, what is still needed once `f`, kept for some of it, is: what it was made without. One that couldn't be
+ * checked (unchecked) has what it was made with only where another unchecked one kept for it has it too (`doubt`, added
+ * to): an older backup stays for it, and two such copies settle it, so a folder held online only isn't kept whole. Those
+ * settled so stay `unsure` until the next one with them, checked or not, is kept too: never displaced by them.
+ */
+function settle(need: ReadonlySet<string>, f: BackupFile, doubt: Set<string>, unsure: Set<string>): Set<string> {
+  const lacked = lackedBy(need, f);
+  const lacks = new Set([...(f.lacking ?? []), ...(f.absent ?? [])]);
+  for (const p of [...unsure]) if (!lacks.has(p)) unsure.delete(p);
+  if (!f.unchecked) return lacked;
+  const has = [...need].filter((p) => !lacked.has(p));
+  for (const p of has) if (doubt.has(p)) unsure.add(p);
+  for (const p of has) doubt.add(p);
+  return new Set([...lacked, ...has.filter((p) => !unsure.has(p))]);
+}
+
+type Checked = 'ok' | 'damaged' | 'unchecked';
+
+const withoutUnchecked = (f: BackupFile): BackupFile => {
+  if (!f.unchecked) return f;
+  const { unchecked: _, ...rest } = f;
+  return rest;
+};
+
+/**
+ * Whether a backup (`st` its lstat) is still the one written, by its SHA-256 (#6433): `damaged` when it read through
+ * and differs, `unchecked` when it couldn't be read, or is held online only (no block of it on this drive), which would
+ * download it.
+ */
+async function checkBackup(file: string, f: BackupFile, st: Stats, signal?: AbortSignal): Promise<Checked> {
+  if (st.blocks === 0 && st.size > 0) return 'unchecked';
+  try {
+    const h = createHash('sha256');
+    for await (const chunk of createReadStream(file, { signal })) h.update(chunk as Buffer);
+    return h.digest('hex') === f.sha256 ? 'ok' : 'damaged';
+  } catch {
+    return 'unchecked';
+  }
+}
+
+/**
  * Of a folder's backups, newest first, those after the first that have what it was made without (#6475): for each file
  * it lacks, the newest made with it, each named once; and how many of those files none of them was made with.
  */
 export function lastWith(newestFirst: readonly BackupFile[]): { holders: BackupFile[]; unheld: number } {
   const [newest, ...older] = newestFirst;
   let need = new Set(newest?.lacking);
+  const doubt = new Set<string>();
+  const unsure = new Set<string>();
   const holders: BackupFile[] = [];
   for (const f of older) {
-    if (!need.size) break;
-    if (!hasSome(f, need)) continue;
+    if (!need.size && !unsure.size) break;
+    if (!hasSome(f, need) && !hasSome(f, unsure)) continue;
     holders.push(f);
-    need = lackedBy(need, f);
+    // One that couldn't be checked when it was kept for them doesn't stand alone for them: the one before it is named
+    // too, and one older still, as pruneBackups keeps them (settle, #6433).
+    need = settle(need, f, doubt, unsure);
   }
-  return { holders, unheld: need.size };
+  return { holders, unheld: [...need].filter((p) => !doubt.has(p)).length };
 }
 
 /** The record of a project's backups is kept by its ID and folder: a copy of it elsewhere has backups of its own. */
@@ -786,7 +855,8 @@ function validRecord(r: unknown): r is BackupRecord {
         typeof f.mtime === 'number' &&
         typeof f.sha256 === 'string' &&
         typeof f.at === 'number' &&
-        [f.lacking, f.absent].every((x) => x === undefined || (Array.isArray(x) && x.every((p) => typeof p === 'string')))
+        [f.lacking, f.absent].every((x) => x === undefined || (Array.isArray(x) && x.every((p) => typeof p === 'string'))) &&
+        (f.unchecked === undefined || typeof f.unchecked === 'boolean')
     )
   );
 }

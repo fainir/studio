@@ -43,6 +43,7 @@ const {
   changedDuringCopy,
   clearStaging,
   folderProblem,
+  lastWith,
   pruneBackups,
   writeBackup
 } = await import('../../src/main/project/backup-archive');
@@ -587,6 +588,102 @@ describe('keeping the number of backups set', () => {
     // With more kept, the same: past the newest two that both lack them.
     const more = [put(folder, 'i1.zip', 1), put(folder, 'i2.zip', 2), lacking(put(folder, 'i3.zip', 3)), lacking(put(folder, 'i4.zip', 4))];
     expect((await pruneBackups(folder, more, 2)).files.map((f) => f.name)).toEqual(['i2.zip', 'i3.zip', 'i4.zip']);
+  });
+
+  it('never lets a backup damaged in place since, its size and time as written, displace the last one that has every file (#6433)', async () => {
+    const folder = temp('folder');
+    const picture = 'static/assets/kitchen-854c5a0c.png';
+    const intact = put(folder, 'd1.zip', 1);
+    const damaged = put(folder, 'd2.zip', 2);
+    // One byte of d2 changed after it was written, its size and modification time kept.
+    const written = statSync(join(folder, 'd2.zip'));
+    writeFileSync(join(folder, 'd2.zip'), 'd2.zi_');
+    utimesSync(join(folder, 'd2.zip'), written.atime, written.mtime);
+    const newest = { ...put(folder, 'd3.zip', 3), lacking: [picture] };
+    const r = await pruneBackups(folder, [intact, damaged, newest], 2);
+    // d2 is forgotten and left where it is; d1, the last backup that has the picture, stays.
+    expect(r.files.map((f) => f.name)).toEqual(['d1.zip', 'd3.zip']);
+    expect(readdirSync(folder).sort()).toEqual(['d1.zip', 'd2.zip', 'd3.zip']);
+    // Checked when it was kept for the picture: never said to be unchecked.
+    expect(r.files[0]!.unchecked).toBeUndefined();
+    expect(lastWith([...r.files].reverse()).holders.map((f) => f.name)).toEqual(['d1.zip']);
+  });
+
+  it('keeps the one before a backup kept for files the newest lacks that couldn’t be checked, and three such at most (#6433)', async () => {
+    const folder = temp('folder');
+    const picture = 'static/assets/kitchen-854c5a0c.png';
+    const files = [
+      put(folder, 'o0.zip', 0),
+      put(folder, 'o1.zip', 1),
+      put(folder, 'o2.zip', 2),
+      put(folder, 'o3.zip', 3),
+      { ...put(folder, 'o4.zip', 4), lacking: [picture] }
+    ];
+    // o3 damaged in place since, its size and time kept: only reading it would tell.
+    const written = statSync(join(folder, 'o3.zip'));
+    writeFileSync(join(folder, 'o3.zip'), 'o3.zi_');
+    utimesSync(join(folder, 'o3.zip'), written.atime, written.mtime);
+    // Held online only: no block of them on this drive, so reading them would download them.
+    const real = fsp.lstat.bind(fsp);
+    const spy = vi
+      .spyOn(fsp, 'lstat')
+      .mockImplementation((async (p: string, ...rest: unknown[]) =>
+        Object.assign(await (real as (...a: unknown[]) => Promise<object>)(p, ...rest), { blocks: 0 })) as typeof fsp.lstat);
+    let r: Awaited<ReturnType<typeof pruneBackups>>;
+    try {
+      r = await pruneBackups(folder, files, 1);
+    } finally {
+      spy.mockRestore();
+    }
+    // Not read, so not found damaged: o3 can't stand alone for the picture, o2 stays too and the two settle it, o1 is
+    // kept for it as well, never displaced by them, and o0 goes.
+    expect(r.files.map((f) => [f.name, !!f.unchecked])).toEqual([
+      ['o1.zip', true],
+      ['o2.zip', true],
+      ['o3.zip', true],
+      ['o4.zip', false]
+    ]);
+    expect(readdirSync(folder).sort()).toEqual(['o1.zip', 'o2.zip', 'o3.zip', 'o4.zip']);
+    // All three are named, newest first, and the picture is held; one alone is named with nothing said to be held by none.
+    expect(lastWith([...r.files].reverse()).holders.map((f) => f.name)).toEqual(['o3.zip', 'o2.zip', 'o1.zip']);
+    expect(lastWith([r.files[3]!, r.files[2]!])).toMatchObject({ holders: [{ name: 'o3.zip' }], unheld: 0 });
+    // Read once they are on the drive: o3 is found damaged and forgotten, o2, checked, stands alone, and o1 goes.
+    r = await pruneBackups(folder, r.files, 1);
+    expect(r.files.map((f) => [f.name, !!f.unchecked])).toEqual([
+      ['o2.zip', false],
+      ['o4.zip', false]
+    ]);
+    expect(r.files[0]).not.toHaveProperty('unchecked');
+    expect(readdirSync(folder).sort()).toEqual(['o2.zip', 'o3.zip', 'o4.zip']);
+  });
+
+  it('never lets two backups that couldn’t be checked displace the one before them that could (#6433)', async () => {
+    const folder = temp('folder');
+    const picture = 'static/assets/kitchen-854c5a0c.png';
+    const files = [put(folder, 'u1.zip', 1), put(folder, 'u2.zip', 2), put(folder, 'u3.zip', 3), put(folder, 'u4.zip', 4)];
+    const newest = { ...put(folder, 'u5.zip', 5), lacking: [picture] };
+    // u3 and u4 can't be read now; u2, on the drive, can.
+    const real = fsp.lstat.bind(fsp);
+    const spy = vi.spyOn(fsp, 'lstat').mockImplementation((async (p: string, ...rest: unknown[]) => {
+      const st = await (real as (...a: unknown[]) => Promise<object>)(p, ...rest);
+      return ['u3.zip', 'u4.zip'].includes(basename(p)) ? Object.assign(st, { blocks: 0 }) : st;
+    }) as typeof fsp.lstat);
+    let r: Awaited<ReturnType<typeof pruneBackups>>;
+    try {
+      r = await pruneBackups(folder, [...files, newest], 1);
+    } finally {
+      spy.mockRestore();
+    }
+    // u2, checked, stays for the picture with the two that weren't; u1, older still, goes.
+    expect(r.files.map((f) => [f.name, !!f.unchecked])).toEqual([
+      ['u2.zip', false],
+      ['u3.zip', true],
+      ['u4.zip', true],
+      ['u5.zip', false]
+    ]);
+    expect(readdirSync(folder).sort()).toEqual(['u2.zip', 'u3.zip', 'u4.zip', 'u5.zip']);
+    // All three are named, the checked one last.
+    expect(lastWith([...r.files].reverse()).holders.map((f) => f.name)).toEqual(['u4.zip', 'u3.zip', 'u2.zip']);
   });
 
   it('keeps the newest backup that has each file the kept ones lack, when different files went missing in turn (#6475)', async () => {

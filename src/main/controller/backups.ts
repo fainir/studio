@@ -375,6 +375,7 @@ export class ProjectBackups {
             ...(o.unrecorded ? { unrecorded: o.unrecorded } : {}),
             lastWith: lacking?.lastWith ?? [],
             unheld: lacking?.unheld ?? 0,
+            ...(lacking?.unsure.length ? { unsure: lacking.unsure } : {}),
             running: !!o.running
           }
         : null;
@@ -766,13 +767,23 @@ export class ProjectBackups {
         // As many as are to be kept when each goes: a number raised meanwhile is kept to.
         const keep = () => Math.max(added.keep, this.current === o && o.record?.folder === folder ? o.record.keep : 0);
         const pruned = await pruneBackups(folder, added.files, keep, abort.signal);
-        const gone = added.files.filter((f) => f.folder === folder && !pruned.files.includes(f));
+        const same = (a: BackupFile, b: BackupFile) => a.folder === b.folder && a.name === b.name;
+        const gone = added.files.filter((f) => f.folder === folder && !pruned.files.some((p) => same(p, f)));
+        // Read to check them as they were kept (#6433): what that found is recorded, so it is said without reading them.
+        const told = pruned.files.filter((p) => !added.files.includes(p));
         // Only what this pruning removed comes off the list, whatever was recorded or removed meanwhile.
         await this.deps.store.update(o.key, (x) =>
           x
             ? {
                 ...x,
-                files: x.files.filter((f) => !gone.some((g) => g.folder === f.folder && g.name === f.name)),
+                files: x.files
+                  .filter((f) => !gone.some((g) => same(g, f)))
+                  .map((f) => {
+                    const t = told.find((p) => same(p, f) && p.sha256 === f.sha256);
+                    if (!t) return f;
+                    const { unchecked: _, ...rest } = f;
+                    return t.unchecked ? { ...rest, unchecked: true } : rest;
+                  }),
                 pruneProblem: x.folder === folder ? pruned.problem : x.pruneProblem
               }
             : x
@@ -834,7 +845,8 @@ export class ProjectBackups {
     // The folder looked at again: a drive gone since, or another one in its place, isn't counted as before.
     await this.look(o);
     if (this.current !== o) return result;
-    if (result.ok && lacking?.lacking) result = { ok: true, warning: lackingNote(lacking.lacking, lacking.lastWith, lacking.unheld) };
+    if (result.ok && lacking?.lacking)
+      result = { ok: true, warning: lackingNote(lacking.lacking, lacking.lastWith, lacking.unheld, lacking.unsure) };
     this.schedule(o);
     this.deps.broadcast();
     return result;
@@ -856,12 +868,21 @@ const owing = (o: Opening) => (r: BackupRecord | null) => (r && !r.pending && (o
 
 /**
  * How many files the site uses the last of `files` (a folder's backups, oldest first) was made without, and of those
- * before it that are there (`found`), the newest made with each of them (lastWith), and how many none was made with.
+ * before it that are there (`found`), the newest made with each of them (lastWith), how many none was made with, and
+ * which of those named couldn't be read to check them when they were kept for the files (`unsure`, #6433).
  */
-function lackingIn(files: readonly BackupFile[], found: ReadonlySet<string>): { lacking: number; lastWith: string[]; unheld: number } {
+function lackingIn(
+  files: readonly BackupFile[],
+  found: ReadonlySet<string>
+): { lacking: number; lastWith: string[]; unheld: number; unsure: string[] } {
   const newest = files.at(-1);
-  if (!newest?.lacking?.length) return { lacking: 0, lastWith: [], unheld: 0 };
+  if (!newest?.lacking?.length) return { lacking: 0, lastWith: [], unheld: 0, unsure: [] };
   const older = files.slice(0, -1).filter((f) => found.has(f.name));
   const { holders, unheld } = lastWith([newest, ...older.reverse()]);
-  return { lacking: newest.lacking.length, lastWith: holders.map((f) => f.name), unheld };
+  return {
+    lacking: newest.lacking.length,
+    lastWith: holders.map((f) => f.name),
+    unheld,
+    unsure: holders.filter((f) => f.unchecked).map((f) => f.name)
+  };
 }

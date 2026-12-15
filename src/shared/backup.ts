@@ -64,6 +64,8 @@ export interface AutomaticBackup {
    */
   lastWith: string[];
   unheld: number;
+  /** Of lastWith, those that couldn't be read to check they are as written when they were kept for the files (#6433). */
+  unsure?: string[];
   /** A backup is being made now. */
   running: boolean;
   /** Why the automatic backup that is due is held, while it is (a file in conflict, a save that failed, the AI at work). */
@@ -129,7 +131,7 @@ export function backupSummary(status: BackupStatus): { tone: BackupTone; title: 
         auto.unrecorded ?? null,
         // One made without files the site uses isn't called good: what it lacks, and the one that has them, are said.
         auto.lastAt ? `The last ${auto.lacking ? '' : 'good '}backup was made ${when(auto.lastAt)}.` : null,
-        auto.lacking ? lackingNote(auto.lacking, auto.lastWith, auto.unheld) : null,
+        auto.lacking ? lackingNote(auto.lacking, auto.lastWith, auto.unheld, auto.unsure) : null,
         ...places
       ]
         .filter(Boolean)
@@ -196,7 +198,7 @@ function autoLine(auto: AutomaticBackup): string {
     : auto.lastAt !== null
       ? `The last backup was made ${when(auto.lastAt)}. The folder holds ${auto.count} of this project’s backups.`
       : 'No backup has been made yet.';
-  const lacking = auto.lacking && !auto.running ? ` ${lackingNote(auto.lacking, auto.lastWith, auto.unheld)}` : '';
+  const lacking = auto.lacking && !auto.running ? ` ${lackingNote(auto.lacking, auto.lastWith, auto.unheld, auto.unsure)}` : '';
   const kept =
     auto.keep === null
       ? 'no backup is removed until you choose how many to keep in Backup settings: the number recorded on this computer can’t be used'
@@ -208,20 +210,24 @@ function autoLine(auto: AutomaticBackup): string {
  * What is said of a backup made without `lacking` files the site uses (#6349), of `lastWith`, the newest backups recorded
  * that were made with them (kept past the number set, #6475), and of how many of them none was made with (`unheld`).
  */
-export function lackingNote(lacking: number, lastWith: readonly string[], unheld: number): string {
+export function lackingNote(lacking: number, lastWith: readonly string[], unheld: number, unsure: readonly string[] = []): string {
   const one = lacking === 1;
   const them = one ? 'it' : 'them';
   const files = one ? 'a file the site uses' : `${lacking} files the site uses`;
   const what = `The newest backup was made without ${files}: ${one ? 'it is' : 'they are'} missing or damaged in the project. Open Project health to put ${them} back.`;
   if (!lastWith.length) return `${what} No backup this computer made in the folder has ${them}.`;
   const several = lastWith.length > 1;
-  const names =
-    lastWith.length <= 3
-      ? several
-        ? `${lastWith.slice(0, -1).join(', ')} and ${lastWith.at(-1)}`
-        : lastWith[0]
-      : `${lastWith.slice(0, 3).join(', ')} and ${lastWith.length - 3} more`;
-  const kept = `The last ${several ? 'backups' : 'backup'} made with ${unheld ? 'some of them' : them}, ${names}, ${several ? 'are' : 'is'} kept as well until a backup has ${them} again.`;
-  if (!unheld) return `${what} ${kept}`;
-  return `${what} ${kept} No backup this computer made in the folder has the ${unheld === 1 ? 'other one' : `other ${unheld}`}.`;
+  const list = (all: readonly string[]) =>
+    all.length <= 3
+      ? all.length > 1
+        ? `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`
+        : all[0]
+      : `${all.slice(0, 3).join(', ')} and ${all.length - 3} more`;
+  const kept = `The last ${several ? 'backups' : 'backup'} made with ${unheld ? 'some of them' : them}, ${list(lastWith)}, ${several ? 'are' : 'is'} kept as well until a backup has ${them} again.`;
+  // Named, but couldn't be read to check (#6433): an older one made with the files is kept as well, and named.
+  const unsureNote = unsure.length
+    ? ` ${list(unsure)} couldn’t be read to check that ${unsure.length > 1 ? 'they are' : 'it is'} undamaged: ${unsure.length > 1 ? 'they' : 'it'} may be held online only.`
+    : '';
+  if (!unheld) return `${what} ${kept}${unsureNote}`;
+  return `${what} ${kept}${unsureNote} No backup this computer made in the folder has the ${unheld === 1 ? 'other one' : `other ${unheld}`}.`;
 }

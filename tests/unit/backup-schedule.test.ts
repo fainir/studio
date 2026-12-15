@@ -39,6 +39,7 @@ vi.mock('../../src/main/project/backup-archive', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/main/project/backup-archive')>();
   const { writeFileSync: write, rmSync: rm, statSync: stat } = await import('node:fs');
   const { join: at } = await import('node:path');
+  const { createHash } = await import('node:crypto');
   return {
     ...real,
     writeBackup: async (opts: { folder: string; name: string; capture: (dest: string) => Promise<void>; signal?: AbortSignal }) => {
@@ -56,7 +57,7 @@ vi.mock('../../src/main/project/backup-archive', async (importOriginal) => {
         name: opts.name,
         size: 3,
         mtime,
-        sha256: 'x',
+        sha256: createHash('sha256').update('zip').digest('hex'),
         at: Date.now(),
         ...(archive.lacking.length ? { lacking: archive.lacking } : {}),
         synced: archive.synced
@@ -892,6 +893,37 @@ describe('automatic backups', () => {
     expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
     expect(readdirSync(t.folder)).toEqual([archive.writes[4]!.name]);
     expect(t.backups.status(t.session)!.automatic).toMatchObject({ lacking: 0, lastWith: [], unheld: 0, count: 1 });
+  });
+
+  it('record and say that the backup kept for files the newest lacks couldn’t be checked, until it is (#6433)', async () => {
+    const t = setUp();
+    archive.realPrune = true;
+    await t.backups.attach(t.session, 'o1');
+    await t.backups.setFolder('o1', t.folder);
+    await t.backups.setSchedule('o1', 24, 1);
+    expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
+    const complete = archive.writes[0]!.name;
+    archive.lacking = pictures(2);
+    // The complete one is held online only: no block of it on this drive.
+    const real = promises.lstat.bind(promises);
+    const spy = vi.spyOn(promises, 'lstat').mockImplementation((async (p: string, ...rest: unknown[]) => {
+      const st = await (real as (...a: unknown[]) => Promise<object>)(p, ...rest);
+      return p.endsWith(complete) ? Object.assign(st, { blocks: 0 }) : st;
+    }) as typeof promises.lstat);
+    try {
+      const r = await t.backups.backUpNow('o1');
+      expect(r.ok && r.warning).toContain(`${complete} couldn’t be read to check that it is undamaged: it may be held online only.`);
+    } finally {
+      spy.mockRestore();
+    }
+    const auto = t.backups.status(t.session)!.automatic!;
+    expect(auto).toMatchObject({ lastWith: [complete], unsure: [complete], unheld: 0 });
+    expect(backupSummary({ copies: [], automatic: auto }).detail).toContain(`${complete} couldn’t be read to check`);
+    // On the drive again: read and found as written when the next is made, and no longer said to be unchecked.
+    const r = await t.backups.backUpNow('o1');
+    expect(r.ok && r.warning).not.toContain('couldn’t be read');
+    expect(t.backups.status(t.session)!.automatic).toMatchObject({ lastWith: [complete], unheld: 0 });
+    expect(t.backups.status(t.session)!.automatic).not.toHaveProperty('unsure');
   });
 
   it('count the documents the project holds that its folder is missing among what a backup lacks (#6376)', async () => {
