@@ -506,7 +506,7 @@ export async function pruneBackups(
     const file = join(folder, f.name);
     // Kept for files newer ones lack: read first, since only a backup still as it was made has them (#6433). Its size
     // and time say nothing of a byte changed in place since. One with files only unchecked ones have is read too, and
-    // kept if it is as written. None other is read.
+    // kept unless it is found damaged. None other is read.
     const holds: boolean = !!need && hasSome(f, need);
     const surer: boolean = hasSome(f, unsure);
     const check: Checked | null = (holds || surer) && !signal?.aborted ? await checkBackup(file, f, stats.get(f)!, signal) : null;
@@ -517,7 +517,7 @@ export async function pruneBackups(
     // A number that can't be kept (a record damaged since: none, a fraction, one out of range) removes nothing (#6459).
     const keep = keeping();
     const newest = !isBackupKeep(keep) || good < keep || !!signal?.aborted;
-    if (newest || holds || (surer && check === 'ok')) {
+    if (newest || holds || surer) {
       if (newest) good++;
       kept.push(f);
       need = need ? settle(need, now, doubt, unsure) : new Set(f.lacking);
@@ -554,15 +554,13 @@ const hasSome = (f: BackupFile, need: ReadonlySet<string>) => lackedBy(need, f).
  * Of `need`, what is still needed once `f`, kept for some of it, is: what it was made without. One that couldn't be
  * checked (unchecked) has what it was made with only where another unchecked one kept for it has it too (`doubt`, added
  * to): an older backup stays for it, and two such copies settle it, so a folder held online only isn't kept whole. Those
- * settled so stay `unsure` until a checked one has them: the newest such is kept too, never displaced by them.
+ * settled so stay `unsure` until the next one with them, checked or not, is kept too: never displaced by them.
  */
 function settle(need: ReadonlySet<string>, f: BackupFile, doubt: Set<string>, unsure: Set<string>): Set<string> {
   const lacked = lackedBy(need, f);
-  if (!f.unchecked) {
-    const lacks = new Set([...(f.lacking ?? []), ...(f.absent ?? [])]);
-    for (const p of [...unsure]) if (!lacks.has(p)) unsure.delete(p);
-    return lacked;
-  }
+  const lacks = new Set([...(f.lacking ?? []), ...(f.absent ?? [])]);
+  for (const p of [...unsure]) if (!lacks.has(p)) unsure.delete(p);
+  if (!f.unchecked) return lacked;
   const has = [...need].filter((p) => !lacked.has(p));
   for (const p of has) if (doubt.has(p)) unsure.add(p);
   for (const p of has) doubt.add(p);
@@ -605,10 +603,10 @@ export function lastWith(newestFirst: readonly BackupFile[]): { holders: BackupF
   const holders: BackupFile[] = [];
   for (const f of older) {
     if (!need.size && !unsure.size) break;
-    if (!hasSome(f, need) && (f.unchecked || !hasSome(f, unsure))) continue;
+    if (!hasSome(f, need) && !hasSome(f, unsure)) continue;
     holders.push(f);
     // One that couldn't be checked when it was kept for them doesn't stand alone for them: the one before it is named
-    // too, and a checked one older still, as pruneBackups keeps them (settle, #6433).
+    // too, and one older still, as pruneBackups keeps them (settle, #6433).
     need = settle(need, f, doubt, unsure);
   }
   return { holders, unheld: [...need].filter((p) => !doubt.has(p)).length };

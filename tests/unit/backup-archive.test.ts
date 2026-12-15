@@ -609,10 +609,11 @@ describe('keeping the number of backups set', () => {
     expect(lastWith([...r.files].reverse()).holders.map((f) => f.name)).toEqual(['d1.zip']);
   });
 
-  it('keeps the one before a backup kept for files the newest lacks that couldn’t be checked, and two such at most (#6433)', async () => {
+  it('keeps the one before a backup kept for files the newest lacks that couldn’t be checked, and three such at most (#6433)', async () => {
     const folder = temp('folder');
     const picture = 'static/assets/kitchen-854c5a0c.png';
     const files = [
+      put(folder, 'o0.zip', 0),
       put(folder, 'o1.zip', 1),
       put(folder, 'o2.zip', 2),
       put(folder, 'o3.zip', 3),
@@ -634,17 +635,19 @@ describe('keeping the number of backups set', () => {
     } finally {
       spy.mockRestore();
     }
-    // Not read, so not found damaged: o3 can't stand alone for the picture, o2 stays too, the two settle it, o1 goes.
+    // Not read, so not found damaged: o3 can't stand alone for the picture, o2 stays too and the two settle it, o1 is
+    // kept for it as well, never displaced by them, and o0 goes.
     expect(r.files.map((f) => [f.name, !!f.unchecked])).toEqual([
+      ['o1.zip', true],
       ['o2.zip', true],
       ['o3.zip', true],
       ['o4.zip', false]
     ]);
-    expect(readdirSync(folder).sort()).toEqual(['o2.zip', 'o3.zip', 'o4.zip']);
-    // Both are named, newest first, and the picture is held; one alone is named with nothing said to be held by none.
-    expect(lastWith([...r.files].reverse())).toMatchObject({ holders: [{ name: 'o3.zip' }, { name: 'o2.zip' }], unheld: 0 });
-    expect(lastWith([r.files[2]!, r.files[1]!])).toMatchObject({ holders: [{ name: 'o3.zip' }], unheld: 0 });
-    // Read once they are on the drive: o3 is found damaged and forgotten, and o2, checked, stands alone.
+    expect(readdirSync(folder).sort()).toEqual(['o1.zip', 'o2.zip', 'o3.zip', 'o4.zip']);
+    // All three are named, newest first, and the picture is held; one alone is named with nothing said to be held by none.
+    expect(lastWith([...r.files].reverse()).holders.map((f) => f.name)).toEqual(['o3.zip', 'o2.zip', 'o1.zip']);
+    expect(lastWith([r.files[3]!, r.files[2]!])).toMatchObject({ holders: [{ name: 'o3.zip' }], unheld: 0 });
+    // Read once they are on the drive: o3 is found damaged and forgotten, o2, checked, stands alone, and o1 goes.
     r = await pruneBackups(folder, r.files, 1);
     expect(r.files.map((f) => [f.name, !!f.unchecked])).toEqual([
       ['o2.zip', false],
