@@ -19,7 +19,7 @@
 // - a link to the same page with another query (`/about/?q=oak` from `/about/`): a new entry in the tab's history,
 //   showing what the query asks for (search results, a filtered list), so it counts, except for Plausible, whose pages
 //   are their paths alone: its script counts a change of path, and nothing it can be told makes it count a query;
-//   and for DataFast, whose script also counts a change of path alone;
+//   and for DataFast and Seline, whose scripts also count a change of path alone;
 // - never a jump to a place on the same page (an in-page anchor, the skip link), nor Back from one, nor an address
 //   changed in place with no new history entry (a collection's list putting the filter, order or page a visitor chose
 //   in its address, through SvelteKit's replaceState): the page stays the one the visitor opened, and Back leaves it.
@@ -73,6 +73,8 @@ import {
   FATHOM_SCRIPT,
   GTAG_SCRIPT,
   PLAUSIBLE_HOST,
+  SELINE_API,
+  SELINE_SCRIPT,
   SWETRIX_SCRIPT,
   UMAMI_HOST,
   VEMETRIC_HUB,
@@ -114,6 +116,7 @@ const SOURCES = {
   openpanel: OPENPANEL_SCRIPT,
   swetrix: SWETRIX_SCRIPT,
   vemetric: VEMETRIC_SCRIPT,
+  seline: SELINE_SCRIPT,
   // Its script for its own site.
   clicky: `${CLICKY_SCRIPTS}101.js`,
   gtag: `${GTAG_SCRIPT}?id=${GA_ID}`,
@@ -122,7 +125,7 @@ const SOURCES = {
 type Source = keyof typeof SOURCES;
 
 /**
- * The services this walk covers: these twelve. Simple Analytics, Pirsch, Rybbit, Microsoft Clarity and PostHog are
+ * The services this walk covers: these thirteen. Simple Analytics, Pirsch, Rybbit, Microsoft Clarity and PostHog are
  * not walked yet; each needs its real script served here, a reader for its reports and the answers its script waits for.
  */
 type CoveredId = Extract<
@@ -138,6 +141,7 @@ type CoveredId = Extract<
   | 'openpanel'
   | 'swetrix'
   | 'vemetric'
+  | 'seline'
   | 'clicky'
 >;
 
@@ -154,6 +158,7 @@ const SETTINGS: Record<CoveredId, Record<string, string>> = {
   openpanel: { clientId: '3f2a9c1e-7b4d-4e8a-9c2f-1a5d6e8b0c47' },
   swetrix: { projectId: 'WvZCYTrOPzSK' },
   vemetric: { token: 'AbCdEf0123456789' },
+  seline: { token: '0a1b2c3d4e5f6a7' },
   clicky: { siteId: '101' }
 };
 /** Every service, or the one `--service=<id>` names. */
@@ -233,7 +238,7 @@ function site(service: CoveredId, consent: boolean): ProjectState {
 }
 
 /** The services whose events are walked, with the site's form and counted links. */
-const EVENTS = ['ahrefs', 'datafast', 'cabin', 'openpanel', 'swetrix', 'vemetric', 'clicky'] as const;
+const EVENTS = ['ahrefs', 'datafast', 'cabin', 'openpanel', 'swetrix', 'vemetric', 'seline', 'clicky'] as const;
 type EventsId = (typeof EVENTS)[number];
 
 /** Where the form on the site with events sends its messages. */
@@ -600,6 +605,23 @@ const SERVICE: Record<CoveredId, Service> = {
     reloads: true,
     quiet: 2_000
   },
+  seline: {
+    hosts: [new URL(SELINE_SCRIPT).host, new URL(SELINE_API).host],
+    script: SOURCES.seline,
+    // Every report is a POST to /s/e; an event is one with a name. It names no host, only the project's token.
+    pageviews: (request, url) => {
+      if (url.pathname !== '/s/e') return [];
+      const sent = json(request);
+      return sent.name ? [] : [{ host: HOST, at: String(sent.pathname), id: String(sent.token) }];
+    },
+    source: 'seline',
+    query: false,
+    anchors: false,
+    replaces: false,
+    titled: false,
+    reloads: true,
+    quiet: 2_000
+  },
   clicky: {
     hosts: [new URL(CLICKY_SCRIPTS).host, 'in.getclicky.com'],
     script: SOURCES.clicky,
@@ -633,6 +655,7 @@ const SITE_ID: Record<CoveredId, string> = {
   openpanel: SETTINGS.openpanel.clientId,
   swetrix: SETTINGS.swetrix.projectId,
   vemetric: SETTINGS.vemetric.token,
+  seline: SETTINGS.seline.token,
   clicky: SETTINGS.clicky.siteId
 };
 
@@ -669,7 +692,8 @@ async function openSite(
   context.setDefaultTimeout(15_000);
   // Plausible counts nothing in a browser driven by automation (navigator.webdriver) unless the page says so.
   if (service === 'plausible') await context.addInitScript('window.__plausible = true;');
-  // Ahrefs' too.
+  // Seline's and Ahrefs' too.
+  if (service === 'seline') await context.addInitScript('window.__seline = true;');
   if (service === 'ahrefs') await context.addInitScript('window.__web_analytics = true;');
   const ledger: Ledger = { pageviews: [], requests: [], reports: [], quiet: SERVICE[service].quiet, closed: false };
   const errors: string[] = [];
@@ -707,6 +731,15 @@ async function openSite(
           contentType: 'application/json',
           headers: { 'access-control-allow-origin': ORIGIN, 'access-control-allow-credentials': 'true' },
           body: JSON.stringify({ c: { _jsuid: '1234567;3600' }, f: { advanced: 1 } })
+        });
+      }
+      if (service === 'seline') {
+        ledger.reports.push(json(request));
+        // As Seline answers: an ID for the visitor, which its script keeps in the page and reports by beacon with from then on.
+        return route.fulfill({
+          contentType: 'application/json',
+          headers: { 'access-control-allow-origin': '*' },
+          body: '{"visitorId":"visitor-1"}'
         });
       }
       if (url.href === `${new URL(AHREFS_SCRIPT).origin}/api/error`) errors.push(`Ahrefs' script failed: ${request.postData()}`);
@@ -880,7 +913,7 @@ async function see(walk: Walk, shown: Shown): Promise<void> {
 async function finish(walk: Walk): Promise<void> {
   await settled(walk.tab, walk.ledger, expected(walk.service, walk.steps).length);
   compare(walk, 'at the end');
-  if (walk.service === 'datafast' || walk.service === 'vemetric')
+  if (walk.service === 'datafast' || walk.service === 'vemetric' || walk.service === 'seline')
     assert.deepEqual(await walk.tab.context().cookies(), [], `${walk.service}, ${walk.name}: its cookieless script sets no cookies`);
   step(`${walk.service}, ${walk.name}: ${walk.ledger.pageviews.length} pageviews, as expected`);
 }
@@ -1157,12 +1190,19 @@ const NAMED_EVENTS = {
     },
     form: 'Form submitted: contact'
   },
+  seline: {
+    name: (e: Record<string, unknown>) => {
+      const { form } = (e.data ?? {}) as { form?: string };
+      return typeof e.name === 'string' ? [form ? `${e.name}: ${form}` : e.name] : [];
+    },
+    form: 'Form submitted: contact'
+  },
   // A goal; its own record of the click off the site is another type (outbound).
   clicky: { name: (e: Record<string, unknown>) => (e.type === 'goal' ? [String(e['goal[name]'])] : []), form: 'Form submitted: contact' }
 };
 
 /**
- * What Cabin's, OpenPanel's and Clicky's scripts record besides pages: each counted link and each message taken as one event of
+ * What Cabin's, OpenPanel's, Seline's and Clicky's scripts record besides pages: each counted link and each message taken as one event of
  * that name. On a site that asks, nothing before the visitor accepts, and nothing once they take it back (page views
  * included), even while the reload that follows is held up by the page.
  */
@@ -1564,6 +1604,12 @@ try {
     await attempt('vemetric, events', () => vemetricEventsWalk(browser, sites['vemetric-events-open'], scripts, false));
     await attempt('vemetric, events, asking for consent', () =>
       vemetricEventsWalk(browser, sites['vemetric-events-consent'], scripts, true)
+    );
+  }
+  if (SERVICES.includes('seline')) {
+    await attempt('seline, events', () => namedEventsWalk(browser, sites['seline-events-open'], scripts, 'seline', false));
+    await attempt('seline, events, asking for consent', () =>
+      namedEventsWalk(browser, sites['seline-events-consent'], scripts, 'seline', true)
     );
   }
   if (SERVICES.includes('clicky')) {

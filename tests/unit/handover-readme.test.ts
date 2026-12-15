@@ -235,6 +235,15 @@ describe('the handover section of an exported README', () => {
     expect(text).not.toContain('AbCdEf0123456789');
   });
 
+  it('lists Seline when added, without its token (#5762)', () => {
+    const s = handoverSite();
+    expect(projectHandover(s, trees(s))).not.toContain('Seline');
+    s.site.integrations = { seline: { token: '0a1b2c3d4e5f6a7' } };
+    const text = projectHandover(s, trees(s));
+    expect(text).toContain('- Seline: the service’s own account holds the data\n');
+    expect(text).not.toContain('0a1b2c3d4e5f6a7');
+  });
+
   it('lists Clicky when added, with its cookies, without its site ID (#5764)', () => {
     const s = handoverSite();
     expect(projectHandover(s, trees(s))).not.toContain('Clicky');

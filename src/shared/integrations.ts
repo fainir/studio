@@ -88,6 +88,11 @@
  *   (`window.vmtrcq`), as https://vemetric.com/docs/sdks/html-script describes, never with `data-allow-cookies`. It
  *   follows page changes made without a reload itself (history.pushState, replaceState, popstate and hashchange,
  *   counting one address once while it stays the same), and records clicks on links off the site by itself.
+ * - Seline (#5762): its script with the project's token (`data-token`), as https://seline.com/docs/install-seline
+ *   describes, never with its cookie settings (`data-cookie`, `data-cookie-on-identify`). It follows page changes made
+ *   without a reload itself (history.pushState and popstate), by the path alone: not for a query, a jump to an anchor
+ *   or an address changed in place. Its own recording of clicks off the site (`data-outbound`) stays off, so a counted
+ *   link is the one way a click is reported.
  * - Clicky (#5764): its script for the numeric site ID (https://static.getclicky.com/<id>.js), as
  *   https://clicky.com/help/custom describes, without its <noscript> image, which would report a visit before any
  *   consent. It sets cookies unless visitor privacy is on in the site's Clicky preferences, which the page cannot know.
@@ -165,6 +170,7 @@ export const INTEGRATION_IDS = [
   'openpanel',
   'swetrix',
   'vemetric',
+  'seline',
   'clicky',
   'pinterestTag',
   'tiktokPixel',
@@ -821,6 +827,33 @@ function vemetricTokenText(v: unknown): string {
   const attributes = tag && tagAttributes(tag[1]);
   if (!attributes || !/^(?:https:)?\/\/cdn\.vemetric\.com\/main\.js$/i.test(attributes.get('src') ?? '')) return t;
   if ((attributes.get('data-host') || VEMETRIC_HUB) !== VEMETRIC_HUB || attributes.has('data-mask-paths')) return t;
+  return attributes.get('data-token') || t;
+}
+/** Seline's script, and the API it reports to. A proxy of the author's own (`data-api-host`) is not offered. */
+export const SELINE_SCRIPT = 'https://cdn.seline.com/seline.js';
+export const SELINE_API = 'https://api.seline.com';
+/** Room for its whole snippet pasted for the token, which is kept as the token alone. */
+const SELINE_PASTE_MAX = 1000;
+/**
+ * A Seline project token: fifteen hex digits in the ones given today. Seline documents no format, so any plain code is
+ * taken, of signs that need no escaping, but for the placeholder its docs show.
+ */
+const SELINE_TOKEN = /^(?!PROJECT_TOKEN$)[A-Za-z0-9_-]{8,64}$/i;
+/**
+ * What is typed for Seline's token, as kept: the token alone, also out of its `data-token` attribute or its script tag.
+ * A tag that reports through a proxy, leaves out or hides paths, turns off its page views or records clicks off the site
+ * is kept as pasted, for its check to refuse: the website would do none of that. Its cookie settings are left out.
+ */
+function selineTokenText(v: unknown): string {
+  const t = trimmed(v);
+  if (t.length > SELINE_PASTE_MAX) return t;
+  const alone = /^data-token\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+))$/i.exec(t);
+  if (alone) return alone.slice(1).find(Boolean)?.trim() ?? t;
+  const tag = SCRIPT_TAG.exec(t.replace(/<!--[\s\S]*?(?:-->|$)/g, '').trim());
+  const attributes = tag && tagAttributes(tag[1]);
+  if (!attributes || !/^(?:https:)?\/\/cdn\.seline\.com\/seline\.js$/i.test(attributes.get('src') ?? '')) return t;
+  if (['data-api-host', 'data-skip-patterns', 'data-mask-patterns'].some((name) => attributes.has(name))) return t;
+  if ((attributes.get('data-auto-page-view') || 'true') !== 'true' || (attributes.get('data-outbound') || 'false') !== 'false') return t;
   return attributes.get('data-token') || t;
 }
 /** Where Clicky's script is served from, by site ID, and where it reports. */
@@ -2524,6 +2557,56 @@ export const INTEGRATIONS: readonly Integration[] = [
     }),
     // By beacon, as the click may leave the page, and through the queue until its script has loaded.
     event: () => "(name, url) => window.vmtrc?.('trackEvent', name, { eventData: { url }, beacon: true })"
+  },
+  {
+    id: 'seline',
+    name: 'Seline',
+    category: 'cookieless',
+    rank: 16,
+    terms: ['analytics', 'stats', 'tracking', 'events', 'cookieless', 'privacy', 'GDPR'],
+    summary: 'Simple, private visit counts and events.',
+    links: { service: 'https://seline.com/', setting: 'https://seline.com/docs/install-seline' },
+    setup: `Each form sent is its “${FORM_EVENT_NAME}” event.`,
+    fields: [
+      {
+        key: 'token',
+        label: 'Project token',
+        info: 'The token in your Seline project’s settings, also in its snippet as data-token. You can paste the whole <script> tag here.',
+        placeholder: '0a1b2c3d4e5f6a7',
+        max: SELINE_PASTE_MAX,
+        missing: 'Enter the project token from your Seline project’s settings.',
+        takesAddress: true,
+        text: selineTokenText,
+        problem: (v) =>
+          SELINE_TOKEN.test(v)
+            ? null
+            : 'A Seline project token is a short code of letters and digits, from its snippet’s data-token. A snippet with a proxy (data-api-host), skipped or masked paths, outbound links (data-outbound) or page views turned off is not supported.'
+      }
+    ],
+    // The token is letters, digits, - and _ alone, so it needs no escaping.
+    tags: (s) => `<script async src="${SELINE_SCRIPT}" data-token="${s.token}"></script>`,
+    // Its script reads its own opt-out flag (localStorage's seline-do-not-track) before each thing it sends, so a yes
+    // taken back answers that read with "1" from then on in this document, whether the script has loaded or not: nothing
+    // is stored, so no later yes is refused. The mark it keeps of having reported where the visitor came from goes too,
+    // and is not written again, as it would be by a script that arrives late or a hidden tab shown for the first time.
+    consent: () => ({
+      denied: `const read = Storage.prototype.getItem;
+\t\t\tStorage.prototype.getItem = function (key) {
+\t\t\t\treturn key === 'seline-do-not-track' ? '1' : read.call(this, key);
+\t\t\t};
+\t\t\tconst write = Storage.prototype.setItem;
+\t\t\tStorage.prototype.setItem = function (key, value) {
+\t\t\t\tif (key !== 'seline:referrer') write.call(this, key, value);
+\t\t\t};
+\t\t\ttry { sessionStorage.removeItem('seline:referrer'); } catch {}`
+    }),
+    origins: [new URL(SELINE_SCRIPT).origin, SELINE_API],
+    // Its call returns nothing to wait for; its report is a beacon or a keepalive request, which leaves though the page does.
+    formEvent: () => ({
+      ready: 'window.seline?.track',
+      send: `(form) => window.seline?.track(${JSON.stringify(FORM_EVENT_NAME)}, { form })`
+    }),
+    event: () => '(name, url) => window.seline?.track?.(name, { url })'
   },
   {
     id: 'clicky',

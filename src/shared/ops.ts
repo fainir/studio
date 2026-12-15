@@ -2628,6 +2628,9 @@ export const OPERATION_SCHEMAS = {
         vemetric: integrationOp('vemetric', {
           token: 'Vemetric project token (data-token), or its whole snippet.'
         }).describe('Vemetric (no cookies).'),
+        seline: integrationOp('seline', { token: 'Seline project token (data-token), or its whole snippet.' }).describe(
+          'Seline (no cookies).'
+        ),
         clicky: integrationOp('clicky', { siteId: 'Clicky site ID, a number ("101234567"), or its whole tracking code.' }).describe(
           'Clicky: real-time visits, with forms sent as goals (sets cookies unless visitor privacy is on in Clicky).'
         ),
