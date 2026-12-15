@@ -188,6 +188,7 @@ import { hasRoom, liveFor, type RelayClock } from './lib/live-session';
 import { appliedCount, guestUndo } from './lib/history-steps';
 import { createTransport } from './lib/transport';
 import { createMemoryRelease } from './lib/release-memory';
+import type { ShopView } from '@shared/shop-view';
 
 /** One of the narrower import tools, opened where it lives (see `toolRequest`). */
 export type ImportTool = 'figma' | 'picture-url' | 'tokens';
@@ -1025,6 +1026,12 @@ export interface State {
   conversationsOpening: readonly string[];
   /** A problem the preview page itself reported (a component that failed to render), in plain words. */
   previewIssue: string | null;
+  /**
+   * How the preview shows the shop of the opening `workspaceKey` (#6474, shared/shop-view.ts), once the preview shows it
+   * that way; `seq` counts the switches, and the canvas loads its page again on each. Another opening shows samples.
+   * `switching` is the view asked for and not yet shown.
+   */
+  shopView: { workspaceKey: string; view: ShopView; seq: number; switching: ShopView | null } | null;
   /** Whether the right dock (Inspector / Site styles) is shown. Never together with the AI column (oneRightPanel). */
   dockOpen: boolean;
   /**
@@ -1610,6 +1617,7 @@ const live = create<State>((set) => ({
   siteHeld: [],
   conversationsOpening: [],
   previewIssue: null,
+  shopView: null,
   dockOpen: true,
   dockAwaitsPick: false,
   aiOpen: false,

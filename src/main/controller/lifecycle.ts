@@ -245,6 +245,7 @@ import { NEITHER_ZIP, wordpressStart } from '../wordpress-start';
 import { websiteStart } from '../website-start';
 import { identifyImport } from '../import-kind';
 import { nativeText as t } from '../i18n';
+import { isShopView, offersVisitorShop, type ShopView } from '@shared/shop-view';
 
 /**
  * Openings whose saved workspace state could not be read, and so stands in as none: their unsent messages' screenshots
@@ -4658,6 +4659,26 @@ export class ProjectLifecycle {
   warmPreviewRoute(route: string): void {
     if (!route.startsWith('/') || route.startsWith('//') || route.length > 2048) return;
     this.context.dev?.warmRoute(route);
+  }
+
+  /**
+   * Show the open project's shop as `view` in its preview (shared/shop-view.ts, #6474): the editor's samples, or what
+   * visitors see while the site has a shop and no store to read. Resolves with the view once a page loaded from the
+   * preview shows it, or null when it cannot: no project or preview, a live session's guest, or a site that has no
+   * visitors' view to show (a store connected, no shop components).
+   */
+  async setPreviewShopView(view: unknown): Promise<ShopView | null> {
+    const session = this.context.session;
+    const dev = this.context.dev;
+    if (!isShopView(view) || !session || !dev || this.context.remote.active) return null;
+    if (view === 'visitors' && !offersVisitorShop(session.state)) return null;
+    dev.setShopView(view);
+    if (dev.status.state !== 'ready') return view;
+    // The revision the preview already serves, told again so its publication says the connection module went with it.
+    const revision = this.publishedRevision ?? (this.stage ? Math.max(0, this.stagedRevision) : session.revision);
+    this.notifyPreview(revision);
+    const published = await this.previewPublished(revision, 10_000);
+    return published && this.context.dev === dev && this.context.session === session ? view : null;
   }
 
   /** Tell the running preview server of a revision, numbered so its publication can be told apart (previewPublished). */

@@ -5,6 +5,7 @@ import { computedValues, provideComputedStyle } from '../lib/computed-style';
 import { commentModeOn, shownPins, trackedPins } from '../lib/comment-pins';
 import { CommentPinBar, CommentPinLayer } from '../components/CommentPins';
 import { PersonalizeCard } from './PersonalizeCard';
+import { ShopViewNotice } from './canvas/ShopViewNotice';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { handlesTarget } from '../lib/spacing-drag';
 import { handleRowsMeasure, handlesMeasure, selectedHandles } from '../lib/variable-split';
@@ -1825,6 +1826,25 @@ export function Canvas() {
     remoteReloadOwed.current = false;
     reloadFrame();
   };
+  // The shop shown another way (#6474, lib/shop-view.ts): the preview serves it so now, and the page is loaded again to
+  // show it, at the address it is at. A visitor previewing an address of their own is shown it again, in place.
+  const shopViewSeq = useStore((s) => (s.shopView?.workspaceKey === s.snapshot?.workspaceKey ? (s.shopView?.seq ?? 0) : 0));
+  const seenShopView = useRef(shopViewSeq);
+  useEffect(() => {
+    if (seenShopView.current === shopViewSeq) return;
+    seenShopView.current = shopViewSeq;
+    if (!shopViewSeq) return;
+    const s = getState();
+    const shown = s.snapshot ? shownView(s.snapshot.state, s.pageId, s.templateMode)?.route : undefined;
+    const at = frameAt.current;
+    const frame = frameRef.current;
+    if (s.mode === 'preview' && frame && s.frameReady && s.runtime.state === 'ready' && at && !(shown && samePath(addressPath(at), shown))) {
+      reloadingFrame(scrollMemory.current, session);
+      frame.src = s.runtime.url + at.split('#')[0];
+      return;
+    }
+    reloadFrame();
+  }, [shopViewSeq]); // eslint-disable-line react-hooks/exhaustive-deps
   // The first frame already loads the current preview, including any reload sent before this view opened.
   const seenReload = useRef(remoteReloadSeq);
   useEffect(() => {
@@ -6749,6 +6769,8 @@ export function Canvas() {
             </button>
           </div>
         )}
+        {/* The shop shown as visitors see it without a store (#6474), with the way back to the samples. */}
+        {!studioView && <ShopViewNotice dir={editorDir} />}
         {/* The whole of an address too long for its slot, while a keyboard user is on it: a row of the foot just above
             the bar, so it lifts the bars over it rather than covering them, and the page and the notices keep clear of
             it as of any bar. Escape puts it away with focus left on the address. */}

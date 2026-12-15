@@ -618,6 +618,7 @@ export const IPC = {
   ),
   'project:previewRouteReady': ch('project.previewRouteReady', str, num),
   'project:warmPreviewRoute': ch('project.warmPreviewRoute', str),
+  'project:setPreviewShopView': ch('project.setPreviewShopView', oneOf('samples', 'visitors')),
   'project:keepPage': ch('project.keepPage', str, obj),
   'project:keepPlace': ch('project.keepPlace', str, obj, obj),
   'project:mediaHosts': ch('project.mediaHosts', str),

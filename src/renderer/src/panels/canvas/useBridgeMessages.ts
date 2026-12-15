@@ -121,6 +121,8 @@ import { onColumnNumber } from '../../lib/column-grid';
 import { canvasArrival } from '../../lib/size-compare';
 import { takeComparePicks, type ComparePick } from '../../lib/compare-pick';
 import { commentModeOn } from '../../lib/comment-pins';
+import { switchShopView } from '../../lib/shop-view';
+import { isShopView } from '@shared/shop-view';
 import { VIEWPORT_PRESETS } from '@shared/styles';
 
 /** No text or pictures reported around the hovered element. */
@@ -1471,6 +1473,13 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             `Visitors open the site’s RSS feed (${path}) from this link, or add it to their feed reader. The preview shows pages, so it stays here.`,
             'info'
           );
+          break;
+        }
+        case 'shopView': {
+          // The sample banner's way to what visitors see without a store (#6474, generator/commerce/ShopNote.svelte).
+          // Only while the canvas is the page in view.
+          if (!s.frameReady || leavingForPage() || canvasCovered(activeWorkspace(s)) || !isShopView(p.view)) break;
+          void switchShopView(p.view);
           break;
         }
         case 'openShopifySettings': {

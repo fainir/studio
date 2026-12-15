@@ -252,6 +252,7 @@ import {
   type ReviewMedia
 } from '@shared/editorial/review';
 import { ID_SCHEMA } from '@shared/editorial/wire';
+import type { ShopView } from '@shared/shop-view';
 export { resourcesDir, isInside } from './controller/shared';
 export { BAD_SOURCE_EXPORT_OPTIONS, sourceExportOptions, publicEnvMissingNote, unredirectedAddress } from './controller/export';
 export type { SourceExportOptions } from './controller/export';
@@ -1276,6 +1277,10 @@ export class Controller {
 
   warmPreviewRoute(route: string): void {
     return this.lifecycle.warmPreviewRoute(route);
+  }
+
+  setPreviewShopView(view: unknown): Promise<ShopView | null> {
+    return this.lifecycle.setPreviewShopView(view);
   }
 
   fileDiagnostics(): Promise<Diagnostic[]> {
