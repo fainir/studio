@@ -22,6 +22,7 @@ import {
   oldUrlUnder,
   pastedDestination,
   redirectRecord,
+  documentAtOwnAddress,
   redirectDocument,
   redirectSourceProblem,
   redirectTargetKey
@@ -62,7 +63,8 @@ function placeFinder(state: ProjectState): (r: SiteRedirect, at: string) => bool
     ...keptPublishedAddresses(state).map((r) => lower(r.from))
   ]);
   return (r, at) => {
-    if (held.has(lower(at)) || libraryFileAt(state, at)) return false;
+    // Its own document's file there is no other's: the website keeps that file by this redirect (published-files.ts).
+    if (held.has(lower(at)) || (libraryFileAt(state, at) && !documentAtOwnAddress(state, { ...r, from: at }))) return false;
     const owner = archiveRouteOwner(state, at);
     if (owner?.kind !== 'collection') return true;
     const { settings } = state.collections[owner.collectionId];

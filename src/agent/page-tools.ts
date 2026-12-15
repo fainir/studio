@@ -67,7 +67,7 @@ export const MANAGE_REDIRECTS_ARGS = z
       .max(60)
       .optional()
       .describe(
-        'add or update: or a document in Assets it sends visitors to, such as a PDF; it follows the document when its file is replaced.'
+        'add or update: or a document in Assets it sends visitors to, such as a PDF; it follows the document when its file is replaced, and is always temporary (302).'
       ),
     to: z
       .string()
@@ -81,7 +81,7 @@ export const MANAGE_REDIRECTS_ARGS = z
       .boolean()
       .optional()
       .describe(
-        'add or update: true for a temporary redirect (302), false for a permanent one (301). Omitted, add is permanent and update keeps what it was.'
+        'add or update: true for a temporary redirect (302), false for a permanent one (301). Omitted, add is permanent and update keeps what it was. One to a document is always temporary.'
       )
   })
   .strict();

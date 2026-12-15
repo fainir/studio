@@ -58,6 +58,7 @@ import {
 import {
   libraryFileAt,
   loopText,
+  isTemporaryRedirect,
   redirectDocument,
   redirectRecord,
   VIA_SHOWN,
@@ -420,7 +421,7 @@ export function redirectsRead(state: ProjectState, offset = 0, room = MAX_RESULT
             ? { assetId: rule.assetId, ...(rule.suffix ? { suffix: rule.suffix } : {}) }
             : { to: rule.to }),
       source: kept ? 'published' : rule.oldUrl !== undefined ? 'import' : rule.custom ? 'author' : 'move',
-      ...(rule.temporary ? { temporary: true } : {}),
+      ...(isTemporaryRedirect(rule) ? { temporary: true } : {}),
       ...(rule.archiveOf !== undefined ? { archiveOf: rule.archiveOf } : {})
     };
     // Left out as resolveRedirects leaves it out, in its order: the first one it keeps at an address wins it, so one
@@ -462,7 +463,7 @@ export function redirectsRead(state: ProjectState, offset = 0, room = MAX_RESULT
           leadsTo: at.to + at.query + at.hash,
           title: at.title,
           ...(at.hops ? { via: at.via } : {}),
-          ...(at.temporary && !rule.temporary ? { sentAsTemporary: true } : {})
+          ...(at.temporary && !isTemporaryRedirect(rule) ? { sentAsTemporary: true } : {})
         });
         if ((at.page && isDraftPage(state, at.page)) || (at.entry && isDraftEntry(at.entry.entry)))
           row.inactive = 'it leads to a draft, so the website leaves it out until that is published';

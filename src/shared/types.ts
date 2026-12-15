@@ -2479,8 +2479,8 @@ export interface SiteIdentity {
  * does.
  *
  * `to` may end in a query and a section ("/pricing/?term=annual", "/docs/#sign-in"); a document's are its `suffix`
- * ("#page=2"). `temporary` marks one that is
- * only for now (HTTP 302), which browsers and search engines do not remember; without it a redirect is permanent (301).
+ * ("#page=2"), and it is always `temporary`, or a browser would keep the file's address and miss the next one.
+ * `temporary` marks one that is only for now (HTTP 302), which browsers and search engines do not remember; without it a redirect is permanent (301).
  *
  * `oldUrl` marks one an import kept for a WordPress site that was installed in a folder (#5961): the whole address the
  * old site had it at (`https://kitchen.example/newsletter/category/salt/`). What that is on the website depends on the

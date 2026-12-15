@@ -198,6 +198,10 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
     await page.getByRole('textbox', { name: 'Old address' }).fill('/assets/fees-dba2c51c.pdf');
     await page.getByRole('radio', { name: 'A document' }).check();
     await page.getByRole('combobox', { name: 'Document' }).selectOption({ label: 'Design fees' });
+    // A document's redirect is always temporary, and says why.
+    expect(await page.getByRole('radio', { name: 'Temporary (302)' }).isChecked()).toBe(true);
+    expect(await page.getByRole('radio', { name: 'Permanent (301)' }).isDisabled()).toBe(true);
+    expect(await page.getByText('Always temporary for a document').count()).toBe(1);
     await page.getByRole('button', { name: 'Add redirect' }).last().click();
     await expect.poll(saves).toBe(1);
     expect(await page.evaluate('window.saves[0].batch.operations')).toEqual([
@@ -227,8 +231,27 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
     await page.getByRole('button', { name: 'Save', exact: false }).last().click();
     await expect.poll(saves).toBe(2);
     expect(await page.evaluate('window.saves[1].batch.operations')).toEqual([
-      { type: 'redirect.update', from: '/fees-2024.pdf', to: '/assets/fees-be568d04.pdf#page=3', temporary: false }
+      { type: 'redirect.update', from: '/fees-2024.pdf', to: '/assets/fees-be568d04.pdf#page=3', temporary: true }
     ]);
+  });
+
+  it('stays with its own document when another shares the file and only the section changes (#6465)', async () => {
+    const state = applyOperations(before, [
+      { type: 'asset.add', asset: FEES },
+      { type: 'redirect.add', from: '/fees-2024.pdf', to: '/assets/fees-be568d04.pdf#page=2' },
+      { type: 'redirect.add', from: '/fees-2023.pdf', assetId: FEES.id }
+    ]).state;
+    state.assets.assets = { a_0twin: { ...FEES, id: 'a_0twin', name: 'Twin' }, ...state.assets.assets };
+    await show(state);
+    await page.locator('[data-from="/fees-2024.pdf"] .so-redirect-edit').click();
+    const typed = page.getByRole('textbox', { name: 'Address', exact: true });
+    await typed.fill('/assets/fees-be568d04.pdf#page=3');
+    await page.locator('[data-from="/fees-2023.pdf"] .so-redirect-edit').click();
+    const replaced = structuredClone(state);
+    replaced.assets.assets[FEES.id].file = 'static/assets/fees-0a1b2c3d.pdf';
+    await show(replaced);
+    await page.locator('[data-from="/fees-2024.pdf"] .so-redirect-edit').click();
+    expect(await typed.inputValue()).toBe('/assets/fees-0a1b2c3d.pdf#page=3');
   });
 
   it('says a refused destination at Address, whatever the words of its refusal (#5964)', async () => {

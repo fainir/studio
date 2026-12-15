@@ -11,6 +11,7 @@ import {
   destinationProblem,
   documentAddress,
   isParkedRedirect,
+  isTemporaryRedirect,
   libraryTarget,
   loopText,
   oldAddressNamed,
@@ -122,16 +123,23 @@ const nounOf = (r: SiteRedirect) => KIND_NOUN[r.pageId !== undefined ? 'page' : 
 /** Why `to` can't be where a redirect goes, or null: the address of a library file is the save's to judge. */
 const typedProblem = (state: ProjectState, to: string) => (libraryTarget(state, to) ? null : redirectTargetProblem(to));
 
+/** An address in Assets with the first slash a save gives it. */
+const slashed = (to: string) => (/^assets\//i.test(to) ? `/${to}` : to);
+
+/** Whether `to` is still the address of the document `file`, whatever query or section follows it. */
+const isOf = (file: Draft['file'], to: string) =>
+  !!file && to.trim().startsWith(file.at) && /^($|[?#])/.test(to.trim().slice(file.at.length));
+
 /** The document the address `to` is of, as a draft keeps it. */
 function fileIn(state: ProjectState, to: string): Draft['file'] {
-  const t = libraryTarget(state, to);
+  const t = libraryTarget(state, slashed(to.trim()));
   return t && documentAddress(t.file) ? { id: t.file.id, at: to.trim().slice(0, to.trim().length - t.suffix.length) } : undefined;
 }
 
 /** `d` with its document's address as it is now, where that is still what its address begins with. */
 function withFileNow(state: ProjectState, d: Draft): Draft {
   const now = d.file && documentAddress(redirectDocument(state, d.file.id));
-  if (!now || !/^($|[?#])/.test(d.to.trim().slice(d.file!.at.length)) || !d.to.trim().startsWith(d.file!.at)) return d;
+  if (!now || !isOf(d.file, d.to)) return d;
   return { ...d, to: now + d.to.trim().slice(d.file!.at.length), file: { id: d.file!.id, at: now } };
 }
 
@@ -737,8 +745,9 @@ export function RedirectsFields({
       })())
     : null;
   // The document whose address is typed there: it is what the redirect keeps, said under the field.
-  const typedFile = typedTo ? libraryTarget(state, typedTo.startsWith('assets/') ? `/${typedTo}` : typedTo)?.file : undefined;
+  const typedFile = typedTo ? libraryTarget(state, slashed(typedTo))?.file : undefined;
   const typedDocument = typedFile && documentAddress(typedFile) !== null ? typedFile : undefined;
+  const toDocument = draft?.kind === 'document' || !!typedDocument;
   const leftOut = useMemo(() => {
     if (!typedTo || typedFile || /^[a-z][a-z0-9+.-]*:/i.test(typedTo)) return null;
     const { path, query: q, hash } = splitRedirectTarget(/^[/?#]/.test(typedTo) ? typedTo : `/${typedTo}`);
@@ -980,7 +989,14 @@ export function RedirectsFields({
             value={draft.to}
             placeholder="/blog/ or https://shop.example.com/"
             spellCheck={false}
-            onChange={(e) => (clear('to'), setDraft({ ...draft, to: e.target.value, file: fileIn(state, e.target.value) }))}
+            onChange={(e) => (
+              clear('to'),
+              setDraft({
+                ...draft,
+                to: e.target.value,
+                file: isOf(draft.file, e.target.value) ? draft.file : fileIn(state, e.target.value)
+              })
+            )}
           />
         </Field>
       )}
@@ -993,17 +1009,19 @@ export function RedirectsFields({
           full
           labelledBy={`${uid}-status`}
           describedBy={`${uid}-status-hint`}
-          value={draft.temporary ? '302' : '301'}
+          value={draft.temporary || toDocument ? '302' : '301'}
           onChange={(v) => setDraft({ ...draft, temporary: v === '302' })}
           options={[
-            { value: '301', label: 'Permanent (301)' },
+            { value: '301', label: 'Permanent (301)', disabled: toDocument },
             { value: '302', label: 'Temporary (302)' }
           ]}
         />
         <p className="field-hint so-redirect-type-hint" id={`${uid}-status-hint`}>
-          {draft.temporary
-            ? 'For a short while, such as a promotion: search engines may keep the old address listed. It stays until you change or remove it.'
-            : 'For a lasting move: search engines come to list the new address in place of the old one.'}
+          {toDocument
+            ? 'Always temporary for a document, so visitors get its new file once it is replaced.'
+            : draft.temporary
+              ? 'For a short while, such as a promotion: search engines may keep the old address listed. It stays until you change or remove it.'
+              : 'For a lasting move: search engines come to list the new address in place of the old one.'}
         </p>
       </div>
       <div className="so-redirect-actions">
@@ -1074,7 +1092,7 @@ export function RedirectsFields({
   /** One redirect's row: where it sends visitors, whether it ships, who added it, what needs attention, and its form. */
   const rowOf = (r: SiteRedirect) => {
     const where = destination(state, entryById, r, live.get(r.from));
-    const throughTemporary = !r.temporary && live.get(r.from)?.temporary;
+    const forNow = isTemporaryRedirect(r) || live.get(r.from)?.temporary;
     const heir = draftAt.get(addressKey(r.from));
     const taken = overruled.get(addressKey(r.from));
     const takenText = taken && !goneOf(r) ? overruledText(state, taken) : null;
@@ -1172,10 +1190,10 @@ export function RedirectsFields({
           <div className="so-redirect-meta">
             {r.oldUrl !== undefined ? 'Imported' : r.custom ? 'Added by you' : 'Recorded when it moved'}
             {/* Temporary is the exception, so it is the one marked: in words, never in colour alone. */}
-            {r.temporary || throughTemporary ? <span className="sr-only">,</span> : ', '}
-            {r.temporary || throughTemporary ? ' ' : ''}
-            {r.temporary || throughTemporary ? <span className="badge">Temporary (302)</span> : 'permanent (301)'}
-            {throughTemporary ? ' through a temporary one' : ''}
+            {forNow ? <span className="sr-only">,</span> : ', '}
+            {forNow ? ' ' : ''}
+            {forNow ? <span className="badge">Temporary (302)</span> : 'permanent (301)'}
+            {forNow && !isTemporaryRedirect(r) ? ' through a temporary one' : ''}
             {taken ? ' when in use' : ''}
           </div>
           {heir && <div className="so-redirect-meta">Draft “{heir.title}” takes it over once published</div>}

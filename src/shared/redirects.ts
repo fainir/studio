@@ -336,6 +336,15 @@ export function libraryFileAt(state: Partial<Pick<ProjectState, 'assets'>>, addr
 export const documentAddress = (a: AssetRecord | undefined): string | null =>
   a?.kind === 'document' && typeof a.file === 'string' && /^static\/assets\/[^/]/.test(a.file) ? a.file.slice('static'.length) : null;
 
+/** Whether `r` is sent as temporary (302): one to a document always is, as a browser keeps where a permanent one led (#6465). */
+export const isTemporaryRedirect = (r: SiteRedirect): boolean => r.temporary === true || r.assetId !== undefined;
+
+/** The document `r` leads to, where that document's own file is at the old address now and answers there itself. */
+export function documentAtOwnAddress(state: Partial<Pick<ProjectState, 'assets'>>, r: SiteRedirect): AssetRecord | undefined {
+  const a = r.assetId === undefined ? undefined : redirectDocument(state, r.assetId);
+  return a && addressKey(documentAddress(a)!) === addressKey(r.from) ? a : undefined;
+}
+
 /** The library document `assetId` names, when a redirect can lead to it. */
 export function redirectDocument(state: Partial<Pick<ProjectState, 'assets'>>, assetId: string): AssetRecord | undefined {
   const all = state.assets?.assets ?? {};
@@ -584,7 +593,7 @@ function redirectGraph(state: ProjectState, view: RedirectView, list: SiteRedire
   /** Where one redirect leads by itself: somewhere, nowhere, or on to another old address (`next`). */
   const step = (key: string): Outcome | { next: string } => {
     const r = rules.get(key)!;
-    const own = { query: '', hash: '', temporary: r.temporary === true, via: [], hops: 0 };
+    const own = { query: '', hash: '', temporary: isTemporaryRedirect(r), via: [], hops: 0 };
     if (r.pageId !== undefined)
       return { ok: true, ...own, to: state.pages[r.pageId].route, title: state.pages[r.pageId].title, page: state.pages[r.pageId] };
     if (r.entryId !== undefined) {
@@ -956,7 +965,7 @@ function traceIn(state: ProjectState, graph: () => ReturnType<typeof redirectGra
                 title: redirectDocument(state, r.assetId)!.name
               }
             : { to: r.to ?? '' };
-    hops.push({ from: r.from, ...named, temporary: r.temporary === true });
+    hops.push({ from: r.from, ...named, temporary: isTemporaryRedirect(r) });
     if ('next' in s) {
       at = s.next;
       continue;
