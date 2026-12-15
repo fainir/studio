@@ -2127,81 +2127,67 @@ export function crossFadePages() {
 }
 `;
 
-/** The runtime file that loads a page whole once a newer build of the website is published (NEW_VERSION_JS). */
+/** The runtime file that loads a page again once a newer build of the website is published (NEW_VERSION_JS). */
 export const NEW_VERSION_FILE = 'new-version.js';
 
 /**
- * How long a move to another page waits to hear whether a newer build of the website is published, in milliseconds,
- * before it shows the page from what the browser already has.
+ * How long after a page is put in place the answer that a newer build is published still loads it again, in
+ * milliseconds: later, the visitor is using the page, and the next move to another does it.
  */
-export const NEW_VERSION_WAIT_MS = 1000;
+export const NEW_VERSION_LATE_MS = 3000;
 
 /**
- * A page already open in a visitor's browser never shows a page of an older build once a newer one is published
- * (#6452). The root layout calls it once, on the website only: the editor's preview is always the site as it is.
+ * A page a visitor moves to is loaded again, whole, once a newer build of the website is published (#6452). The root
+ * layout calls it once, on the website only: the editor's preview is always the site as it is.
  */
 export const NEW_VERSION_JS = `/**
- * A visitor moving around the site never sees a page of the build their tab first loaded once a newer one is
- * published. SvelteKit shows a page it already has in the browser (one the visitor has been to, or one it loaded
- * ahead as the pointer passed over a link) from what it has, without asking the website, and asks whether the
- * website has a newer build only when a page it does not have fails to load. So a page visited before a change
- * would show the old prices, and the next page, which the browser did not have, the new ones.
+ * SvelteKit shows a page it already has in the browser (one the visitor has been to, or one it loaded ahead as the
+ * pointer passed over a link) from what it has, and asks whether the website has a newer build only when a page fails
+ * to load or the visitor comes back to the tab. So a page visited before a change would show the old prices, and the
+ * next page, which the browser did not have, the new ones.
  *
- * As each move to another page starts, the website is asked which build it serves (SvelteKit's _app/version.json),
- * while the page loads. Once the answer is a newer build, the page the visitor is moving to loads whole, from the
- * website, as it would on a first visit. A move within the page (a search or a filter rewriting its address) stays as
- * it is, and so does every move while the answer has not come within a moment, or cannot come (offline): the next
- * move to another page asks again. The editor's preview, which runs Vite's development server, never asks.
+ * As each move to another page starts, the website is asked which build it serves (SvelteKit's _app/version.json).
+ * The move never waits for the answer: the page is put in place as ever, and loads again from the website if the
+ * answer is a newer build. A reload keeps the visitor's place, a message they were writing and the browser's history
+ * as SvelteKit has them, and asks the website for the page even where the browser may keep a copy of it. A move
+ * within the page (a search or a filter rewriting its address) asks nothing.
  */
-import { beforeNavigate, onNavigate } from '$app/navigation';
+import { onNavigate } from '$app/navigation';
 import { navigating, updated } from '$app/state';
 
-// How long a move waits for the answer before it shows the page from what the browser has.
-const WAIT_MS = ${NEW_VERSION_WAIT_MS};
+// An answer this long after the page is in place leaves the page as it is: the next move to another page acts on it.
+const LATE_MS = ${NEW_VERSION_LATE_MS};
 
-/** Whether this navigation puts another page of the site in place without loading it whole. */
+/** Whether this navigation puts another page of the site in place. */
 function toAnotherPage(navigation) {
-	if (navigation.willUnload || navigation.shallow) return false;
 	const from = navigation.from?.url;
 	const to = navigation.to?.url;
-	return !!from && !!to && from.origin === to.origin && from.pathname !== to.pathname;
+	return !navigation.shallow && !!from && !!to && from.pathname !== to.pathname;
 }
 
-/** Whether the website serves a newer build, or false when the answer takes longer than WAIT_MS. */
-function newer(check) {
-	let timer;
-	const late = new Promise((answer) => (timer = setTimeout(answer, WAIT_MS, false)));
-	return Promise.race([check, late]).finally(() => clearTimeout(timer));
+/** Waits until the page has stopped scrolling: a theme's smooth scrolling takes a moment to reach the page's place. */
+async function atRest() {
+	let from;
+	do {
+		from = scrollY;
+		await new Promise((rested) => setTimeout(rested, 100));
+	} while (scrollY !== from);
 }
 
 export function loadNewVersion() {
-	// The question asked as the latest move started, so it is answered while the page loads, and the move it is for:
-	// a move another callback cancels never lends its answer to the next.
-	let asked = null;
-
-	beforeNavigate((navigation) => {
-		asked = toAnotherPage(navigation) ? { complete: navigation.complete, answer: updated.check() } : null;
-	});
-
-	onNavigate(async (navigation) => {
-		let answer = null;
-		if (asked?.complete === navigation.complete) {
-			answer = asked.answer;
-			asked = null;
-		}
+	onNavigate((navigation) => {
 		if (!toAnotherPage(navigation)) return;
-		if (!(await newer(answer ?? updated.check()))) return;
-		// The visitor has moved on meanwhile (Back, or another link): that move asks for itself, and loads its own page.
-		if (navigating.complete !== navigation.complete) return;
-		// The address is already the next page's: SvelteKit has put it in the browser's history. The page loads in that
-		// entry's place as a new visit, at its top or at the section its address names: a reload would put it where
-		// the page being left was scrolled to, and miss the section. Its entry names the page being left until then,
-		// so loading an address with a section is never taken for a jump within the page.
-		const next = location.href;
-		history.replaceState(null, '', navigation.from.url.href);
-		location.replace(next);
-		// SvelteKit never puts the old build's page in place: the new one is loading.
-		return new Promise(() => {});
+		const newer = updated.check();
+		const arrived = async () => {
+			const since = performance.now();
+			if (!(await newer) || performance.now() - since > LATE_MS) return;
+			await atRest();
+			// Another move is under way, which asks for itself; or the website cannot be reached, and this page can be read.
+			if (navigating.complete || !navigator.onLine) return;
+			location.reload();
+		};
+		// A move that is given up (the visitor went elsewhere first) has no page to load again.
+		navigation.complete.then(arrived, () => {});
 	});
 }
 `;

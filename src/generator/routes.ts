@@ -754,13 +754,13 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
   // runtime-files.ts PAGE_TRANSITION_JS). The editor's preview changes pages at once: its overlays and pictures of the
   // page follow each change as soon as it is made.
   const crossFade = crossFadesPages(state, opts);
-  // A page already open in a visitor's browser loads whole once a newer build of the website is published, rather than
-  // showing what the browser kept of the old one (#6452, runtime-files.ts NEW_VERSION_JS). The editor's preview is
-  // always the site as it is.
+  // A page a visitor moves to loads again once a newer build of the website is published, rather than staying what the
+  // browser kept of the old one (#6452, runtime-files.ts NEW_VERSION_JS). The editor's preview is always the site as
+  // it is.
   const newVersionImport = opts.instrument ? '' : `\n\timport { loadNewVersion } from '../lib/siteorigin/runtime/${NEW_VERSION_FILE}';`;
   const newVersionStart = opts.instrument
     ? ''
-    : `\n\t// Each move to another page loads it whole once a newer build of the site is published.\n\tloadNewVersion();`;
+    : `\n\t// A page the visitor moves to loads again once a newer build of the site is published.\n\tloadNewVersion();`;
   const fadeImport = crossFade ? `\n\timport { crossFadePages } from '../lib/siteorigin/runtime/${PAGE_TRANSITION_FILE}';` : '';
   const fadeStart = crossFade ? `\n\t// One page cross-fades into the next as a visitor follows a link.\n\tcrossFadePages();` : '';
   const appearImport = appear

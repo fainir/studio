@@ -395,7 +395,7 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   }
   put(`${RUNTIME_DIR}/drafts.js`, () => DRAFTS_JS);
   put(`${RUNTIME_DIR}/history-scroll.js`, () => HISTORY_SCROLL_JS);
-  // A page already open loads whole once a newer build is published (#6452), on the published website alone.
+  // A page a visitor moves to loads again once a newer build is published (#6452), on the published website alone.
   if (!opts.instrument) put(`${RUNTIME_DIR}/${NEW_VERSION_FILE}`, () => NEW_VERSION_JS);
   // Telling the integrations that ask of each page change, on the published website alone, while one is added.
   if (!opts.instrument && tellsPageChanges(state.site)) put(`${RUNTIME_DIR}/${PAGE_CHANGES_FILE}`, () => PAGE_CHANGES_JS);

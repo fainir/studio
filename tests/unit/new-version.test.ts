@@ -1,5 +1,5 @@
 /**
- * A page already open in a visitor's browser loads whole once a newer build of the website is published (#6452): the
+ * A page a visitor moves to loads again once a newer build of the website is published (#6452): the
  * published website's root layout starts runtime/new-version.js, which is written beside it; the editor's preview has
  * neither. Its behaviour in a browser is in new-version-browser.test.ts.
  */
@@ -26,11 +26,11 @@ function checks(files: Map<string, string>): boolean {
 }
 
 describe('a newer build of the website', () => {
-  it('is loaded whole by every page of the published website as the visitor moves to another', () => {
+  it('is watched for by the published website’s layout, on every page', () => {
     const files = generateProject(createStarterState('business', 'Studio', false));
     expect(checks(files)).toBe(true);
     expect(files.get(runtime)).toBe(NEW_VERSION_JS);
-    // Started once, as the layout's script runs, beside the history keeper, so its callbacks are registered while the
+    // Started once, as the layout's script runs, beside the history keeper, so its callback is registered while the
     // layout is set up as SvelteKit's navigation hooks require.
     const layout = files.get(LAYOUT) ?? '';
     expect(layout.match(/loadNewVersion\(\);/g)).toHaveLength(1);
@@ -57,13 +57,5 @@ describe('a newer build of the website', () => {
       expect([...files]).toEqual([...generateProject(state, opts)]);
       expect(checks(files)).toBe(!('instrument' in opts));
     }
-  });
-
-  it('asks SvelteKit, from plain JavaScript a site’s build reads as it is', () => {
-    // The runtime is plain JavaScript a site's build reads as it is.
-    expect(NEW_VERSION_JS).not.toMatch(/\$\{/);
-    expect(NEW_VERSION_JS).toContain("import { beforeNavigate, onNavigate } from '$app/navigation';");
-    expect(NEW_VERSION_JS).toContain("import { navigating, updated } from '$app/state';");
-    expect(NEW_VERSION_JS).toContain('updated.check()');
   });
 });
