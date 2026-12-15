@@ -370,7 +370,7 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
    * and its frame's height against a 16:10 one of its width, each from the last answer's card for `design`.
    */
   const sheet = (design: string) =>
-    page.evaluate<{ top: number; bottom: number; start: number; end: number; height: number; ratio: number }>(
+    page.evaluate<{ top: number; bottom: number; start: number; end: number; height: number; ratio: number; lines: number; rows: number }>(
       `(() => {
         const recs = document.querySelectorAll('.finder-recs');
         const last = recs[recs.length - 1];
@@ -384,7 +384,9 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
           start: label.left - sheet.left,
           end: sheet.right - Math.max(label.right, heading.right, text.right, swatches.right),
           height: sheet.height,
-          ratio: (sheet.width * 10) / 16
+          ratio: (sheet.width * 10) / 16,
+          lines: heading.height / parseFloat(getComputedStyle(last.querySelector('[data-design=${JSON.stringify(design)}] .style-preview-heading')).lineHeight),
+          rows: new Set([...last.querySelectorAll('[data-design=${JSON.stringify(design)}] .style-preview-swatches > i')].map((i) => Math.round(i.getBoundingClientRect().top))).size
         };
       })()`
     );
@@ -447,11 +449,17 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
       expect(await c.getByRole('button', { name: `Preview ${name}`, exact: true }).isEnabled()).toBe(true);
       expect(await c.getByRole('button', { name: `Start with ${name}`, exact: true }).isEnabled()).toBe(true);
     }
-    // A style whose name runs past the narrowest card keeps it to one line, its colours still clear of the foot.
-    await page.evaluate(
-      `document.querySelector('[data-design="foundation/studio"] .style-preview-heading').textContent = 'Warm Terracotta Evening'`
-    );
+    // A style whose name runs past the narrowest card keeps it to one line, and the twelve colours a catalogue style can
+    // have keep to one row, all of it still clear of the frame's foot and end.
+    await page.evaluate(`(() => {
+      const preview = document.querySelector('[data-design="foundation/studio"] .starter-art.style-preview');
+      preview.querySelector('.style-preview-heading').textContent = 'Warm Terracotta Evening';
+      const swatches = preview.querySelector('.style-preview-swatches');
+      while (swatches.children.length < 12) swatches.append(swatches.firstElementChild.cloneNode());
+    })()`);
     const long = await sheet('foundation/studio');
+    expect(long.lines).toBeCloseTo(1, 1);
+    expect(long.rows).toBe(1);
     expect(Math.abs(long.bottom - long.start)).toBeLessThanOrEqual(2);
     expect(long.end).toBeGreaterThanOrEqual(long.start - 2);
   });

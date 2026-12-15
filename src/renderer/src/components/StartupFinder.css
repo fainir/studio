@@ -309,7 +309,8 @@
   /* A style preview keeps the picture's frame, so it lines up with the covers beside it in a carousel and nothing moves
      if the design's covers come in after it (#6522). The sheet is inset alike on every side: its words from the top,
      its colours on its foot, the frame's spare height between them rather than above and below. Its name and line take
-     one line each, so they fit a carousel's narrowest card; the name is said in full under the picture. */
+     one line each, and its colours one row that narrows to fit (a catalogue style can have twelve), so they fit a
+     carousel's narrowest card; the name is said in full under the picture. */
   .finder-rec > .finder-rec-cover > .starter-art.style-preview {
     justify-content: flex-start;
     padding: 20px;
@@ -322,7 +323,16 @@
     white-space: nowrap;
   }
   .finder-rec > .finder-rec-cover > .starter-art.style-preview > .style-preview-swatches {
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    max-inline-size: 100%;
     margin-top: auto;
+  }
+  .finder-rec > .finder-rec-cover > .starter-art.style-preview > .style-preview-swatches > i {
+    flex: 0 1 16px;
+    min-width: 0;
+    height: auto;
+    aspect-ratio: 1;
   }
   .finder-rec > .finder-rec-copy {
     flex: 1;
