@@ -417,7 +417,7 @@ export function redirectsRead(state: ProjectState, offset = 0, room = MAX_RESULT
         : rule.entryId !== undefined
           ? { entryId: rule.entryId }
           : rule.assetId !== undefined
-            ? { assetId: rule.assetId }
+            ? { assetId: rule.assetId, ...(rule.suffix ? { suffix: rule.suffix } : {}) }
             : { to: rule.to }),
       source: kept ? 'published' : rule.oldUrl !== undefined ? 'import' : rule.custom ? 'author' : 'move',
       ...(rule.temporary ? { temporary: true } : {}),

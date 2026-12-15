@@ -3,6 +3,9 @@
  * they follow its next file, and never the address of the file it has now.
  */
 import { describe, expect, it } from 'vitest';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { AssetRecord, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
@@ -16,6 +19,7 @@ import { planRedirectImport } from '@engine/redirect-import';
 import { parseRedirectImport } from '@shared/redirect-import';
 import { liveRedirects, resolveRedirects, traceRedirect } from '@shared/redirects';
 import { redirectsRead } from '@agent/context';
+import { ProjectSession } from '../../src/main/project/session';
 
 const OLD = '/assets/design-fees-dba2c51c.pdf';
 const NOW = '/assets/design-fees-be568d04.pdf';
@@ -88,6 +92,27 @@ describe('a redirect to a document', () => {
     expect([...publishedGalleryFiles(publishedState(after))]).toContain(`static${NEXT}`);
   });
 
+  it('ships the document when its old file is put back at the old address, drafts or none', () => {
+    const s = run(add(site(), { assetId: 'a_fees' }), { ...replaceFile, file: `static${OLD}`, hash: 'h0' });
+    expect(liveRedirects(s)).toEqual([]);
+    expect([...publishedGalleryFiles(s)]).toContain(`static${OLD}`);
+    const drafted = run(
+      s,
+      { type: 'page.create', pageId: 'pg_soon0001', title: 'Soon', route: '/soon/' },
+      { type: 'page.update', pageId: 'pg_soon0001', draft: true }
+    );
+    expect([...publishedGalleryFiles(publishedState(drafted))]).toContain(`static${OLD}`);
+  });
+
+  it('keeps its document and section in the website’s copy of a project with drafts', () => {
+    const s = run(
+      add(site(), { to: `${NOW}#page=2` }),
+      { type: 'page.create', pageId: 'pg_soon0001', title: 'Soon', route: '/soon/' },
+      { type: 'page.update', pageId: 'pg_soon0001', draft: true }
+    );
+    expect(publishedState(s).site.redirects).toEqual([{ from: OLD, assetId: 'a_fees', suffix: '#page=2' }]);
+  });
+
   it('links the file itself from the page an old route leaves behind', () => {
     const s = add(site(), { assetId: 'a_fees' }, '/fees/');
     const page = String(generateProject(publishedState(s)).get(redirectFile('/fees/')));
@@ -105,6 +130,7 @@ describe('a redirect to a document', () => {
     expect(() => add(site(), { assetId: 'a_gone' })).toThrow(/document to send visitors to does not exist/);
     expect(() => add(site(), { assetId: 'a_photo' })).toThrow(/“Studio” is not a document/);
     expect(() => add(site(), { to: '/assets/studio-1a2b3c4d.jpg' })).toThrow(/“Studio” is not a document/);
+    expect(() => add(site(), { to: `${NOW}#` })).toThrow(/can’t|section|#/);
     expect(() => add(site(), { to: NEXT })).toThrow(/Nothing in Assets has the address/);
     expect(() => add(site(), { assetId: 'a_fees', to: '/' })).toThrow(/Choose where the old address sends visitors/);
     // The ordinary check against redirecting from an active file stays.
@@ -132,5 +158,23 @@ describe('a redirect to a document', () => {
       { from: OLD, custom: true, assetId: 'a_fees' },
       { from: '/fees.pdf', custom: true, assetId: 'a_fees', suffix: '#page=2' }
     ]);
+  });
+
+  it('keeps the document from being removed while a redirect written outside the app has not been read yet', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'so-document-redirect-'));
+    const session = await ProjectSession.create(dir, site());
+    try {
+      mkdirSync(join(dir, 'static/assets'), { recursive: true });
+      writeFileSync(join(dir, fees.file), 'pdf');
+      const file = join(dir, 'siteorigin/site.json');
+      const doc = JSON.parse(readFileSync(file, 'utf8'));
+      writeFileSync(file, JSON.stringify({ ...doc, redirects: [{ from: OLD, assetId: 'a_fees' }] }, null, 2));
+      const removed = await session.apply({ operations: [{ type: 'asset.remove', assetId: 'a_fees' }] }, { label: 'Remove' });
+      expect(removed.ok).toBe(false);
+      expect(JSON.parse(readFileSync(join(dir, 'siteorigin/assets.json'), 'utf8')).assets).toHaveProperty('a_fees');
+    } finally {
+      await session.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

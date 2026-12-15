@@ -489,6 +489,10 @@ function readsWholeProject(o: EditOperation, state: ProjectState): boolean {
     case 'redirect.add':
     case 'redirect.update':
       return true;
+    // A document's removal is refused by a link or redirect to it, and its replacement moves them, in files anywhere (#6465).
+    case 'asset.remove':
+    case 'asset.replace':
+      return state.assets.assets[o.assetId]?.kind === 'document';
     // A term's change rewrites, or is refused by, the lists of entries anywhere that choose it.
     case 'collection.createTerm':
     case 'collection.renameTerm':

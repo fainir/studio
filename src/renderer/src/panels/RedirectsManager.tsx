@@ -56,6 +56,8 @@ interface Draft {
   entryId: string;
   assetId: string;
   to: string;
+  /** The document `to` began with the address of as the form opened, and that address: its file may be replaced since. */
+  file?: { id: string; at: string };
   temporary: boolean;
   revision?: number;
   /** The redirect as it was when the form opened: one changed or removed since is never written over. */
@@ -119,6 +121,13 @@ const nounOf = (r: SiteRedirect) => KIND_NOUN[r.pageId !== undefined ? 'page' : 
 
 /** Why `to` can't be where a redirect goes, or null: the address of a library file is the save's to judge. */
 const typedProblem = (state: ProjectState, to: string) => (libraryTarget(state, to) ? null : redirectTargetProblem(to));
+
+/** `d` with its document's address as it is now, where that is still what its address begins with. */
+function withFileNow(state: ProjectState, d: Draft): Draft {
+  const now = d.file && documentAddress(redirectDocument(state, d.file.id));
+  if (!now || !/^($|[?#])/.test(d.to.trim().slice(d.file!.at.length)) || !d.to.trim().startsWith(d.file!.at)) return d;
+  return { ...d, to: now + d.to.trim().slice(d.file!.at.length), file: { id: d.file!.id, at: now } };
+}
 
 /** An address as a sentence names it: in the addresses' type, after the title of the page, entry or document there, if one is. */
 function Address({ state, path }: { state: ProjectState; path: string }) {
@@ -497,7 +506,8 @@ export function RedirectsFields({
     )
       kept.current.set(keyOf(draft), draft);
     const was = r ? JSON.stringify(r) : undefined;
-    const back = kept.current.get(r?.from ?? NEW);
+    const left = kept.current.get(r?.from ?? NEW);
+    const back = left && withFileNow(state, left);
     kept.current.delete(r?.from ?? NEW);
     // Kept only while the redirect is as it was: one changed or removed meanwhile opens as it is now.
     if (back && back.was === was && !typed) {
@@ -532,6 +542,7 @@ export function RedirectsFields({
       entryId: r?.entryId ?? '',
       assetId: r?.assetId ?? '',
       to: file ? documentAddress(file) + r!.suffix! : (r?.to ?? ''),
+      ...(file ? { file: { id: file.id, at: documentAddress(file)! } } : {}),
       temporary: r?.temporary === true,
       revision,
       was,
@@ -584,7 +595,7 @@ export function RedirectsFields({
     if (!draft) return;
     // An address pasted whole (from the old site, or this one's) is taken for its path, as the field shows it on paste.
     const typed = pathOf(draft.typed.trim());
-    const to = draft.to.trim();
+    const to = withFileNow(state, draft).to.trim();
     const found: Errors = {};
     // Sent as typed, for a refusal to say what can't be in it; compared as the site would keep it.
     const from = draft.from ?? (typed.startsWith('/') ? typed : `/${typed}`);

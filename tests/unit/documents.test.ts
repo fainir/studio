@@ -366,7 +366,7 @@ describe('linking to a document', () => {
     const next: AssetRecord = { ...guide, id: 'a_guide2', file: 'static/assets/exhibitor-guide-5e6f7a8b.pdf', hash: 'h2' };
     const state = applyOperations(s, [
       { type: 'asset.add', asset: next },
-      { type: 'redirect.add', from: '/assets/exhibitor-guide-00000000.pdf', assetId: 'a_guide' }
+      { type: 'redirect.add', from: '/assets/exhibitor-guide-00000000.pdf', to: '/assets/exhibitor-guide-1a2b3c4d.pdf#page=2' }
     ]).state;
     expect(assetUsages(state).a_guide).toBe(1);
     expect(() => applyOperations(state, [{ type: 'asset.remove', assetId: 'a_guide' }])).toThrow(
@@ -376,7 +376,9 @@ describe('linking to a document', () => {
       { type: 'asset.replace', assetId: 'a_guide', withAssetId: 'a_guide2' },
       { type: 'asset.remove', assetId: 'a_guide' }
     ]).state;
-    expect(moved.site.redirects).toEqual([{ from: '/assets/exhibitor-guide-00000000.pdf', custom: true, assetId: 'a_guide2' }]);
+    expect(moved.site.redirects).toEqual([
+      { from: '/assets/exhibitor-guide-00000000.pdf', custom: true, assetId: 'a_guide2', suffix: '#page=2' }
+    ]);
     expect(assetUsages(moved).a_guide2).toBe(1);
   });
 

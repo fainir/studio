@@ -190,7 +190,8 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
   it('sends visitors to a document chosen from Assets, and reads its address when that is typed (#6465)', async () => {
     const state = applyOperations(before, [
       { type: 'asset.add', asset: FEES },
-      { type: 'redirect.add', from: '/fees-2024.pdf', to: '/assets/fees-be568d04.pdf#page=2' }
+      { type: 'redirect.add', from: '/fees-2024.pdf', to: '/assets/fees-be568d04.pdf#page=2' },
+      { type: 'redirect.add', from: '/fees-2023.pdf', assetId: FEES.id }
     ]).state;
     await show(state);
     await page.getByRole('button', { name: 'Add redirect' }).click();
@@ -208,6 +209,15 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
     const typed = page.getByRole('textbox', { name: 'Address', exact: true });
     expect(await typed.inputValue()).toBe('/assets/fees-be568d04.pdf#page=2');
     await expect.poll(() => page.getByText('Design fees in Assets has this address.').count()).toBe(1);
+    // Its file replaced while another form is open, it comes back with the address the document has now.
+    await page.locator('[data-from="/fees-2023.pdf"] .so-redirect-edit').click();
+    await show(
+      applyOperations(state, [
+        { type: 'asset.relink', assetId: FEES.id, file: 'static/assets/fees-0a1b2c3d.pdf', mime: 'application/pdf', bytes: 12, hash: 'h2' }
+      ]).state
+    );
+    await page.locator('[data-from="/fees-2024.pdf"] .so-redirect-edit').click();
+    expect(await typed.inputValue()).toBe('/assets/fees-0a1b2c3d.pdf#page=2');
   });
 
   it('says a refused destination at Address, whatever the words of its refusal (#5964)', async () => {

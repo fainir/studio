@@ -432,7 +432,11 @@ describe('redesign (engine/redesign.ts)', () => {
       kind: 'document',
       createdAt: '2026-12-03T00:00:00.000Z'
     };
-    old.site.redirects = [...old.site.redirects!, { from: '/fees.pdf', assetId: 'a_fees' }, { from: '/old-fees.pdf', assetId: 'a_gone' }];
+    old.site.redirects = [
+      ...old.site.redirects!,
+      { from: '/fees.pdf', assetId: 'a_fees', suffix: '#page=2' },
+      { from: '/old-fees.pdf', assetId: 'a_gone' }
+    ];
 
     const fresh = createStarterState('mini', 'Kowhai Studio', false, 'foundation');
     const carried = carryOver(fresh, old, pageIds);
@@ -441,7 +445,7 @@ describe('redesign (engine/redesign.ts)', () => {
     expect(fresh.site.redirects).toEqual([
       { from: '/old-about/', pageId: newAbout.id },
       { from: '/elsewhere/', to: 'https://example.com/' },
-      { from: '/fees.pdf', assetId: 'a_fees' }
+      { from: '/fees.pdf', assetId: 'a_fees', suffix: '#page=2' }
     ]);
     expect(fresh.collections.work.settings.sourceId).toBe('feed');
     expect(fresh.sources?.feed.collectionId).toBe('work');

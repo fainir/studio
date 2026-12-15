@@ -685,7 +685,7 @@ export function resolveRedirects(
           ? end
           : end.kind === 'self'
             ? { ok: false, kind: 'loop', cycle: [hop] }
-            : { ok: false, kind: 'missing', to: next.to! };
+            : { ok: false, kind: 'missing', to: next.to ?? next.from };
       outcomes.set(key, end);
     }
     return end;

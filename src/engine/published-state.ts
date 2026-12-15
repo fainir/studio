@@ -1,6 +1,7 @@
 import type { PageDoc, ProjectState, Collection, EntryDoc, SiteRedirect } from '@shared/types';
 import {
   isParkedRedirect,
+  libraryFileAt,
   redirectDocument,
   redirectRecords,
   redirectTargetKey,
@@ -62,6 +63,10 @@ export function publishedState(state: ProjectState): ProjectState {
       }
     ];
   });
+  // A redirect to a document stays where a library file has its address now: the website keeps that file (published-files.ts).
+  redirects.push(
+    ...redirectRecords(state).filter((r) => r.assetId !== undefined && !isParkedRedirect(r) && !!libraryFileAt(state, r.from))
+  );
   // An imported old address set aside (#5961) is no redirect of the website, but goes with the project while what it
   // leads to does.
   const parked = redirectRecords(state).filter(isParkedRedirect);

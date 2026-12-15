@@ -126,7 +126,13 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
     const was = redirects.get(lower(at));
     if (was) {
       const file = typeof was.assetId === 'string' ? documentAddress(redirectDocument(input.before, was.assetId)) : null;
-      return keep({ kind, from, status: 'existing', target, to: file !== null ? file : typeof was.to === 'string' ? was.to : p.route });
+      return keep({
+        kind,
+        from,
+        status: 'existing',
+        target,
+        to: file !== null ? file + (was.suffix ?? '') : typeof was.to === 'string' ? was.to : p.route
+      });
     }
     if (kind === 'page' && 'pageId' in p && left.has(`${lower(at)}\n${p.pageId}`))
       return keep({ kind, from, status: 'existing', target, to: p.route });
