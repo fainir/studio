@@ -35,7 +35,7 @@ const RECORDS = {
   history: '.siteorigin/history/history.json',
   manifest: 'siteorigin/generated-manifest.json'
 } as const;
-type Record = keyof typeof RECORDS;
+type RecordName = keyof typeof RECORDS;
 
 /** A closed project with a draft edited twice, so Undo has a step to take back. */
 async function project(): Promise<string> {
@@ -67,7 +67,7 @@ async function project(): Promise<string> {
 const recovery = (dir: string) => readdirSync(join(dir, '.siteorigin', 'recovery'));
 
 describe('opening with a damaged record', () => {
-  it.each<[Record, string]>([
+  it.each<[RecordName, string]>([
     ['state', 'truncated'],
     ['history', 'truncated'],
     ['manifest', 'truncated'],

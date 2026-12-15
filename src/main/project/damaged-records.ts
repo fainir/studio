@@ -4,6 +4,7 @@
  * (not JSON, or not the shape this app writes) is set aside whole as a writable open finds it, named in what opening
  * says, and taken as missing, so the site opens from its documents.
  */
+import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { SCHEMA_VERSION } from '@shared/types';
@@ -109,12 +110,12 @@ export async function setAsideDamagedRecords(dir: string): Promise<string[]> {
       new Error(`${RECORD_PATHS[name]} is damaged and ${why}. Move it out of the project folder, then open the project again.`);
     for (let look = 0; ; look++) {
       if (look === 3) throw stop('kept changing while the project opened');
-      // A link is left where it is: what it leads to is not the project's to move.
-      if (!(await fs.lstat(abs).catch(() => null))?.isFile()) break;
+      // One reached through a link is left where it is: what it leads to is not the project's to move.
+      if (!(await plainFileHere(dir, RECORD_PATHS[name]))) break;
       const read = await readFileAt(abs);
       if (read === 'changed') continue;
       if (typeof read === 'string' || parseRecord(name, dir, read.bytes.toString('utf8')) !== 'damaged') break;
-      const kept = `${ASIDE_DIR}/${basename(RECORD_PATHS[name], '.json')}-damaged-${Date.now()}.json`;
+      const kept = `${ASIDE_DIR}/${basename(RECORD_PATHS[name], '.json')}-damaged-${Date.now()}-${randomBytes(3).toString('hex')}.json`;
       const keptAbs = join(dir, kept);
       try {
         await ensureDir(join(dir, ASIDE_DIR), { durable: true });
@@ -125,9 +126,15 @@ export async function setAsideDamagedRecords(dir: string): Promise<string[]> {
       }
       // A good copy put back just before the move is put back again, and looked at anew.
       if (!(await fs.readFile(keptAbs).catch(() => null))?.equals(read.bytes)) {
+        // Without hard links, moved back only while nothing has taken its place.
         await fs
           .link(keptAbs, abs)
-          .then(() => fs.unlink(keptAbs))
+          .then(
+            () => fs.unlink(keptAbs),
+            async () => {
+              if (!(await fs.lstat(abs).catch(() => null))) await fs.rename(keptAbs, abs);
+            }
+          )
           .catch(() => undefined);
         continue;
       }
@@ -138,6 +145,17 @@ export async function setAsideDamagedRecords(dir: string): Promise<string[]> {
     }
   }
   return notes;
+}
+
+/** Whether `rel` is a plain file in the project reached through no link on the way. */
+async function plainFileHere(dir: string, rel: string): Promise<boolean> {
+  let at = dir;
+  let st = null;
+  for (const part of rel.split('/')) {
+    st = await fs.lstat((at = join(at, part))).catch(() => null);
+    if (!st || st.isSymbolicLink()) return false;
+  }
+  return !!st?.isFile();
 }
 
 /** Whether a damaged History's list set aside at an earlier open is still kept, so its steps' copies are too. */

@@ -1175,8 +1175,12 @@ export async function publishGeneratedNow(session: WritesHost, initial: boolean,
     if (known(path)) return true;
     const content = clean.get(path);
     if (content === undefined) return false;
+    const bytes = typeof content === 'string' ? Buffer.from(content) : content;
     try {
-      return readFileSync(safeJoin(session.dir, path)).equals(typeof content === 'string' ? Buffer.from(content) : content);
+      // Only a plain file of the same size is read: never a pipe, which would block.
+      const abs = safeJoin(session.dir, path);
+      const st = statSync(abs, { throwIfNoEntry: false });
+      return !!st?.isFile() && st.size === bytes.length && readFileSync(abs).equals(bytes);
     } catch {
       return false;
     }
