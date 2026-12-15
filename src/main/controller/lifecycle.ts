@@ -107,6 +107,7 @@ import {
   DOC_DIR,
   MANIFEST_FILE,
   NOT_JSON,
+  InconsistentProjectError,
   ProjectFormatError,
   readState,
   stateToDocs,
@@ -1306,9 +1307,10 @@ export class ProjectLifecycle {
   damagedReveals = new Map<string, string>();
   /**
    * The projects a damaged reply offered saved versions to restore from (#3837), by folder: the versions offered and the
-   * file that stopped it opening. Only those folders, and those versions, can be restored.
+   * file that stopped it opening, none for documents that are inconsistent (#6377). Only those folders, and those
+   * versions, can be restored.
    */
-  private repairable = new Map<string, { versions: Set<string>; file: string }>();
+  private repairable = new Map<string, { versions: Set<string>; file?: string }>();
   /** What a repair (#3837) tells the author once its project opens, by folder: where its own files were kept. */
   private repairNotes = new Map<string, string>();
 
@@ -2439,13 +2441,21 @@ export class ProjectLifecycle {
     );
   }
 
-  /** A project one of whose files could not be read: `message`, and what the author can do about it (DamagedProject). */
-  private async damagedProject(dir: string, damaged: DamagedFile, message: string, read?: RepairVersion[]): Promise<OpenResult> {
-    // The file is revealed where it is the project's own; one that is missing, or a link leading out, shows the manifest.
+  /**
+   * A project one of whose files could not be read, or whose documents are inconsistent (#6377, no `file`): `message`,
+   * and what the author can do about it (DamagedProject).
+   */
+  private async damagedProject(
+    dir: string,
+    damaged: Omit<DamagedFile, 'file'> & { file?: string },
+    message: string,
+    read?: RepairVersion[]
+  ): Promise<OpenResult> {
+    // The file is revealed where it is the project's own; one that is missing, a link leading out, or none shows the manifest.
     let reveal = join(dir, MANIFEST_FILE);
     try {
-      const file = safeJoin(dir, damaged.file);
-      if (existsSync(file)) reveal = file;
+      const file = damaged.file === undefined ? null : safeJoin(dir, damaged.file);
+      if (file && existsSync(file)) reveal = file;
     } catch {
       /* The manifest stands for the folder. */
     }
@@ -2710,9 +2720,12 @@ export class ProjectLifecycle {
             return this.damagedProject(dir, again.damaged, inFolder(again.message, dir));
           return { ok: false, message: inFolder(e.message, dir) };
         }
-      } else if (e instanceof ProjectFormatError)
-        return e.damaged ? this.damagedProject(dir, e.damaged, inFolder(e.message, dir)) : { ok: false, message: inFolder(e.message, dir) };
-      else return { ok: false, message: openFailure(e, dir) ?? inFolder(`Could not open the project: ${(e as Error).message}`, dir) };
+      } else if (e instanceof ProjectFormatError) {
+        if (e.damaged) return this.damagedProject(dir, e.damaged, inFolder(e.message, dir));
+        // Documents that each read but don't fit together (#6377) are still not opened, and offered its saved versions.
+        if (e instanceof InconsistentProjectError) return this.damagedProject(dir, { reason: e.message }, inFolder(e.message, dir));
+        return { ok: false, message: inFolder(e.message, dir) };
+      } else return { ok: false, message: openFailure(e, dir) ?? inFolder(`Could not open the project: ${(e as Error).message}`, dir) };
     }
     // Its own folder, moved (#6364): its automatic backups, kept by the folder they were set up in, go with it before
     // anything of this opening reads or writes them, and before its missing entry gives way. Not moved (the record

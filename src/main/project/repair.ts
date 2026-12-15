@@ -15,7 +15,7 @@ import { formatRefusal, isOtherFormat } from '@shared/format';
 import { validateState } from '@pipeline/validate';
 import { ASSETS_DOC, DOC_DIR, MANIFEST_FILE, foreignDocument, isCanonicalPath, readProject } from './documents';
 import { assetSearchText } from './asset-files';
-import { atomicWrite, ensureDir, ensureParents, safeJoin, sha, syncDir } from './fsutil';
+import { atomicWrite, ensureDir, ensureParents, refusalOf, safeJoin, sha, syncDir } from './fsutil';
 import { BACKUP_OWED, FATAL_CODES, LOCAL_DIR } from './session-shared';
 import { GENERATED_MANIFEST } from './snapshot-inventory';
 import { type SavedVersion, VERSION_DAMAGED, VersionStore, claimedFiles, heldAsMedia, heldHere } from './versions';
@@ -33,6 +33,9 @@ export const REPAIR_DIR = `${LOCAL_DIR}/recovery`;
  * The backup a finished save owed (BACKUP_OWED, #6494) goes too: its save is set aside, so the version put back owes none.
  */
 const REPLAYED = ['journal.json', 'sessions/active-run.json', 'conflicts.json', 'history', 'versions/restoring.json', BACKUP_OWED];
+
+/** The site document: the one a restore of a project with no damaged file puts back second to last. */
+const SITE_DOC = `${DOC_DIR}/site.json`;
 
 /** The document folders the project reads every file of. */
 const DOC_FOLDERS = ['pages', 'components', 'collections', 'sources'].map((f) => `${DOC_DIR}/${f}`);
@@ -223,7 +226,10 @@ async function linkOnTheWay(root: string, rel: string): Promise<boolean> {
  * restored documents (an interrupted save or assistant run, held conflicts, History, a restore part way) are moved
  * there; then the version's documents are written and the folder's documents it doesn't hold removed. `damaged`, the
  * file that stopped the project opening, is put right second to last and the manifest last: whatever stops part way
- * before then leaves a project that still won't open (and is offered the repair again), never a mix that does. A file
+ * before then leaves a project that still won't open (and is offered the repair again), never a mix that does. With no
+ * such file (its documents are inconsistent, #6377), the site document is taken out of the folder before any document
+ * changes and is the one put back second to last, so the same holds: a version's site document written early could
+ * make the folder's other documents open as a mix of the two. A file
  * changed since it was copied stops the restore, so nothing is replaced that the copy doesn't hold. Media files the
  * version holds that are missing are put back, never over a file that is there.
  */
@@ -247,11 +253,19 @@ export async function restoreForRepair(dir: string, id: string, damaged?: string
   const kept = new Map<string, string>();
   let archive: string;
   let live: string[];
+  let takenOut: string | undefined;
   try {
     // Never through a link: the copies stay in this project's own folder.
     archive = safeJoin(dir, `${REPAIR_DIR}/${name}`);
     if (await linkOnTheWay(dir, `${REPAIR_DIR}/${name}`)) throw new Error(`${REPAIR_DIR} is a link`);
     live = await documentFiles(dir);
+    if (damaged === undefined) {
+      takenOut = live.includes(SITE_DOC) ? SITE_DOC : live.find((rel) => rel.toLowerCase() === SITE_DOC);
+      // One that can't be taken out would be reached only once the folder's other documents had changed.
+      const st = await fs.lstat(join(dir, takenOut ?? SITE_DOC), { bigint: true }).catch(() => null);
+      if (st && (!takenOut || refusalOf(st)))
+        throw new Error(`${SITE_DOC} can’t be replaced (it is a link, is read-only or has another name)`);
+    }
     for (const rel of live) kept.set(rel, await keep(dir, archive, rel));
     await keepUnnamedImports(dir, archive, docs);
   } catch (e) {
@@ -278,6 +292,24 @@ export async function restoreForRepair(dir: string, id: string, damaged?: string
       return bytes === null ? !kept.has(rel) : sha(bytes) === (kept.get(rel) ?? keptFolded.get(rel.toLowerCase()));
     };
     const changed = (rel: string) => new Error(`${rel} changed while the project was being restored, so it was left as it is`);
+    // With no one file that stopped the open, the site document is the one put back second to last, and the folder's
+    // own (by whatever case the disk gave its name) is taken out first: the folder reads as damaged from then until it
+    // is back, through a retry after a restore cut short too, which finds it out already.
+    const keystone = damaged ?? SITE_DOC;
+    // Out already (a retry), it goes back with the mode of the manifest beside it.
+    let takenMode = ((await fs.stat(join(dir, MANIFEST_FILE)).catch(() => null))?.mode ?? 0o644) & 0o777;
+    if (takenOut) {
+      if (await linkOnTheWay(dir, takenOut)) throw new Error(`${takenOut} is reached through a link, so it can’t be restored`);
+      if (!(await holdsCopy(takenOut))) throw changed(takenOut);
+      const abs = safeJoin(dir, takenOut);
+      takenMode = (await fs.stat(abs)).mode & 0o777;
+      // Moved over its copy, as a document the version doesn't hold is, so whatever it holds by then is what is kept.
+      await fs.rename(abs, join(archive, takenOut));
+      await syncDir(dirname(abs));
+      await syncDir(dirname(join(archive, takenOut)));
+      kept.delete(takenOut);
+      keptFolded.delete(SITE_DOC);
+    }
     // A live file named as a version's document but for case is that document's own file only where the disk ignores
     // case: its folder then lists one of the two names, where a disk that minds case lists both.
     const byCase = new Map([...docs.keys()].map((p) => [p.toLowerCase(), p]));
@@ -293,11 +325,11 @@ export async function restoreForRepair(dir: string, id: string, damaged?: string
     };
     const obsolete: string[] = [];
     for (const rel of live) {
-      if (docs.has(rel)) continue;
+      if (docs.has(rel) || rel === takenOut) continue;
       const twin = byCase.get(rel.toLowerCase());
       if (!twin || !(await sameFile(rel, twin))) obsolete.push(rel);
     }
-    const last = (rel: string) => (rel === MANIFEST_FILE ? 2 : rel === damaged ? 1 : 0);
+    const last = (rel: string) => (rel === MANIFEST_FILE ? 2 : rel === keystone ? 1 : 0);
     const steps = [...[...docs.keys()].map((rel) => ({ rel, write: true })), ...obsolete.map((rel) => ({ rel, write: false }))];
     steps.sort((a, b) => last(a.rel) - last(b.rel));
     for (const { rel, write } of steps) {
@@ -317,7 +349,7 @@ export async function restoreForRepair(dir: string, id: string, damaged?: string
       // Checked again the moment before the new file takes its place (and before each retry Windows needs), and with
       // the mode of the file it replaces.
       const replaced = await atomicWrite(abs, docs.get(rel)!, {
-        ...(st ? { mode: st.mode & 0o777 } : {}),
+        ...(st ? { mode: st.mode & 0o777 } : rel === keystone ? { mode: takenMode } : {}),
         beforeReplace: () => holdsCopy(rel),
         retryCheck: () => holdsCopy(rel)
       });
