@@ -24,8 +24,7 @@ import {
   type MigrationMediaReason,
   type WordpressMigrationBatch,
   type WordpressMigrationItem,
-  type WordpressMigrationUrl,
-  type WordpressSeoSources
+  type WordpressMigrationUrl
 } from '@shared/wordpress-migration';
 import {
   fileLinks,
@@ -230,18 +229,20 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
 
   /** What item `p` brought, with the pictures and files of `media` (its media keys) that did not come. */
   function item(p: PlannedPost | PlannedPage, target: MigrationItemTarget, media: ReadonlySet<string>): WordpressMigrationItem {
-    const seo: WordpressSeoSources = {};
+    const seo: WordpressMigrationItem['seo'] = {};
     const sources = p.migration?.seo ?? {};
     for (const field of WORDPRESS_SEO_FIELDS) {
       if (field === 'socialImage') {
         // The picture it is shared with, from its SEO plugin, once it is in the library.
-        const plugin = p.socialImage && input.assetIds.has(p.socialImage) ? p.migration?.social?.[p.socialImage] : undefined;
-        if (plugin) seo.socialImage = plugin;
+        const value = p.socialImage && input.assetIds.get(p.socialImage);
+        const plugin = p.socialImage && p.migration?.social?.[p.socialImage];
+        if (value && plugin) seo.socialImage = { plugin, value };
         continue;
       }
       // A value it is given; a canonical address naming its own ("") gives none.
       const value = p.seo?.[field];
-      if (typeof value === 'string' && value && sources[field]) seo[field] = sources[field];
+      const plugin = sources[field];
+      if (typeof value === 'string' && value && plugin) seo[field] = { plugin, value };
     }
     const missing = new Map<string, { ref: string; reason: MigrationMediaReason; file?: true }>();
     const miss = (ref: string, reason: MigrationMediaReason, file: boolean) => {

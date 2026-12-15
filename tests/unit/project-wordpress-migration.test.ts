@@ -58,7 +58,11 @@ const batch = (s: ProjectState, id: string, extra: Partial<WordpressMigrationBat
     {
       key: 'wp:2',
       target: { kind: 'page', pageId: homeOf(s) },
-      seo: { title: 'yoast', description: 'aioseo', canonical: 'rank-math' },
+      seo: {
+        title: { plugin: 'yoast', value: 'Harbour Pottery, by the sea' },
+        description: { plugin: 'aioseo', value: 'Hand-thrown pots.' },
+        canonical: { plugin: 'rank-math', value: 'https://shop.example/pots/' }
+      },
       shortcodes: ['contact-form-7'],
       missing: [{ ref: 'https://old.example/blog/wp-content/uploads/kiln.jpg', reason: 'download-failed' }]
     }
@@ -86,8 +90,12 @@ describe('the migration record operations', () => {
       { ...batch(s, 'wm_aaaa1111'), urls: [{ kind: 'post', from: '/a/', status: 'redirect' }] },
       { ...batch(s, 'wm_aaaa1111'), urls: [{ kind: 'post', from: '/a/', status: 'unmapped', pending: true }] },
       { ...batch(s, 'wm_aaaa1111'), urls: [{ kind: 'shop', from: '/a/', status: 'unmapped' }] },
-      { ...batch(s, 'wm_aaaa1111'), items: [{ ...batch(s, 'x').items[0], seo: { title: 'squirrly' } }] },
-      { ...batch(s, 'wm_aaaa1111'), items: [{ ...batch(s, 'x').items[0], seo: { description: 'squirrly' } }] },
+      { ...batch(s, 'wm_aaaa1111'), items: [{ ...batch(s, 'x').items[0], seo: { title: { plugin: 'squirrly', value: 'Pots' } } }] },
+      { ...batch(s, 'wm_aaaa1111'), items: [{ ...batch(s, 'x').items[0], seo: { description: { plugin: 'yoast', value: '' } } }] },
+      {
+        ...batch(s, 'wm_aaaa1111'),
+        items: [{ ...batch(s, 'x').items[0], seo: { title: { plugin: 'yoast', value: 'Pots', secret: 'x' } } }]
+      },
       { ...batch(s, 'wm_aaaa1111'), items: [{ ...batch(s, 'x').items[0], secret: 'x' }] }
     ])
       expect(validateOperation({ type: 'wordpressMigration.record', batch: bad }).ok, JSON.stringify(bad)).toBe(false);

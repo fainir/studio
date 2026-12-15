@@ -33,13 +33,13 @@ const plan = (posts: PlannedPost[], pages: PlannedPage[] = [], over: Partial<Pos
     ...over
   }) as unknown as PostImportPlan;
 
-const batchOf = (p: PostImportPlan, state = before()) =>
+const batchOf = (p: PostImportPlan, state = before(), assetIds = new Map<string, string>()) =>
   migrationBatch({
     id: 'wm_test1234',
     importedAt: '2026-12-01T10:00:00.000Z',
     plan: p,
     reviewed: p,
-    assetIds: new Map(),
+    assetIds,
     refused: [],
     before: state
   });
@@ -100,6 +100,38 @@ describe('the batch a WordPress import records (#5770)', () => {
     state.site.droppedAddresses = [{ from: '/about/', pageId: about.id }];
     expect(batchOf(p, state)!.urls).toEqual([
       { kind: 'page', from: '/about/', status: 'unmapped', target: { kind: 'page', pageId: about.id } }
+    ]);
+  });
+
+  it('keeps each search setting’s plugin and the value it was given, and none for one that named the old page itself (#5796)', () => {
+    const seo = { title: 'yoast', description: 'rank-math', canonical: 'aioseo' } as const;
+    const b = batchOf(
+      plan([
+        post({
+          seo: { title: 'Wood firing', description: 'A night at the kiln.', canonical: 'https://clay.example/firing' },
+          socialImage: 'm1',
+          migration: { seo, social: { m1: 'yoast' } }
+        }),
+        // Its canonical address was the old page's own (""), its title the author's, and its picture never came.
+        post({
+          key: 'wp:11',
+          entryId: 'e_two',
+          seo: { title: '', canonical: '' },
+          socialImage: 'm2',
+          migration: { seo, social: { m2: 'yoast' } }
+        })
+      ]),
+      before(),
+      new Map([['m1', 'img_kiln']])
+    )!;
+    expect(b.items.map((i) => i.seo)).toEqual([
+      {
+        title: { plugin: 'yoast', value: 'Wood firing' },
+        description: { plugin: 'rank-math', value: 'A night at the kiln.' },
+        canonical: { plugin: 'aioseo', value: 'https://clay.example/firing' },
+        socialImage: { plugin: 'yoast', value: 'img_kiln' }
+      },
+      {}
     ]);
   });
 

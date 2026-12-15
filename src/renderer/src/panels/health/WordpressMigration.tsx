@@ -2,8 +2,9 @@
  * The WordPress migration scorecard (#5783), in Project health while the project has a WordPress import's record its
  * author has not dismissed: how many of the addresses the import found are served at the same address, sent on by a
  * redirect, or lost, as the website would be published now (generator/migration-parity), and each one with where it
- * leads or why it leads nowhere. Dismissing it puts it away, nothing else, with an Undo in the dialog's footer; a later
- * import brings it back. Read-only, it is read and not dismissed; a live session's guest never has it.
+ * leads or why it leads nowhere; then how the search settings it brought stand (./MigrationCoverage). Dismissing it puts
+ * it away, nothing else, with an Undo in the dialog's footer; a later import brings it back. Read-only, it is read and
+ * not dismissed; a live session's guest never has it.
  */
 import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, CircleCheck, TriangleAlert } from 'lucide-react';
@@ -17,6 +18,8 @@ import { viewRole } from '../../lib/remote-session';
 import { openSiteSettings, siteSettingsGroups } from '../../lib/site-settings';
 import { useScheduleTick } from '../../lib/schedule-tick';
 import { Segmented } from '../../components/ui';
+import type { MigrationSeo } from '../../lib/migration-seo';
+import { MigrationCoverage } from './MigrationCoverage';
 import { HealthRow, ShowMore, useRowBatches } from './parts';
 
 /** The scorecard of `state`, worked out once for it and for which scheduled entries are on the website, or null with none to show. */
@@ -59,11 +62,16 @@ async function dismiss(said: (text: string, undo?: () => void) => void) {
 
 export function WordpressMigration({
   parity,
+  seo,
+  seoUpdating,
   readOnly,
   focusOnOpen,
   said
 }: {
   parity: MigrationParity;
+  /** How the search settings it brought stand: null with none to show, undefined until they are worked out. */
+  seo: MigrationSeo | null | undefined;
+  seoUpdating: boolean;
   readOnly: boolean;
   focusOnOpen: boolean;
   /** What dismissing it did, with its Undo, said in the dialog's footer. */
@@ -89,7 +97,7 @@ export function WordpressMigration({
   return (
     <section
       ref={section}
-      className={`health-group wordpress-migration ${counts.unmapped || parity.unverified || parity.replaced ? 'warn' : 'quiet'}`}
+      className={`health-group wordpress-migration ${counts.unmapped || parity.unverified || parity.replaced || seo?.counts.attention ? 'warn' : 'quiet'}`}
       aria-labelledby={`${id}-head`}
       data-group="wordpress-migration"
     >
@@ -183,6 +191,7 @@ export function WordpressMigration({
           )}
         </>
       )}
+      {seo !== null && <MigrationCoverage coverage={seo ?? null} updating={seoUpdating} />}
     </section>
   );
 }
