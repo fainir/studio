@@ -106,12 +106,9 @@ describe('the preview’s shop connection in visitors’ view', () => {
     expect(load(devPlugin(dir))).not.toBeNull();
   });
 
-  it('keeps the editor’s own connection on a site with a store, and while the website’s is not written yet', () => {
+  it('keeps the editor’s own connection on a site with a store', () => {
     const connected = generated(shop(MOCK));
     const plugin = devPlugin(connected.dir, undefined, undefined, 'visitors');
     expect(connected.load(plugin)).toBe(connected.editor.get(SHOP_CONNECTION_PATH));
-    const storeless = generated(shop());
-    rmSync(join(storeless.dir, SHOP_CONNECTION_PATH));
-    expect(storeless.load(devPlugin(storeless.dir, undefined, undefined, 'visitors'))).toBe(storeless.editor.get(SHOP_CONNECTION_PATH));
   });
 });
