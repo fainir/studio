@@ -2200,7 +2200,8 @@ export class ProjectSession extends EventEmitter {
             throw new Error(`${RECORD_PATHS[name]} is damaged. Close the project and open it again to set it aside.`);
           return parsed;
         };
-        const historyFile = (await record('history', await readPresent(this.local('history', 'history.json')))) as HistoryFile | null;
+        const listText = await readPresent(this.local('history', 'history.json'));
+        const historyFile = (await record('history', listText)) as HistoryFile | null;
         const history = usableHistory(historyFile);
         const local = await record('state', await readPresent(this.local('state.json')));
         const generated = await record('manifest', await readPresent(join(this.dir, 'siteorigin', 'generated-manifest.json')));
