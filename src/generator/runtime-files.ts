@@ -2127,6 +2127,80 @@ export function crossFadePages() {
 }
 `;
 
+/** The runtime file that loads a page again once a newer build of the website is published (NEW_VERSION_JS). */
+export const NEW_VERSION_FILE = 'new-version.js';
+
+/**
+ * How long after a page is put in place the answer that a newer build is published still loads it again, in
+ * milliseconds: later, the visitor is using the page, and the next move to another does it.
+ */
+export const NEW_VERSION_LATE_MS = 3000;
+
+/**
+ * A page a visitor moves to is loaded again, whole, once a newer build of the website is published (#6452). The root
+ * layout calls it once, on the website only: the editor's preview is always the site as it is.
+ */
+export const NEW_VERSION_JS = `/**
+ * SvelteKit shows a page it already has in the browser (one the visitor has been to, or one it loaded ahead as the
+ * pointer passed over a link) from what it has, and asks whether the website has a newer build only when a page fails
+ * to load or the visitor comes back to the tab. So a page visited before a change would show the old prices, and the
+ * next page, which the browser did not have, the new ones.
+ *
+ * As each move to another page starts, the website is asked which build it serves (SvelteKit's _app/version.json).
+ * The move never waits for the answer: the page is put in place as ever, and loads again from the website if the
+ * answer is a newer build. A reload keeps the visitor's place, a message they were writing and the browser's history
+ * as SvelteKit has them, and asks the website for the page even where the browser may keep a copy of it. A move
+ * within the page (a search or a filter rewriting its address) asks nothing.
+ */
+import { onNavigate } from '$app/navigation';
+import { navigating, updated } from '$app/state';
+
+// An answer this long after the page is in place leaves the page as it is: the next move to another page acts on it.
+const LATE_MS = ${NEW_VERSION_LATE_MS};
+
+/** Whether this navigation puts another page of the site in place. */
+function toAnotherPage(navigation) {
+	const from = navigation.from?.url;
+	const to = navigation.to?.url;
+	return !navigation.shallow && !!from && !!to && from.pathname !== to.pathname;
+}
+
+/** Waits until the page has stopped scrolling: a theme's smooth scrolling takes a moment to reach the page's place. */
+async function atRest() {
+	let from;
+	do {
+		from = scrollY;
+		await new Promise((rested) => setTimeout(rested, 100));
+	} while (scrollY !== from);
+}
+
+export function loadNewVersion() {
+	// The latest move's, aborted once its page is not to load again: the visitor has moved on from it, or is using it.
+	let latest;
+	onNavigate((navigation) => {
+		latest?.abort();
+		if (!toAnotherPage(navigation)) return;
+		const own = (latest = new AbortController());
+		const { signal } = own;
+		// What the visitor does, never an event a script on the page sends.
+		const stop = (event) => event.isTrusted && own.abort();
+		for (const type of ['popstate', 'input', 'submit']) addEventListener(type, stop, { capture: true, signal });
+		const newer = updated.check();
+		const arrived = async () => {
+			const since = performance.now();
+			if (!(await newer)) return;
+			await atRest();
+			if (signal.aborted || performance.now() - since > LATE_MS) return;
+			// Another move is under way, which asks for itself; or the website cannot be reached, and this page can be read.
+			if (navigating.complete || !navigator.onLine) return;
+			location.reload();
+		};
+		// A move that is given up (the visitor went elsewhere first) has no page to load again.
+		navigation.complete.then(arrived, () => {}).then(() => own.abort());
+	});
+}
+`;
+
 /**
  * The note the draft keeper puts after a form whose message it gave back (DRAFTS_JS), in site.css: the size and ink
  * of the text around it, with the weight of an outcome and a mark one line tall, a step below the form. Its class
