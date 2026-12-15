@@ -284,19 +284,25 @@ export async function restoreForRepair(dir: string, id: string, damaged?: string
       return bytes === null ? !kept.has(rel) : sha(bytes) === (kept.get(rel) ?? keptFolded.get(rel.toLowerCase()));
     };
     const changed = (rel: string) => new Error(`${rel} changed while the project was being restored, so it was left as it is`);
-    // The site document the version writes, taken out first when no one file stopped the open: the folder reads as
-    // damaged from then until it is put back, second to last.
-    const keystone = damaged ?? (docs.has(SITE_DOC) && kept.has(SITE_DOC) ? SITE_DOC : undefined);
-    if (damaged === undefined && keystone) {
-      if (await linkOnTheWay(dir, keystone)) throw new Error(`${keystone} is reached through a link, so it can’t be restored`);
-      if (!(await holdsCopy(keystone))) throw changed(keystone);
-      const abs = safeJoin(dir, keystone);
+    // With no one file that stopped the open, the site document is the one put back second to last, and the folder's
+    // own (by whatever case the disk gave its name) is taken out first: the folder reads as damaged from then until it
+    // is back, through a retry after a restore cut short too, which finds it out already.
+    const keystone = damaged ?? SITE_DOC;
+    const folded = SITE_DOC.toLowerCase();
+    const takenOut =
+      damaged === undefined ? (live.includes(SITE_DOC) ? SITE_DOC : live.find((rel) => rel.toLowerCase() === folded)) : undefined;
+    let takenMode: number | undefined;
+    if (takenOut) {
+      if (await linkOnTheWay(dir, takenOut)) throw new Error(`${takenOut} is reached through a link, so it can’t be restored`);
+      if (!(await holdsCopy(takenOut))) throw changed(takenOut);
+      const abs = safeJoin(dir, takenOut);
+      takenMode = (await fs.stat(abs)).mode & 0o777;
       // Moved over its copy, as a document the version doesn't hold is, so whatever it holds by then is what is kept.
-      await fs.rename(abs, join(archive, keystone));
+      await fs.rename(abs, join(archive, takenOut));
       await syncDir(dirname(abs));
-      await syncDir(dirname(join(archive, keystone)));
-      kept.delete(keystone);
-      keptFolded.delete(keystone.toLowerCase());
+      await syncDir(dirname(join(archive, takenOut)));
+      kept.delete(takenOut);
+      keptFolded.delete(folded);
     }
     // A live file named as a version's document but for case is that document's own file only where the disk ignores
     // case: its folder then lists one of the two names, where a disk that minds case lists both.
@@ -313,7 +319,7 @@ export async function restoreForRepair(dir: string, id: string, damaged?: string
     };
     const obsolete: string[] = [];
     for (const rel of live) {
-      if (docs.has(rel)) continue;
+      if (docs.has(rel) || rel === takenOut) continue;
       const twin = byCase.get(rel.toLowerCase());
       if (!twin || !(await sameFile(rel, twin))) obsolete.push(rel);
     }
@@ -337,7 +343,7 @@ export async function restoreForRepair(dir: string, id: string, damaged?: string
       // Checked again the moment before the new file takes its place (and before each retry Windows needs), and with
       // the mode of the file it replaces.
       const replaced = await atomicWrite(abs, docs.get(rel)!, {
-        ...(st ? { mode: st.mode & 0o777 } : {}),
+        ...(st ? { mode: st.mode & 0o777 } : rel === keystone && takenMode !== undefined ? { mode: takenMode } : {}),
         beforeReplace: () => holdsCopy(rel),
         retryCheck: () => holdsCopy(rel)
       });

@@ -4,6 +4,7 @@
  * it, in a folder of their own under .siteorigin/recovery/, under the project's lock, which another app's is never taken from.
  */
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -11,7 +12,9 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync
 } from 'node:fs';
@@ -413,11 +416,14 @@ describe('a project whose documents are inconsistent (#6377)', () => {
     expect(r.damaged?.versions.map((v) => v.id)).toEqual([one]);
     expect(existsSync(join(dir, page))).toBe(false);
     const site = readFileSync(join(dir, SITE), 'utf8');
+    chmodSync(join(dir, SITE), 0o600);
     const restored = await c.repairDamaged(dir, one);
     expect(restored).toMatchObject({ ok: true, name: 'One' });
     // The folder's own documents are kept aside first, as for a damaged file.
     const archive = (restored as { archive: string }).archive;
     expect(readFileSync(join(archive, SITE), 'utf8')).toBe(site);
+    // Put back with the mode the folder's own had.
+    expect(statSync(join(dir, SITE)).mode & 0o777).toBe(0o600);
     expect(JSON.parse(readFileSync(join(dir, page), 'utf8'))).toEqual(JSON.parse(text));
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     expect(c.session?.state.site.description).toBe('First');
@@ -427,6 +433,7 @@ describe('a project whose documents are inconsistent (#6377)', () => {
   it('says how to recover when no saved version can be read, and changes nothing', async () => {
     const { dir, page } = await missingPage();
     rmSync(join(dir, '.siteorigin/versions'), { recursive: true });
+    const site = readFileSync(join(dir, SITE), 'utf8');
     const c = new Controller(() => null);
     const r = await c.trustAndOpen(dir);
     expect(r.ok).toBe(false);
@@ -437,13 +444,16 @@ describe('a project whose documents are inconsistent (#6377)', () => {
       message: 'This project can’t be restored from here. Open it again, then choose a version.'
     });
     expect(existsSync(join(dir, page))).toBe(false);
+    expect(readFileSync(join(dir, SITE), 'utf8')).toBe(site);
     const recovery = join(dir, '.siteorigin/recovery');
     expect(existsSync(recovery) ? readdirSync(recovery).filter((n) => n.startsWith('repair-')) : []).toEqual([]);
   });
 
-  it('stays unopenable while a restore cut short is part way, and is offered the repair again', async () => {
-    // A version saved before About was added: written early, its site document would let the folder's newer Home open
-    // without About, a mix of the two.
+  /**
+   * A closed project with version "One" saved before About was added and Home renamed, About's file then gone, and no
+   * History: written early, the version's site document would let the newer Home open without About, a mix of the two.
+   */
+  async function olderVersion() {
     const dir = join(tmp('so-repair-'), 'cafe');
     mkdirSync(dir);
     const s = await ProjectSession.create(dir, createStarterState('blank', 'Cafe', false));
@@ -461,28 +471,57 @@ describe('a project whose documents are inconsistent (#6377)', () => {
     expect(added.ok).toBe(true);
     await s.close();
     expect(one.ok).toBe(true);
+    const site = readFileSync(join(dir, SITE), 'utf8');
     const newerHome = readFileSync(join(dir, home), 'utf8');
     rmSync(join(dir, 'siteorigin/pages/pg_about.json'));
     // With History, the page About's step made would be held as saved and the project open (#6376): a folder copied
     // without it is the one that stops at its documents.
     rmSync(join(dir, '.siteorigin/history'), { recursive: true });
 
+    return { dir, home, newerHome, site, one: one.id! };
+  }
+  const repairs = (dir: string) => readdirSync(join(dir, '.siteorigin/recovery')).filter((n) => n.startsWith('repair-'));
+
+  it('stays unopenable while a restore cut short is part way, and is offered the repair again', async () => {
+    const { dir, home, newerHome, site, one } = await olderVersion();
     const c = new Controller(() => null);
-    expect((await c.trustAndOpen(dir)).damaged?.versions.map((v) => v.id)).toEqual([one.id]);
+    expect((await c.trustAndOpen(dir)).damaged?.versions.map((v) => v.id)).toEqual([one]);
     env.failWrite = join(dir, home);
-    const cut = await c.repairDamaged(dir, one.id!);
-    expect(cut.ok).toBe(false);
+    expect((await c.repairDamaged(dir, one)).ok).toBe(false);
+    // Again from the same offer, without opening it in between: the site document, out already, still goes back last.
+    expect((await c.repairDamaged(dir, one)).ok).toBe(false);
     expect(readFileSync(join(dir, home), 'utf8')).toBe(newerHome);
+    // The folder's own site document is kept, in the first restore's folder.
+    expect(repairs(dir).filter((n) => existsSync(join(dir, '.siteorigin/recovery', n, SITE)))).toHaveLength(1);
+    const first = repairs(dir).find((n) => existsSync(join(dir, '.siteorigin/recovery', n, SITE)))!;
+    expect(readFileSync(join(dir, '.siteorigin/recovery', first, SITE), 'utf8')).toBe(site);
     // Not opened as a mix: the site document is out of the folder until the rest is in place.
     env.failWrite = '';
     const again = await c.trustAndOpen(dir);
     expect(again.ok).toBe(false);
     expect(again.damaged?.reason).toBe('Could not read siteorigin/site.json: the file is missing.');
-    expect(again.damaged?.versions.map((v) => v.id)).toEqual([one.id]);
-    expect(await c.repairDamaged(dir, one.id!)).toMatchObject({ ok: true, name: 'One' });
+    expect(again.damaged?.versions.map((v) => v.id)).toEqual([one]);
+    expect(await c.repairDamaged(dir, one)).toMatchObject({ ok: true, name: 'One' });
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     expect(c.session?.state.pages[c.session.state.site.homePageId].title).not.toBe('Welcome');
     expect(c.session?.state.pages.pg_about).toBeUndefined();
+    await c.close();
+  });
+
+  it('takes the site document out by the name the disk gave it, where the disk ignores case', async () => {
+    const { dir, home } = await olderVersion();
+    renameSync(join(dir, SITE), join(dir, 'siteorigin/SITE.json'));
+    // A disk that minds case can't read the project this way at all: nothing to take out but by its own name.
+    if (!existsSync(join(dir, SITE))) return;
+    const c = new Controller(() => null);
+    expect((await c.trustAndOpen(dir)).damaged?.versions).toHaveLength(1);
+    const [one] = (await c.trustAndOpen(dir)).damaged!.versions;
+    env.failWrite = join(dir, home);
+    expect((await c.repairDamaged(dir, one.id)).ok).toBe(false);
+    env.failWrite = '';
+    expect((await c.trustAndOpen(dir)).damaged?.reason).toBe('Could not read siteorigin/site.json: the file is missing.');
+    expect(await c.repairDamaged(dir, one.id)).toMatchObject({ ok: true, name: 'One' });
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
     await c.close();
   });
 });
