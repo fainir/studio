@@ -79,6 +79,8 @@ import {
   authorArchiveRoute,
   authorArchiveTail,
   isTermArchiveAddress,
+  isLaterArchivePage,
+  isRetiringArchiveAddress,
   termArchiveAwaiter,
   termArchiveTail,
   type ArchivePage
@@ -309,6 +311,7 @@ function refuseFolderClash(
       o.archiveOf === collectionId &&
       (archivePathTail(route, o.route, folders) === null ||
         authorArchiveTail(route, o.route) !== null ||
+        isLaterArchivePage(route, o.route) ||
         (termAliases && isTermArchiveAddress(route, o.route, folders))));
   // Another collection may not sit at an archive folder itself either: its entries would be in it.
   const inFolder = (o: RouteOwner) =>
@@ -467,7 +470,9 @@ function releaseArchiveAddresses(
     if (authorArchiveTail(prefix, from)) return typeof to === 'string' && redirectTargetKey(to).endsWith(`/${t}`);
     // So does a term's old address leading to another term's archive (a renamed term's, #5734): only one leading to
     // the same page at another address is taken back.
-    if (!only) return !isTermArchiveAddress(prefix, from, folders) || (typeof to === 'string' && redirectTargetKey(to).endsWith(`/${t}`));
+    // As is a later page's of the index kept by hand, leading elsewhere in the archive (#6384).
+    if (!only)
+      return !isRetiringArchiveAddress(prefix, from, folders) || (typeof to === 'string' && redirectTargetKey(to).endsWith(`/${t}`));
     return only.some((f) => t.startsWith(`${f}/`)) && typeof to === 'string' && redirectTargetKey(to).endsWith(`/${t}`);
   };
   const taken = (r: SiteRedirect) => r?.archiveOf === collectionId && typeof r.from === 'string' && takes(r.from, r.to);
@@ -3266,15 +3271,15 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
     if (!archive || archive.kind !== 'collection' || (o.kind === 'entry' && o.collectionId === archive.collectionId)) continue;
     // Nor an imported alias the collection owns at an address its archive pages never have (see refuseFolderClash).
     const owner = state.collections[archive.collectionId].settings;
-    // And an author's or a term's old address the collection keeps (#4333, #5734): an archive page there takes the
-    // address from it.
+    // And an author's or a term's old address the collection keeps, or one at a later page its index gave up (#4333,
+    // #5734, #6384): an archive page there takes the address from it.
     if (
       o.kind === 'redirect' &&
       'archiveOf' in o &&
       o.archiveOf === archive.collectionId &&
       (archivePathTail(owner.route!, o.route, archiveFolders(owner)) === null ||
         authorArchiveTail(owner.route!, o.route) !== null ||
-        isTermArchiveAddress(owner.route!, o.route, archiveFolders(owner)))
+        isRetiringArchiveAddress(owner.route!, o.route, archiveFolders(owner)))
     )
       continue;
     // A draft is left out of the website, where an archive page can show at its address instead; anything else there

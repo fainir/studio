@@ -704,9 +704,9 @@ describe("an old address in a collection's archive folders, kept by hand", () =>
     expect(() => run(s, add('/journal/tag/reading/', '/about/'))).toThrow(/can only lead to one of them, such as \/journal\//);
     expect(() => run(s, add('/journal/tag/reading/', '/journal/tag/nothing/'))).toThrow(/can only lead to one of them/);
     expect(() => run(s, add('/journal/tag/reading/', 'https://elsewhere.example/'))).toThrow(/can only lead to one of them/);
-    // Only a term's address: the index's later pages and an author's are the archive's alone.
-    expect(() => run(s, add('/journal/page/9/', '/journal/'))).toThrow(/archive pages\. Choose another address/);
+    // An author's first page is the archive's alone; a later page of the index it has not is not (#6384).
     expect(() => run(s, add('/journal/author/nobody/', '/journal/'))).toThrow(/archive pages\. Choose another address/);
+    expect(sent(run(s, add('/journal/page/9/', '/journal/')))).toMatchObject({ '/journal/page/9/': '/journal/' });
     // Sent somewhere new, it still leads to an archive page.
     const kept = run(s, add('/journal/tag/reading/', '/journal/tag/book-reviews/'));
     const update = (to: string) => ({ type: 'redirect.update', from: '/journal/tag/reading/', to }) as EditOperation;

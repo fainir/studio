@@ -148,6 +148,28 @@ export function isTermArchiveAddress(prefix: string, route: string, folders: rea
 }
 
 /**
+ * Whether `route` is a later page (from 2, as the archive numbers one) of the index or of an author's archive of a
+ * collection at `prefix`: one a series gives up when the collection lists more entries a page, and has again when it
+ * lists fewer (#6384).
+ */
+export function isLaterArchivePage(prefix: string, route: string): boolean {
+  if (!route.toLowerCase().startsWith(prefix.toLowerCase())) return false;
+  if (/^page\/(?:[2-9]|[1-9]\d{1,8})\/$/.test(route.slice(prefix.length).toLowerCase())) return true;
+  return (authorArchiveTail(prefix, route)?.page ?? 1) > 1;
+}
+
+/**
+ * Whether `route` is an address of a collection at `prefix` with these archive `folders` that its archive may give up
+ * and an owner may keep working by hand while no archive page is there: a term's archive page, or a later page of the
+ * index or an author's archive (#5734, #6384).
+ */
+export function isRetiringArchiveAddress(prefix: string, route: string, folders: readonly string[]): boolean {
+  return (
+    isTermArchiveAddress(prefix, route, folders) || (archivePathTail(prefix, route, folders) !== null && isLaterArchivePage(prefix, route))
+  );
+}
+
+/**
  * The path after the collection's prefix in a possible generated archive address, for a collection with these archive
  * `folders` (archiveFolders of its settings; the built-in ones unless given). An author's slug may be in any script
  * an address part can be (`author/ана/`), as validateSegment has it.
