@@ -746,8 +746,20 @@ describe('automatic backups', () => {
     expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
     t.close();
     expect((await t.record())!.pending).toBe(false);
+    // Opened again, finishing a save, with the records unwritable (a full disk): said, so the note that the backup is
+    // owed stays in the project for the next opening (#6494).
+    const rename = promises.rename.bind(promises);
+    const spy = vi.spyOn(promises, 'rename').mockImplementation(async (from, to) => {
+      if (String(to) === t.storeFile) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+      return rename(from, to);
+    });
+    try {
+      await expect(t.backups.owed(t.session)).rejects.toThrow(/ENOSPC/);
+    } finally {
+      spy.mockRestore();
+    }
     // Opened again, finishing a save, then dropped before its backups were followed (another project kept open).
-    await t.backups.owed(t.session);
+    expect(await t.backups.owed(t.session)).toBe(true);
     expect((await t.record())!.pending).toBe(true);
     // Opened again once the interval passed: the save is backed up.
     await vi.advanceTimersByTimeAsync(24 * HOUR);
@@ -756,8 +768,8 @@ describe('automatic backups', () => {
     await settle();
     expect(archive.writes).toHaveLength(2);
     expect((await t.record())!.pending).toBe(false);
-    // One open read-only owes nothing.
-    await t.backups.owed({ ...t.session, readOnly: { reason: 'Another app has it.' } });
+    // One open read-only owes nothing, and puts nothing on record.
+    expect(await t.backups.owed({ ...t.session, readOnly: { reason: 'Another app has it.' } })).toBe(false);
     expect((await t.record())!.pending).toBe(false);
   });
 

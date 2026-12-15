@@ -84,7 +84,7 @@ import {
 } from '../codecheck-offload';
 import { cachedCodeNames } from '../code-names-cache';
 import type { DocVersions } from './turn-review';
-import { atomicWrite, ensureDir, type Looked, readIfExists, readJson, safeJoin, sha, type StagedWrite, toJson } from './fsutil';
+import { atomicWrite, ensureDir, type Looked, readIfExists, readJson, removeDurable, safeJoin, sha, type StagedWrite, toJson } from './fsutil';
 import {
   ASSETS_DOC,
   DOC_DIR,
@@ -144,6 +144,7 @@ import type {
 } from './session-types';
 import {
   assertKnownRollback,
+  BACKUP_OWED,
   browserGlobalDiagnostics,
   BUILD_FILES,
   DiskConflictError,
@@ -862,6 +863,14 @@ export class ProjectSession extends EventEmitter {
    * an automatic backup as a save would (#6355).
    */
   finishedSaveOnOpen = false;
+
+  /**
+   * The backup a save finished for a crash owes is on this computer's record (#6494): the note that it is owed
+   * (BACKUP_OWED), which outlives an opening the app stopped during, goes.
+   */
+  backupOwedRecorded(): Promise<void> {
+    return removeDurable(this.local(BACKUP_OWED));
+  }
   /** What opening the project has to tell beside its recovery notes, the project on disk being as the app holds it (#3836). */
   openNotes: string[] = [];
   /** Copies of the versions the author chose against when settling conflicts, newest first (see SavedCopy). */
@@ -1244,6 +1253,8 @@ export class ProjectSession extends EventEmitter {
     if (await cliChangeCutShort(dir)) throw new ProjectFormatError(CLI_CHANGE_CUT_SHORT);
     // Both recoveries run before the documents are first read: a file a crash left broken may be one they restore.
     if ((await s.recoverJournal()) === 'finished') s.finishedSaveOnOpen = true;
+    // Or one finished at an opening the app stopped during before the backup it owes was on record (#6494).
+    else if (existsSync(s.local(BACKUP_OWED))) s.finishedSaveOnOpen = true;
     // An AI request it could not roll back yet is never taken for finished: the save is unfinished, so nothing more is
     // written (no Undo, backup or sweep) until Retry or a later open rolls it back (#6442).
     if ((await s.recoverInterruptedRun()) === 'unfinished') s.unsettled = true;
