@@ -362,113 +362,109 @@ describe.skipIf(!browserInstalled)(
  * still fits until it is checked or changed (#6482). Left unanswered, the question is kept with the project's
  * workspace by the field's place, so a restart asks it again; once checked, it is never asked again.
  */
-describe.skipIf(!browserInstalled)(
-  'An unchecked kept description is asked again after a restart (#6482)',
-  { timeout: 30_000 },
-  () => {
-    const HOME = 'page:home:n_hero:image';
-    const WORDS = 'A laminated bun torn open between slices of sourdough';
-    let browser: Browser;
-    let script: string;
-    let context: BrowserContext;
-    let page: Page;
-    let errors: string[];
+describe.skipIf(!browserInstalled)('An unchecked kept description is asked again after a restart (#6482)', { timeout: 30_000 }, () => {
+  const HOME = 'page:home:n_hero:image';
+  const WORDS = 'A laminated bun torn open between slices of sourdough';
+  let browser: Browser;
+  let script: string;
+  let context: BrowserContext;
+  let page: Page;
+  let errors: string[];
 
-    function library(): ProjectState {
-      const state = project();
-      state.assets.assets.landscape = { ...state.assets.assets.hero, id: 'landscape', name: 'Landscape', hash: 'landscape' } as AssetRecord;
-      return state;
-    }
-
-    beforeAll(async () => {
-      [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
-    }, 120_000);
-    afterAll(async () => {
-      await browser?.close();
-    }, 60_000);
-
-    beforeEach(async () => {
-      context = await browser.newContext({ viewport: { width: 1000, height: 800 } });
-      context.setDefaultTimeout(5_000);
-      page = await context.newPage();
-      errors = [];
-      page.on('pageerror', (e) => errors.push(e.message));
-      await page.route(`${DEV}/**`, (route) => route.fulfill({ contentType: 'image/png', body: PNG }));
-      await page.route(`${SITE}/**`, (route) =>
-        new URL(route.request().url()).pathname === '/app.js'
-          ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-          : route.fulfill({
-              contentType: 'text/html; charset=utf-8',
-              body: `<!doctype html><meta charset="utf-8"><style>@layer tokens, reset, base, primitives, layout, components;\n${CSS}</style><body><aside class="dock" style="width: 340px; height: 760px; overflow: auto"><div id="dock-panel-inspect"><div id="root"></div></div></aside><script>${BRIDGE}window.home = ${JSON.stringify(HOME)};window.__theme = ${THEME};</script><script src="/app.js"></script></body>`
-            })
-      );
-    });
-    afterEach(async () => {
-      await context?.close();
-      expect(errors).toEqual([]);
-    });
-
-    /** Start the app afresh (a restart: nothing of the last run is left in the page) and open the project. */
-    const launch = async (start: ImageValue, local: Record<string, unknown> = {}) => {
-      await page.goto(`${SITE}/`);
-      await page.evaluate(([s, v, l]) => (globalThis as unknown as { image(s: unknown, v: unknown, l: unknown): void }).image(s, v, l), [
-        library() as unknown,
-        start,
-        local
-      ] as const);
-    };
-    const settled = () => page.evaluate<ImageValue>('window.value()');
-    const lastSave = () => page.evaluate<Record<string, unknown>>("window.saves.filter((s) => 'carriedAlts' in s).at(-1)");
-    const stillFits = () => page.getByRole('button', { name: 'It still fits' });
-    const replaced: ImageValue = { assetId: 'landscape', alt: WORDS };
-
-    /** Replace the photo with the landscape, which has no description of its own, and leave the question unanswered. */
-    async function replaceAndQuit() {
-      await launch({ assetId: 'hero', alt: WORDS });
-      await page.getByRole('button', { name: 'Change…', exact: true }).click();
-      await page
-        .locator('.insp-image-pop [role="option"]', { hasText: 'Landscape' })
-        .or(page.getByRole('option', { name: /^Landscape/ }))
-        .first()
-        .click();
-      await expect.poll(settled).toEqual(replaced);
-      await expect.poll(() => stillFits().count()).toBe(1);
-      const saved = await lastSave();
-      expect(saved).toEqual({ carriedAlts: [{ field: HOME, ...replaced }] });
-      return saved;
-    }
-
-    it('asks again after a restart, and not once the kept words are confirmed', async () => {
-      const saved = await replaceAndQuit();
-      await launch(replaced, saved);
-      await expect.poll(() => stillFits().count()).toBe(1);
-      expect(await page.locator('.insp-check').count()).toBeGreaterThan(0);
-      await stillFits().click();
-      await expect.poll(() => stillFits().count()).toBe(0);
-      const checked = await lastSave();
-      expect(checked).toEqual({ carriedAlts: [] });
-      await launch(replaced, checked);
-      expect(await page.getByRole('textbox', { name: 'Alt text' }).inputValue()).toBe(WORDS);
-      expect(await stillFits().count()).toBe(0);
-    });
-
-    it('lets the question go when the words are edited after a restart', async () => {
-      const saved = await replaceAndQuit();
-      await launch(replaced, saved);
-      await expect.poll(() => stillFits().count()).toBe(1);
-      await page.getByRole('textbox', { name: 'Alt text' }).fill('A green valley under morning mist');
-      await page.getByRole('textbox', { name: 'Alt text' }).blur();
-      await expect.poll(() => stillFits().count()).toBe(0);
-      await launch({ ...replaced, alt: 'A green valley under morning mist' }, await lastSave());
-      expect(await stillFits().count()).toBe(0);
-    });
-
-    it('asks nothing of the picture an Undo of the replacement put back', async () => {
-      const saved = await replaceAndQuit();
-      await launch({ assetId: 'hero', alt: WORDS }, saved);
-      expect(await page.getByRole('textbox', { name: 'Alt text' }).inputValue()).toBe(WORDS);
-      expect(await stillFits().count()).toBe(0);
-      expect(await page.locator('.insp-check').count()).toBe(0);
-    });
+  function library(): ProjectState {
+    const state = project();
+    state.assets.assets.landscape = { ...state.assets.assets.hero, id: 'landscape', name: 'Landscape', hash: 'landscape' } as AssetRecord;
+    return state;
   }
-);
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 120_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+
+  beforeEach(async () => {
+    context = await browser.newContext({ viewport: { width: 1000, height: 800 } });
+    context.setDefaultTimeout(5_000);
+    page = await context.newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${DEV}/**`, (route) => route.fulfill({ contentType: 'image/png', body: PNG }));
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>@layer tokens, reset, base, primitives, layout, components;\n${CSS}</style><body><aside class="dock" style="width: 340px; height: 760px; overflow: auto"><div id="dock-panel-inspect"><div id="root"></div></div></aside><script>${BRIDGE}window.home = ${JSON.stringify(HOME)};window.__theme = ${THEME};</script><script src="/app.js"></script></body>`
+          })
+    );
+  });
+  afterEach(async () => {
+    await context?.close();
+    expect(errors).toEqual([]);
+  });
+
+  /** Start the app afresh (a restart: nothing of the last run is left in the page) and open the project. */
+  const launch = async (start: ImageValue, local: Record<string, unknown> = {}) => {
+    await page.goto(`${SITE}/`);
+    await page.evaluate(([s, v, l]) => (globalThis as unknown as { image(s: unknown, v: unknown, l: unknown): void }).image(s, v, l), [
+      library() as unknown,
+      start,
+      local
+    ] as const);
+  };
+  const settled = () => page.evaluate<ImageValue>('window.value()');
+  const lastSave = () => page.evaluate<Record<string, unknown>>("window.saves.filter((s) => 'carriedAlts' in s).at(-1)");
+  const stillFits = () => page.getByRole('button', { name: 'It still fits' });
+  const replaced: ImageValue = { assetId: 'landscape', alt: WORDS };
+
+  /** Replace the photo with the landscape, which has no description of its own, and leave the question unanswered. */
+  async function replaceAndQuit() {
+    await launch({ assetId: 'hero', alt: WORDS });
+    await page.getByRole('button', { name: 'Change…', exact: true }).click();
+    await page
+      .locator('.insp-image-pop [role="option"]', { hasText: 'Landscape' })
+      .or(page.getByRole('option', { name: /^Landscape/ }))
+      .first()
+      .click();
+    await expect.poll(settled).toEqual(replaced);
+    await expect.poll(() => stillFits().count()).toBe(1);
+    const saved = await lastSave();
+    expect(saved).toEqual({ carriedAlts: [{ field: HOME, ...replaced }] });
+    return saved;
+  }
+
+  it('asks again after a restart, and not once the kept words are confirmed', async () => {
+    const saved = await replaceAndQuit();
+    await launch(replaced, saved);
+    await expect.poll(() => stillFits().count()).toBe(1);
+    expect(await page.locator('.insp-check').count()).toBeGreaterThan(0);
+    await stillFits().click();
+    await expect.poll(() => stillFits().count()).toBe(0);
+    const checked = await lastSave();
+    expect(checked).toEqual({ carriedAlts: [] });
+    await launch(replaced, checked);
+    expect(await page.getByRole('textbox', { name: 'Alt text' }).inputValue()).toBe(WORDS);
+    expect(await stillFits().count()).toBe(0);
+  });
+
+  it('lets the question go when the words are edited after a restart', async () => {
+    const saved = await replaceAndQuit();
+    await launch(replaced, saved);
+    await expect.poll(() => stillFits().count()).toBe(1);
+    await page.getByRole('textbox', { name: 'Alt text' }).fill('A green valley under morning mist');
+    await page.getByRole('textbox', { name: 'Alt text' }).blur();
+    await expect.poll(() => stillFits().count()).toBe(0);
+    await launch({ ...replaced, alt: 'A green valley under morning mist' }, await lastSave());
+    expect(await stillFits().count()).toBe(0);
+  });
+
+  it('asks nothing of the picture an Undo of the replacement put back', async () => {
+    const saved = await replaceAndQuit();
+    await launch({ assetId: 'hero', alt: WORDS }, saved);
+    expect(await page.getByRole('textbox', { name: 'Alt text' }).inputValue()).toBe(WORDS);
+    expect(await stillFits().count()).toBe(0);
+    expect(await page.locator('.insp-check').count()).toBe(0);
+  });
+});
