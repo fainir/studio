@@ -23,7 +23,7 @@ let scope: {
   setScopeStatus(s: string): void;
   setScopeGroup(g: string): void;
   setPicked(ids: Set<string> | null): void;
-  showScopeDrafts(): void;
+  showScopeOnly(status: 'drafts' | 'scheduled'): void;
   contentListSort(s: unknown): string;
   setContentSort(s: string): void;
   contentSorts(status: string): Array<{ id: string; label: string }>;
@@ -131,8 +131,12 @@ describe('Content’s working set (#5910)', () => {
     show('posts');
     scope.setScopeQuery('kiln');
     scope.setScopeGroup('categories/news');
-    scope.showScopeDrafts();
+    scope.showScopeOnly('drafts');
     expect(now()).toEqual({ key: 'w:posts', query: '', status: 'drafts', group: '' });
+    scope.setScopeQuery('kiln');
+    scope.setScopeGroup('categories/news');
+    scope.showScopeOnly('scheduled');
+    expect(now()).toEqual({ key: 'w:posts', query: '', status: 'scheduled', group: '' });
   });
 
   it('keeps an order of its own under Scheduled, the next release first, that a whole-list sort never changes (#6009)', () => {
