@@ -2,8 +2,8 @@ import { Library } from 'lucide-react';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { isReadOnlyCollection } from '@shared/content';
 import type { MenuItem } from '../../components/ui';
-import { entryTitle, openEntryFrom, sectionOf } from '../../lib/collection-jumps';
-import type { EntryAt, FeedAt } from '../../lib/entry-source';
+import { entryTitle, openEntryFrom } from '../../lib/collection-jumps';
+import { jumpSection, type EntryAt, type FeedAt } from '../../lib/entry-source';
 import { rowMeta } from '../prop-editors/computed-list';
 
 /**
@@ -24,7 +24,7 @@ export function feedEntryItems(
       {
         label: `${verb(one)} ${entryTitle(one)}`,
         icon: <Library />,
-        onSelect: () => void openEntryFrom(one, { section: sectionOf(state, ref), item: ref })
+        onSelect: () => void openEntryFrom(one, { section: jumpSection(state, ref), item: ref })
       }
     ];
   const [first] = feed.entries;

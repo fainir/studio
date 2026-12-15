@@ -171,7 +171,7 @@ export function PartInspector({
   // The entry the selected card or row shows, when it shows one.
   const fromEntry = !everywhere ? entryAt(state, selection, templateMode && !templateMode.archive ? templateMode.entryId : null) : null;
   // And for a post feed, the entries it lists, or the one the selected card is.
-  const fromFeed = !everywhere && feedRows ? feedAt(state, selection, sample?.entryId ?? null) : null;
+  const fromFeed = !everywhere && feedRows && !fromEntry ? feedAt(state, selection, sample?.entryId ?? null) : null;
   const itemLabel = listSchema?.itemLabel.toLowerCase() ?? 'item';
   const listLabel = listSchema?.label.toLowerCase() ?? 'items';
   const itemIndex = itemId ? listItems.findIndex((x) => x.id === itemId) : -1;

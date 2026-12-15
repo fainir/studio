@@ -49,8 +49,8 @@ import { applyOps, toast, useStore } from '../store';
 import { Tooltip } from '../components/Tooltip';
 import { ChoiceField, DisclosureMark, DraftInput, Field, RequiredMark, Section, Segmented, SwitchRow } from '../components/ui';
 import { CollectionBrowsing } from './CollectionBrowsing';
-import { contentJumpsOffered, entryAddOffered, entryTitle, openEntryFrom, openSourceCollection, sectionOf } from '../lib/collection-jumps';
-import { sectionSources, shownEntryAt } from '../lib/entry-source';
+import { contentJumpsOffered, entryAddOffered, entryTitle, openEntryFrom, openSourceCollection } from '../lib/collection-jumps';
+import { jumpSection, sectionSources, shownEntryAt } from '../lib/entry-source';
 import { SORT_DIRECTION_WORDS, type SortWordsKind } from '../lib/sort-words';
 import { entryNounLower, isReadOnlyCollection, pluralNoun } from '@shared/content';
 import './PropEditors.css';
@@ -1576,7 +1576,7 @@ export function EntrySourceNote({ state, selection }: { state: ProjectState; sel
         <button
           type="button"
           className="btn btn-sm insp-inline-btn"
-          onClick={() => void openEntryFrom(at, { section: sectionOf(state, selection), item: selection })}
+          onClick={() => void openEntryFrom(at, { section: jumpSection(state, selection), item: selection })}
         >
           {synced ? 'View' : 'Edit'} {title}
         </button>

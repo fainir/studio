@@ -298,15 +298,10 @@ export function feedAt(state: ProjectState, ref: ElementRef | null | undefined, 
   const layout = ref.owner.kind === 'template';
   if (layout && !(sample && sampleQuery(state, ref.owner.id, sample, node.id, def.properties))) return null;
   const props = node.props as Record<string, unknown>;
-  const rows = placedFeedRows(
-    state,
-    schema,
-    ref.owner,
-    def.properties,
-    props,
-    layout ? { entryId: sample, nodeId: node.id } : undefined,
-    node.id
-  );
+  // Connected to a collection, it shows what the connection finds in place of its own feed.
+  const rows =
+    connectedListItems(state, def, node, prop!, placeOf(ref.owner, sample)) ??
+    placedFeedRows(state, schema, ref.owner, def.properties, props, layout ? { entryId: sample, nodeId: node.id } : undefined, node.id);
   const entries = rows.flatMap((row) => {
     const found = findEntry(state, String(row.id));
     return found ? [{ ...found, date: String(row.dateLabel ?? ''), byline: String(row.byline ?? '') }] : [];
@@ -320,6 +315,10 @@ export function feedAt(state: ProjectState, ref: ElementRef | null | undefined, 
 /** The one entry a selected element shows: an item of a connected list or loop, or a feed's card (entryAt, feedAt). */
 export const shownEntryAt = (state: ProjectState, ref: ElementRef | null | undefined, sample: string | null = null): EntryAt | null =>
   entryAt(state, ref, sample) ?? feedAt(state, ref, sample)?.one ?? null;
+
+/** What Back falls back to from an element that shows an entry: its section, or the part itself when it names no one item. */
+export const jumpSection = (state: ProjectState, ref: ElementRef): ElementRef =>
+  ref.partId && !ref.itemPath?.length ? ref : sectionOf(state, ref);
 
 /** The section an element is in, in its owner's tree: the placement it is part of, or the tree's top-level node above it. */
 export function sectionOf(state: ProjectState, ref: ElementRef): ElementRef {

@@ -374,7 +374,7 @@ export function codePartShowsList(source: string, partId: string, list: string, 
     // The list under another name (`items: rows = []`).
     for (const m of script.matchAll(new RegExp(`(?<=[{,]\\s*)${list.replace(/\$/g, '\\$')}\\s*:\\s*([A-Za-z_$][\\w$]*)(?=\\s*[=,}])`, 'g')))
       names.push({ name: m[1], from: -1, to: source.length, traced: true });
-    for (const m of script.matchAll(/(?<![\w$.])(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=(?!=)/g)) {
+    for (const m of script.matchAll(/(?<![\w$.])(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;]+)?=(?![=>])/g)) {
       const start = m.index + m[0].length;
       const to = { name: m[1], from: -1, to: source.length, traced: false };
       names.push(to);
@@ -386,6 +386,7 @@ export function codePartShowsList(source: string, partId: string, list: string, 
   const open: SourceBlock[] = [];
   /** Where an item is read: each a field of one, or a snippet that reads one handed it. */
   const reads: Array<{ at: number; of: SourceName }> = [];
+  const takesField = (taken: string) => commaParts(taken).some((f) => fields.includes(/^\s*([\w$]*)/.exec(f)![1]));
   for (const m of markup.matchAll(/\{\s*(#each|#snippet|\/each|\/snippet|@const|@render)(?![\w$])/g)) {
     const end = expressionEnd(markup, m.index);
     const inner = markup.slice(m.index + m[0].length, end - 1).trim();
@@ -409,24 +410,30 @@ export function codePartShowsList(source: string, partId: string, list: string, 
         const name = /^[A-Za-z_$][\w$]*/.exec(each[2])?.[0];
         const to = bind(name ?? '', block, end);
         values.push({ to, text: each[1], at: m.index });
-        if (taken !== undefined && commaParts(taken).some((f) => fields.includes(/^\s*([\w$]*)/.exec(f)![1])))
-          reads.push({ at: end, of: to });
+        if (taken !== undefined && takesField(taken)) reads.push({ at: end, of: to });
       } else if (snippet) {
         block.snippet = snippet[1];
         block.params = commaParts(snippet[2]).map((p) => bind(/^\s*([A-Za-z_$][\w$]*)/.exec(p)?.[1] ?? '', block, end));
       }
     } else if (m[1] === '@const') {
-      const made = /^([A-Za-z_$][\w$]*)\s*=([\s\S]*)$/.exec(inner);
-      if (made) values.push({ to: bind(made[1], open.at(-1), end), text: made[2], at: m.index });
+      const made = /^([A-Za-z_$][\w$]*|\{[^}]*\})\s*(?::[^=;]+)?=([\s\S]*)$/.exec(inner);
+      if (made) {
+        const to = bind(made[1], open.at(-1), end);
+        values.push({ to, text: made[2], at: m.index });
+        if (made[1][0] === '{' && takesField(made[1].slice(1, -1))) reads.push({ at: end, of: to });
+      }
     } else {
       const call = /^([A-Za-z_$][\w$]*)\s*(?:\?\.)?\(([\s\S]*)\)$/.exec(inner);
       if (call) renders.push({ at: m.index, name: call[1], args: commaParts(call[2]) });
     }
   }
   /** What `name` is at a place in the source: the nearest one around it. */
+  const byName = new Map<string, SourceName[]>();
+  for (const n of names) byName.set(n.name, [...(byName.get(n.name) ?? []), n]);
   const named = (name: string, at: number): SourceName | undefined =>
-    names
-      .filter((n) => n.name === name && at >= n.from && at < n.to)
+    byName
+      .get(name)
+      ?.filter((n) => at >= n.from && at < n.to)
       .sort((a, b) => b.from - a.from || Number(b.traced) - Number(a.traced))[0];
   const tracedIn = (text: string, at: number): SourceName | undefined => {
     for (const [word] of text.matchAll(IDENT)) {
@@ -440,16 +447,26 @@ export function codePartShowsList(source: string, partId: string, list: string, 
     const trace = (n: SourceName | undefined) => {
       if (n && !n.traced) more = n.traced = true;
     };
-    for (const v of values) if (!v.to.traced && tracedIn(v.text, v.at)) trace(v.to);
+    // Made into something else (`entries.map((e) => e.category)`), they are its labels; an item spread keeps its fields.
+    for (const v of values)
+      if (!v.to.traced && (!/\.(?:map|flatMap)\(/.test(v.text) || /\{\s*\.\.\./.test(v.text)) && tracedIn(v.text, v.at)) trace(v.to);
     for (const r of renders)
       r.args.forEach((arg, i) => {
         if (tracedIn(arg, r.at)) for (const b of blocks) if (b.snippet === r.name) trace(b.params[i]);
       });
   }
-  const field = new RegExp(`(?<![\\w$.])([A-Za-z_$][\\w$]*)(?:\\[[^\\]]*\\])?\\??\\.(?:${fields.join('|')})(?![\\w$])`, 'g');
-  for (const m of fields.length ? markup.matchAll(field) : []) {
-    const of = named(m[1], m.index);
-    if (of?.traced) reads.push({ at: m.index, of });
+  const field = new RegExp(
+    `(?<![\\w$.])([A-Za-z_$][\\w$]*)(?:\\[[^\\]]*\\])?(?:\\??\\.(?:${fields.join('|')})(?![\\w$])|(?:\\?\\.)?\\[\\s*(['"])(?:${fields.join('|')})\\2\\s*\\])`,
+    'g'
+  );
+  // Read in an expression alone: the same words in plain text are only words.
+  for (let i = fields.length ? markup.indexOf('{') : -1; i >= 0;) {
+    const end = expressionEnd(markup, i);
+    for (const m of markup.slice(i, end).matchAll(field)) {
+      const of = named(m[1], i + m.index);
+      if (of?.traced) reads.push({ at: i + m.index, of });
+    }
+    i = markup.indexOf('{', end);
   }
   // A block drawn for an item: one that reads the item it is given, or hands it to a snippet that does.
   const handed = new Set<unknown>();
@@ -466,12 +483,17 @@ export function codePartShowsList(source: string, partId: string, list: string, 
       for (const of of given) reads.push({ at: r.at, of });
     }
   }
-  // Where the markup shows items: each read, and each snippet drawn that shows some (`{@render list()}`).
+  // Where the markup shows items: each read, and each snippet drawn that shows some of its own accord (`{@render list()}`).
+  // One that shows what it is handed shows them only where it is handed one, which is a read already.
   const shown = new Set(reads.map((r) => r.at));
-  for (let size = -1; size !== shown.size;) {
-    size = shown.size;
+  const ownAccord = new Set(reads.filter((r) => !r.of.block?.snippet).map((r) => r.at));
+  for (let size = -1; size !== ownAccord.size;) {
+    size = ownAccord.size;
     for (const r of renders)
-      if (blocks.some((b) => b.snippet === r.name && [...shown].some((at) => at >= b.from && at < b.to))) shown.add(r.at);
+      if (blocks.some((b) => b.snippet === r.name && [...ownAccord].some((at) => at >= b.from && at < b.to))) {
+        shown.add(r.at);
+        ownAccord.add(r.at);
+      }
   }
   return tags.some(
     (tag, i) =>

@@ -12,7 +12,7 @@ import type { ElementRef, InstanceNode, OwnerRef, ProjectState } from '@shared/t
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { codePartShowsList } from '@shared/code-text';
-import { entryAt, feedAt, returnTarget, shownEntryAt } from '../../src/renderer/src/lib/entry-source';
+import { entryAt, feedAt, jumpSection, returnTarget, shownEntryAt } from '../../src/renderer/src/lib/entry-source';
 import { addEntryList } from './fixtures/entry-list-design';
 
 // The style controls read the device's color scheme, which a render without a browser has none of.
@@ -28,6 +28,7 @@ let store: {
 };
 let codePart: { CodePartInspector: unknown };
 let partPanel: { PartInspector: unknown };
+let jumps: { jumpOrigin: (s: unknown, from: { section: ElementRef; item?: ElementRef }) => unknown };
 let menu: {
   feedEntryItems: (s: ProjectState, ref: ElementRef, feed: unknown, followOn: (items: Item[], label: string) => void) => Item[];
 };
@@ -43,6 +44,7 @@ beforeAll(async () => {
   store = await load('../../src/renderer/src/store');
   codePart = await load('../../src/renderer/src/panels/inspector/code-part');
   partPanel = await load('../../src/renderer/src/panels/inspector/part');
+  jumps = await load('../../src/renderer/src/lib/collection-jumps');
   menu = await load('../../src/renderer/src/panels/canvas/feed-entry-items');
 });
 
@@ -124,6 +126,14 @@ describe('the entries a selected part of a post feed shows', () => {
     expect(feedAt(pinned.s, pinned.part('cardImage'))!.one?.entry.title).toBe('Oak table');
   });
 
+  it('are the ones a connection finds, in place of the list’s own feed', () => {
+    const { s, part, owner, nodeId } = placed('blog.posts', { count: 2 });
+    (s.pages[owner.id].nodes[nodeId] as InstanceNode).listSources = {
+      items: { query: { collectionId: 'posts', sort: [{ field: 'title' }], limit: 3 }, fields: { title: 'title' } }
+    } as never;
+    expect(titles(s, part('cardTitle'))).toEqual(['Clay house', 'Hand-Thrown', 'Oak table']);
+  });
+
   it('are told in a layout only for the entry it is shown on, which the list leaves out', () => {
     const { s, part, nodeId, owner } = placed('blog.posts', { count: 2 });
     const layout: OwnerRef = { kind: 'template', id: 'posts' };
@@ -193,6 +203,11 @@ describe('the ways to them', () => {
     expect(returnTarget(s, { opening: '', view, section: ref })).toEqual(ref);
     expect(returnTarget(s, { opening: '', view, section, item: { ref, entryId: 'en_reed' } })).toEqual(ref);
     expect(returnTarget(s, { opening: '', view, section, item: { ref, entryId: 'en_oak' } })).toEqual(section);
+    // Another post taking the lead leaves the title selected, not the whole section; a picked card's section stands in.
+    expect(jumpSection(s, ref)).toEqual(ref);
+    expect(jumpSection(s, { ...ref, itemPath: ['en_reed'] })).toEqual(section);
+    store.setState({ snapshot: { state: s, workspaceKey: 'w', revision: 1 }, pageId: owner.id, templateMode: null, leftTab: 'layers' });
+    expect(jumps.jumpOrigin(store.getState(), { section: ref, item: ref })).toMatchObject({ item: { ref, entryId: 'en_reed' } });
   });
 });
 
@@ -224,5 +239,26 @@ describe('reading which parts of a code component show a list', () => {
 {#each items as { title, image }, i}<p class={so_o?.story}>{title}</p>{/each}`;
     expect(shows(source, 'person')).toBe(false);
     expect(shows(source, 'story')).toBe(true);
+    // A snippet both lists draw their cards with shows posts only where it is handed one.
+    const shared = `<script>let { items = [], people = [], so_o } = $props();</script>
+{#snippet card(row)}<h3>{row.title}</h3>{/snippet}
+<div class={so_o?.posts}>{#each items as post (post.id)}{@render card(post)}{/each}</div>
+<div class={so_o?.team}>{#each people as person (person.id)}{@render card(person)}{/each}</div>`;
+    expect([shows(shared, 'posts'), shows(shared, 'team')]).toEqual([true, false]);
+  });
+
+  it('reads no item in plain text, nor in labels made from the items', () => {
+    const source = `<script>let { items = [], so_o } = $props();
+const groups = $derived([...new Set(items.map((i) => i.category))].map((title) => ({ title })));</script>
+<h2 class={so_o?.heading} title="The items.title field">News</h2>
+{#each groups as group (group.title)}<button class={so_o?.filter}>{group.title}</button>{/each}`;
+    expect([shows(source, 'heading'), shows(source, 'filter')]).toEqual([false, false]);
+  });
+
+  it('reads an item by a quoted field, taken apart, and through a typed value', () => {
+    const list = (body: string) =>
+      `<script lang="ts">let { items = [], so_o } = $props();\nconst posts: Array<Row> = $derived(items);</script>{#each posts as post (post.id)}<p class={so_o?.title}>${body}</p>{/each}`;
+    for (const body of ["{post['title']}", '{@const { title } = post}{title}', '{post.title}'])
+      expect(shows(list(body), 'title'), body).toBe(true);
   });
 });
