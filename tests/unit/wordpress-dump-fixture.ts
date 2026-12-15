@@ -131,6 +131,15 @@ export function dumpOfSite(
       rows: posts
     },
     { name: 'postmeta', columns: cols('#meta_id #post_id meta_key meta_value'), rows: meta },
+    {
+      name: 'comments',
+      columns: cols(
+        '#comment_ID #comment_post_ID comment_author comment_author_email comment_author_IP comment_date comment_content comment_approved comment_type #comment_parent #user_id'
+      ),
+      rows: site.items
+        .flatMap((p) => Array.from({ length: p.comments ?? 0 }, () => Number(p.id)))
+        .map((id, i) => [i + 1, id, 'A reader', 'reader@example.test', '192.0.2.1', zero, 'A letter', '1', 'comment', 0, 0])
+    },
     { name: 'terms', columns: cols('#term_id name slug #term_group'), rows: terms.map((t) => [t.id, t.name, t.slug, 0]) },
     {
       name: 'term_taxonomy',

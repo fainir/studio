@@ -66,6 +66,11 @@ export interface WordPressItem {
   meta: PostMeta;
   /** The values of each meta key it keeps more than once (#6204), in order: `meta` holds only the first of each. */
   metaRows?: MetaRows;
+  /**
+   * How many comments its readers could see under it (#6284, publicComments), absent for none: the count alone, never
+   * who wrote them, what they say, or how many wait for moderation.
+   */
+  comments?: number;
   /** An attachment's file, by its address on the old site. */
   attachmentUrl?: string;
   /** An attachment's file type (`image/jpeg`), when the source says. */
@@ -176,6 +181,19 @@ export interface WordPressMenu {
   locations: string[];
 }
 
+/** The kinds of comment people write: an ordinary one, by its older blank type too, and a WooCommerce product's review. */
+const READER_COMMENTS: ReadonlySet<string> = new Set(['', 'comment', 'review']);
+
+/**
+ * Whether a comment is one the old site's readers saw as part of a conversation (#6284): approved, and written by
+ * someone. A pingback, a trackback, a shop's private order note or any other plugin's record is none.
+ */
+export const isReaderComment = (approved: string, type: string): boolean => approved.trim() === '1' && READER_COMMENTS.has(type.trim());
+
+/** What an item keeps of its `count` readers' comments: nothing unless anyone could open the item, and so read them. */
+export const publicComments = (item: { status: string; password: boolean }, count: number): { comments?: number } =>
+  count > 0 && item.status === 'publish' && !item.password ? { comments: count } : {};
+
 export interface WordPressSite {
   /** Where WordPress itself is installed (`siteurl`), when the source says. */
   url?: string;
@@ -197,6 +215,8 @@ export interface WordPressSite {
    * engines may list each item and its canonical address are not known.
    */
   aioseoUnread?: true;
+  /** A database whose comments could not be read in full, or that holds no table of them (#6284): how many each item has is not known. */
+  commentsUnread?: true;
   /** Every item, in the site's order. A conversion may consume them (wordpressSource's `consume`). */
   items: WordPressItem[];
   terms: WordPressTerm[];

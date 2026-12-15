@@ -54,6 +54,7 @@ import type { SiteKeeping } from '../posts-import/wxr';
 import { isParkedRedirect, redirectRecords } from '@shared/redirects';
 import {
   checkPlan,
+  commentThreads,
   fileLinks,
   comparePageHere,
   keptPagesOf,
@@ -141,7 +142,12 @@ function unreadable(path: string, e: unknown): string {
 }
 
 /** Where an imported post or page opens from the import's result (#3779). */
-const postDestination = (p: PostImportPlan['posts'][number]): PostImportDestination => ({ kind: 'post', id: p.entryId, title: p.title });
+const postDestination = (p: PostImportPlan['posts'][number]): PostImportDestination => ({
+  kind: 'post',
+  id: p.entryId,
+  ...(p.collectionId ? { collectionId: p.collectionId } : {}),
+  title: p.title
+});
 
 /**
  * A page also says where it is, the address it had and what it took the place of, so the result can confirm the review's
@@ -2353,6 +2359,16 @@ export class PostsImport {
               }))
             ].filter((c) => c.notes.length);
             return checks.length ? { checks } : {};
+          })(),
+          // Whose readers' comments stayed on the old site (#6284), to go back for.
+          ...(() => {
+            const readerComments = commentThreads(plan).map(({ title, comments, oldPath, post, page }) => ({
+              title,
+              comments,
+              ...(oldPath ? { was: oldPath } : {}),
+              ...(post ? { at: postDestination(post) } : page ? { at: pageDestination(page, plan.mount) } : {})
+            }));
+            return readerComments.length ? { readerComments } : {};
           })(),
           redirects,
           entryId: r.entryId,

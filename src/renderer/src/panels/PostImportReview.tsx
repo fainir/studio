@@ -37,6 +37,16 @@ import { CustomFieldList, CustomFieldSampleTable } from './PostImportFields';
 import './ImportReview.css';
 import { absentTypes, absentTypesAdvice, absentTypesSaid, isFeaturedLeftNote, isPicturesNotFoundNote } from '@shared/post-import-notes';
 import { lostFiles, lostFilesAdvice } from '@shared/post-import-files';
+import {
+  approved,
+  commentedItems,
+  COMMENT_SERVICE_NOTE,
+  commentsCounted,
+  threadAddress,
+  threadItems,
+  threadLine,
+  type CommentedItem
+} from '@shared/post-import-comments';
 import { languageName } from '../lib/language-name';
 
 /** The post types a review brings, in the order it lists them (#2132). */
@@ -756,6 +766,39 @@ function OldSiteLinks({ links, site }: { links: PostImportPreview['oldSiteLinks'
   );
 }
 
+/** The posts and pages whose readers' comments stay on the old site (#6284), and what a comment service does for them. */
+function ReaderComments({ items }: { items: CommentedItem[] }) {
+  const label = `${commentsCounted(items)} ${items.length === 1 && items[0].comments === 1 ? 'is' : 'are'} not imported`;
+  const list = (
+    <>
+      <p className="import-review-what">
+        {COMMENT_SERVICE_NOTE} Keep the old site, or a copy of it, until you have saved the conversations you want. This list is in the
+        import’s results too, for you to copy.
+      </p>
+      <ul className="import-names single" data-testid="post-import-comments-list">
+        {items.map((x, i) => (
+          <li key={i}>
+            <b>{x.title}</b>
+            {x.kind === 'page' ? ' (page)' : ''}: {approved(x.comments)}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+  return items.length <= OLD_LINKS_SHOWN ? (
+    <section className="import-review-group" aria-labelledby="post-import-comments">
+      <ReviewHeading id="post-import-comments">{label}</ReviewHeading>
+      {list}
+    </section>
+  ) : (
+    <div id="post-import-comments">
+      <ReviewDisclosure className="import-review-group" summary={label}>
+        {list}
+      </ReviewDisclosure>
+    </div>
+  );
+}
+
 /** The old archive addresses that can't keep working, by why: every one of a collection without archives has one reason. */
 /**
  * What the review says of the later pages of the old posts page and archives an import keeps (#6286): each goes to the
@@ -1339,6 +1382,23 @@ export function PostImportReviewModal({
   const drafts = fresh.filter((p) => p.draft).length;
   // Kept as drafts here for a reason, each said in its row: from WordPress, only those published on the old site (#3646).
   const heldBack = fresh.filter((p) => p.draft && (preview.kind === 'wordpress' ? p.wasLive : p.draftReason)).length;
+  const fromSource =
+    preview.kind === 'markdown' || preview.kind === 'static-site'
+      ? 'the folder'
+      : preview.kind === 'web-page'
+        ? 'the page'
+        : preview.dump
+          ? 'the database dump'
+          : preview.backup
+            ? 'the backup'
+            : 'the export';
+  // The posts and pages this way of importing brings whose readers' comments stay on the old site (#6284).
+  const commented = commentedItems(preview, {
+    post: (p) => !!updating && !p.unread && !isKept(p),
+    page: (p) => !!updating && !p.unread && !p.kept && !isPageKept(p)
+  });
+  // A database that doesn't say how many there are: said while anything that may have had some comes in.
+  const commentsUnknown = !!preview.readerComments?.unknown && n + updates + newPages.length + pageUpdates > 0;
   const problems = chosen.problems;
   const blocked = problems.length > 0;
   // All that stops it is that its post types are still to be chosen (#6143): a choice offered, never told as a failure.
@@ -1690,6 +1750,8 @@ export function PostImportReviewModal({
       r.pages?.length ||
       r.pictureIssues?.length ||
       r.redirects ||
+      r.readerComments ||
+      commentsUnknown ||
       r.siteFiles ||
       ((preview.kind === 'static-site' || preview.kind === 'web-page') && preview.skipped.length)
     );
@@ -1864,6 +1926,7 @@ export function PostImportReviewModal({
       }))
       .filter((c) => c.notes.length);
     const redirectCount = done.redirects ?? 0;
+    const threads = done.readerComments ?? [];
     // A website's own files that came into Assets or could not, and what its import left out (#4562).
     const siteAdded = done.siteFiles?.added ?? [];
     const siteFailed = done.siteFiles?.failed ?? [];
@@ -1874,8 +1937,10 @@ export function PostImportReviewModal({
      */
     const go = async (to: PostImportDestination | 'redirects') => {
       if (getState().snapshot?.workspaceKey !== opening) return close();
+      // A post in another language may be in that language's own collection (#6313).
+      const postIn = (to !== 'redirects' && to.collectionId) || preview.collection.id;
       const postThere = () => {
-        const entries = getState().snapshot?.state.collections[preview.collection.id]?.entries;
+        const entries = getState().snapshot?.state.collections[postIn]?.entries;
         return !!entries && Object.hasOwn(entries, to === 'redirects' ? '' : to.id);
       };
       if (to === 'redirects') {
@@ -1901,7 +1966,7 @@ export function PostImportReviewModal({
       if (!saved) return toast('The entry you are writing has a change that is not saved yet. See the note beside it.', 'error');
       if (!postThere()) return toast('That post is no longer on the site.', 'info');
       close();
-      setState({ leftTab: 'posts', post: { collectionId: preview.collection.id, entryId: to.id }, postView: 'write', postReveal: null });
+      setState({ leftTab: 'posts', post: { collectionId: postIn, entryId: to.id }, postView: 'write', postReveal: null });
     };
     const titled = (d: PostImportDestination) => d.title.trim() || (d.kind === 'page' ? 'Untitled page' : 'Untitled post');
     const openButton = (d: PostImportDestination, label?: string) => (
@@ -2002,7 +2067,9 @@ export function PostImportReviewModal({
             ),
             ...leftGroups.map((g) => `${g.file} (${placesSaid(g)}): ${g.problem}. ${g.ref}`),
             // Then what else to check, a post or page to a line (#5953).
-            ...checksLeft.map((c) => `${titled(c)}: ${c.notes.join(' ')}`)
+            ...checksLeft.map((c) => `${titled(c)}: ${c.notes.join(' ')}`),
+            // And each conversation left on the old site, with where it is there (#6284).
+            ...threads.map((t) => threadLine(t, preview.site))
           ].join('\n')
         )
         .then(
@@ -2045,7 +2112,7 @@ export function PostImportReviewModal({
                   : ''}
             </span>
             {copied === 'no' && <span className="post-import-copy-failed">Could not copy: select the list and copy it.</span>}
-            {(pictureLoss || checksLeft.length > 0) && (
+            {(pictureLoss || checksLeft.length > 0 || threads.length > 0) && (
               <button className="btn post-import-copy" onClick={copyList} data-testid="post-import-copy-list">
                 {copied === 'yes' ? 'Copied' : 'Copy list'}
               </button>
@@ -2182,6 +2249,41 @@ export function PostImportReviewModal({
                 )
               )}
             </ul>
+          </section>
+        )}
+        {(threads.length > 0 || commentsUnknown) && (
+          <section className="import-review-group" aria-labelledby="post-import-comments-done" data-testid="post-import-comments-done">
+            <ReviewHeading id="post-import-comments-done">
+              {threads.length ? `${commentsCounted(threadItems(threads))} not imported` : 'Reader comments not imported'}
+            </ReviewHeading>
+            <p className="import-result-steps">
+              {threads.length ? '' : `How many there were isn’t known, as ${fromSource} has no complete table of comments. `}
+              {COMMENT_SERVICE_NOTE} Keep the old site, or a copy of it, until you have saved the conversations you want.
+            </p>
+            {threads.length > 0 && (
+              <ul className="import-review post-import-checks post-import-places">
+                {threads.map((t, i) => {
+                  const was = threadAddress(t, preview.site);
+                  return (
+                    <li key={i} className="import-review-row post-import-row post-import-place" data-testid="post-import-thread">
+                      <div className="post-import-place-text">
+                        <b>{t.title.trim() || (t.at?.kind === 'post' ? 'Untitled post' : 'Untitled page')}</b>
+                        <div className="post-import-place-note">
+                          {approved(t.comments)}
+                          {was && (
+                            <>
+                              {' at '}
+                              <span className="mono">{was}</span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                      {t.at && openButton(t.at, `Open ${titled(t.at)}, whose comments were not imported`)}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </section>
         )}
         {postsLacking.length > 0 && (
@@ -2371,16 +2473,6 @@ export function PostImportReviewModal({
   const lossWhere = updatedNames(lossIn.posts, lossIn.pages);
   const missingLabel = `${plural(lostCount, 'picture', 'pictures')} ${blocked ? 'would be' : 'will be'} left out${lossWhere ? ` of ${lossWhere}` : ''}`;
   const unread = already.filter((p) => p.unread).length;
-  const fromSource =
-    preview.kind === 'markdown' || preview.kind === 'static-site'
-      ? 'the folder'
-      : preview.kind === 'web-page'
-        ? 'the page'
-        : preview.dump
-          ? 'the database dump'
-          : preview.backup
-            ? 'the backup'
-            : 'the export';
   const here = `${plural(already.length, 'post is', 'posts are')} already in the project`;
   const leftAs = (k: number) => `left as ${k === 1 ? 'it is' : 'they are'}`;
   // The posts and pages already here go the same way (#2276).
@@ -2624,7 +2716,7 @@ export function PostImportReviewModal({
     <>
       {routine.length > 0 &&
         (() => {
-          const label = `${plural(routine.length, toCheck.length ? 'other new post comes' : already.length ? 'new post comes' : 'post comes', toCheck.length ? 'other new posts come' : already.length ? 'new posts come' : 'posts come')} in as ${routine.length === 1 ? 'it is' : 'they are'}`;
+          const label = `${plural(routine.length, toCheck.length ? 'other new post comes' : already.length ? 'new post comes' : 'post comes', toCheck.length ? 'other new posts come' : already.length ? 'new posts come' : 'posts come')} in as ${routine.length === 1 ? 'it is' : 'they are'}${routine.some((p) => p.comments) ? ', without reader comments' : ''}`;
           const list = <PlainPosts posts={routine} language={language} />;
           return routine.length > ROUTINE_SHOWN ? (
             <ReviewDisclosure className="import-review-group" summary={label} testId="post-import-routine">
@@ -2640,7 +2732,7 @@ export function PostImportReviewModal({
       {routinePages.length > 0 &&
         (() => {
           const other = routinePages.length < newPages.length;
-          const label = `${plural(routinePages.length, other ? 'other page comes' : 'page comes', other ? 'other pages come' : 'pages come')} in as ${routinePages.length === 1 ? 'it is' : 'they are'}`;
+          const label = `${plural(routinePages.length, other ? 'other page comes' : 'page comes', other ? 'other pages come' : 'pages come')} in as ${routinePages.length === 1 ? 'it is' : 'they are'}${routinePages.some((p) => p.comments) ? ', without reader comments' : ''}`;
           const list = <PlainPages pages={routinePages} />;
           return routinePages.length > ROUTINE_SHOWN ? (
             <ReviewDisclosure className="import-review-group" summary={label} testId="post-import-pages-routine">
@@ -4229,6 +4321,22 @@ export function PostImportReviewModal({
                 )}
               </>
             ],
+            // The readers' conversations, which no import brings (#6284).
+            (commented.length > 0 || commentsUnknown) && [
+              'Reader comments',
+              <span data-testid="post-import-comments-count">
+                {commentsUnknown ? (
+                  `None are imported. How many there are isn’t known, as ${fromSource} has no complete table of comments.`
+                ) : (
+                  <>
+                    <span className="import-summary-loss">
+                      {jump('post-import-comments', `${commentsCounted(commented)} not imported`, 'go to the list')}
+                    </span>
+                    . Comments still waiting for approval are not imported or counted.
+                  </>
+                )}
+              </span>
+            ],
             // Each reason as the reader gave it: one may cover several items, so they are listed rather than counted.
             preview.skipped.length > 0 && [
               'Not imported',
@@ -4295,6 +4403,7 @@ export function PostImportReviewModal({
       {picturesSection}
       {menuLater && menuGroup}
       {filesSection}
+      {commented.length > 0 && <ReaderComments items={commented} />}
       {chosen.oldSiteLinks.length > 0 && <OldSiteLinks links={chosen.oldSiteLinks} site={preview.site} />}
       {skippedLong && (
         <ReviewDisclosure className="import-review-group" summary="What is not imported, item by item">
