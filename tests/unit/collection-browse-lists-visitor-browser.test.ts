@@ -379,6 +379,11 @@ describe.skipIf(!browserInstalled)('listings and a designed index for a visitor'
       await expect.poll(() => titles()).toEqual(['Reef View', 'Café Corner', 'Dune House']);
       // The index's address names the view, as the ready-made cards' does (#1895).
       await expect.poll(() => new URL(page.url()).search).toBe('?browse.terms.region=north');
+      // Printed, the line stays with the heading while the band holding the button is left out (#6526).
+      await page.emulateMedia({ media: 'print' });
+      expect(await page.getByText('3 of 4 matches shown').isVisible()).toBe(true);
+      expect(await page.locator('.so-browse__more-band').isVisible()).toBe(false);
+      await page.emulateMedia({ media: 'screen' });
       await page.getByRole('button', { name: 'Show more' }).click();
       await expect.poll(() => titles()).toEqual(['Reef View', 'Café Corner', 'Dune House', 'Cliff Cottage']);
       await expect(page.evaluate('document.activeElement.textContent')).resolves.toBe('Cliff Cottage');
