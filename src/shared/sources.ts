@@ -1162,7 +1162,11 @@ export function withdrawalText(w: Pick<SourceWithdrawal, 'removal' | 'entries' |
 }
 
 /** Why a sync that found no records changed nothing (#6231), for whoever is not asked about it. */
-export const withdrawalMessage = (name: string, w: Pick<SourceWithdrawal, 'removal' | 'entries'>, collection: string): string =>
+export const withdrawalMessage = (
+  name: string,
+  w: Pick<SourceWithdrawal, 'removal' | 'entries' | 'published'>,
+  collection: string
+): string =>
   `“${name}” was not synced: it sent no records, which would ${withdrawalText(w, collection)}. The collection was left as it is.`;
 
 /** How long after a sync from the editor asked its source before it may be synced from the editor again (#4558). */
