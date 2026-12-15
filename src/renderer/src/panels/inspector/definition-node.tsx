@@ -729,10 +729,10 @@ export function DefinitionNodeInspector({
                     ...along
                   ],
                   styleLabel(state, property, refTo(owner, node.id), undefined, restore ?? value, inState),
-                  along.length
+                  along.ops.length
                     ? undefined
                     : styleKey(property, `${def.id}:${node.id}:${styleScopeKey(scope, inState)}:${property}`, restore ?? value, opts),
-                  expectedRevision
+                  expectedRevision ?? along.revision
                 );
               })}
               onSetMany={(changes, doing) =>

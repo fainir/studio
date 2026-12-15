@@ -43,7 +43,8 @@ export const styleKey = (property: string, key: string, value?: StyleValue | nul
 /**
  * The edits an element's own style change brings with it, planned on the project as it is now: column sizes for all
  * sizes on a split whose columns span its tracks clear those spans, so the columns sit side by side one to a track
- * (#6505). Saved in the same batch, they are one change and one Undo.
+ * (#6505). Saved in the same batch, they are one change and one Undo, sent with the revision they were planned on so
+ * an edit landing first (a column moved away) refuses them rather than clearing a span somewhere else.
  */
 export function styleChangesWith(
   owner: OwnerRef,
@@ -52,10 +53,11 @@ export function styleChangesWith(
   property: string,
   value: StyleValue | null,
   inState?: StyleState
-): EditOperation[] {
-  const state = getState().snapshot?.state;
-  if (!state || inState || scope !== 'base' || property !== 'gridTemplate') return [];
-  return columnSizesOps(state, owner, nodeId, value);
+): { ops: EditOperation[]; revision?: number } {
+  const snap = getState().snapshot;
+  if (!snap?.state || inState || scope !== 'base' || property !== 'gridTemplate') return { ops: [] };
+  const ops = columnSizesOps(snap.state, owner, nodeId, value);
+  return ops.length ? { ops, revision: snap.revision } : { ops };
 }
 
 /** A style change's size or container width, and its interactive state (hover, focus, pressed) when it is for one. */
