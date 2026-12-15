@@ -1476,13 +1476,24 @@ describe('source export helpers', () => {
     write(src, 'siteorigin/assets.json', JSON.stringify({ assets: { fees: state.assets.assets.fees } }));
     write(src, current, 'R1,150 fee sheet.');
     write(src, retired, 'R950 fee sheet.');
-    for (const authoring of [true, false]) {
+    const removed = async (of: ProjectState, opts: { authoring?: boolean; live?: ProjectState }) => {
       const dest = join(temp(), 'copy');
       await copyProjectSource(src, dest, { keepPrivate: true });
-      expect(await leaveOutRetiredAssets(dest, state, { authoring }), String(authoring)).toEqual([retired]);
+      const gone = await leaveOutRetiredAssets(dest, of, opts);
       expect(existsSync(join(dest, current))).toBe(true);
-      expect(existsSync(join(src, retired))).toBe(true);
-    }
+      return gone;
+    };
+    expect(await removed(state, { authoring: false })).toEqual([retired]);
+    // A backup or a duplicate is the project itself: what it names stays.
+    expect(await removed(state, {})).toEqual([]);
+    // A redirect that leads to a draft sends no one on, unless the website is built with that draft shown.
+    const drafted = { ...state, pages: { ...state.pages, [fees.id]: { ...fees, draft: true } } };
+    expect(await removed(drafted, { authoring: false })).toEqual([]);
+    expect(await removed(drafted, { authoring: false, live: state })).toEqual([retired]);
+    // Only the file spelled as the redirect has it.
+    const from = `/${retired.replace(/^static\//, '')}`;
+    const respelled = { ...state, site: { ...state.site, redirects: [{ from: from.replace('/assets/', '/Assets/'), pageId: fees.id }] } };
+    expect(await removed(respelled, { authoring: false })).toEqual([]);
   });
 
   it('finds generated files changed outside the app', async () => {
