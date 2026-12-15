@@ -245,7 +245,7 @@ export function linkRuns<S extends { link?: unknown }>(spans: S[]): Array<{ link
   const out: Array<{ link: S['link']; spans: S[] }> = [];
   for (const s of spans) {
     const last = out[out.length - 1];
-    if (last?.link && s.link && sameLink(last.link, s.link)) last.spans.push(s);
+    if (last?.link && s?.link && sameLink(last.link, s.link)) last.spans.push(s);
     else out.push({ link: s.link, spans: [s] });
   }
   return out;
@@ -1364,7 +1364,17 @@ function spansToMarkdown(spans: RichSpan[], pages: RichPages, cell = false): str
     return gap + body;
   });
   let i = 0;
+  // Code holding a bracket would end a label it is in, so it is written as a link of its own, apart from the words beside it.
+  const unlabelled = (s: RichSpan) => !!s.code && /[[\]]/.test(s.text);
   return linkRuns(spans)
+    .flatMap(({ link, spans: run }) => {
+      const parts = [{ link, spans: [run[0]] }];
+      for (let k = 1; k < run.length; k++) {
+        if (unlabelled(run[k - 1]) || unlabelled(run[k])) parts.push({ link, spans: [run[k]] });
+        else parts[parts.length - 1].spans.push(run[k]);
+      }
+      return parts;
+    })
     .map(({ link, spans: run }) => {
       const body = written.slice(i, (i += run.length)).join('');
       if (!link) return body;

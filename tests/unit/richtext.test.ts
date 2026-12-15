@@ -254,6 +254,15 @@ describe('rich text input', () => {
       expect(norm('One\n\\|Two', 'check')).toEqual([{ type: 'check', items: [[{ text: 'One' }]] }, p('Two')]);
     });
 
+    it('writes a grouped link in parts where one label would not read back (#6438)', () => {
+      const link = { type: 'url', target: 'https://example.com/' } as const;
+      // Code holding a bracket loses its own link, as it did alone, and never the words' beside it.
+      const code = p({ text: 'Use ', link }, { text: 'arr[0]', code: true, link }, { text: ' here', link });
+      const written = richTextToMarkdown([code] as unknown as RichText, s.pages);
+      expect(written.startsWith('[Use ](https://example.com/)')).toBe(true);
+      expect(written.endsWith('[ here](https://example.com/)')).toBe(true);
+    });
+
     it('reads a page ID with an anchor as that page', () => {
       expect(norm(`[the team](${about.id}#team)`)).toEqual([p({ text: 'the team', link: team })]);
       expect(norm(`[x](${about.id}#not an anchor)`)).toEqual([p(`[x](${about.id}#not an anchor)`)]);
