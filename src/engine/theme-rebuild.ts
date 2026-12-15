@@ -13,10 +13,10 @@
  * section changes (rebuild-review.ts). It counts only on a definition that is exactly one a first-party release on this
  * computer ships: no theme's name, component ID or copied declaration grants anything.
  */
-import type { ComponentDefinition } from './types';
-import { isFormDefinition } from './form-contract';
+import type { ComponentDefinition } from '@shared/types';
+import { isFormDefinition } from '@shared/form-contract';
 import { packsGeneration } from '@catalogue/index';
-import { shipsItsComponent, shippedExactly } from '@engine/shipped-copy';
+import { shipsItsComponent, shippedExactly } from './shipped-copy';
 import { declaredVerdict, type RebuildVerdict } from './rebuild-review';
 
 /**
@@ -90,7 +90,8 @@ export function rebuildExclusion(def: ComponentDefinition): string | null {
     const part = def.componentId === 'shell.footer' ? 'footer' : def.componentId === 'shell.header' ? 'header' : 'header or footer';
     return `${name} is the site’s shared ${part}, which every page shows. Make it my own builds a section of your own.`;
   }
-  const props = Object.values(def.properties ?? {});
+  // A list's or an object's fields count as the section's own do.
+  const props = Object.values(def.properties ?? {}).flatMap((p) => ('fields' in p ? [p, ...Object.values(p.fields)] : [p]));
   if (def.category === 'commerce' || props.some((p) => p.type === 'shopify'))
     return `${name} shows the store’s live products, prices and cart, which a design of your own can’t reproduce.`;
   if (isFormDefinition(def)) return `${name} sends what visitors type through the form’s service, which a design of your own can’t do.`;

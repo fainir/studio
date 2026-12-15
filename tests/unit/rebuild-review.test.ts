@@ -8,15 +8,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { ThemePack } from '@catalogue/pack';
-import type { ComponentDefinition } from '@shared/types';
+import type { ComponentDefinition, EditOperation } from '@shared/types';
 import { getTheme, listThemes, registerPacks } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { installComponent } from '@engine/install';
 import { releasedSource } from '@agent/theme-design-reference';
 import { rebuildBrief } from '@agent/theme-rebuild';
-import { REBUILD_REASON_MAX, declaredVerdict, rebuildImplementation, rebuildReviewProblems } from '@shared/rebuild-review';
-import { rebuildApplies, rebuildRefusal } from '@shared/theme-rebuild';
+import { REBUILD_REASON_MAX, declaredVerdict, rebuildImplementation, rebuildReviewProblems } from '@engine/rebuild-review';
+import { rebuildApplies, rebuildRefusal } from '@engine/theme-rebuild';
 import { rebuildReport, rebuildReviewStops, rebuildRows } from '../../scripts/packs/rebuild-reviews';
 import { restorePacks } from './fixtures/packs';
 import { declare, loadReleaseAs, realHero, writeReviewedRelease, type Declared, type HeroTheme } from './fixtures/reviewed-release';
@@ -52,6 +52,7 @@ function release(
     version,
     digest: rebuildImplementation({ ...heroOf(pack), source: `${id} ${version}` }),
     firstParty: firstParty || undefined,
+    signed: firstParty || undefined,
     components: pack.components.map((c) =>
       change({ ...c, id: `${id}.${c.componentId}`, provenance: { ...c.provenance, pack: id, packVersion: version } })
     )
@@ -145,6 +146,19 @@ describe('a section reviewed in its own theme’s release (#6330)', () => {
     );
     expect(heroOf(changed).source).not.toBe(heroOf(broadsheet).source);
     expect(rebuildRefusal(use(changed))).toContain(UNREVIEWED);
+    // Nor does the engine take a design made from it, whoever asks.
+    const s = applyOperations(createStarterState('blank', 'Review', false), [{ type: 'theme.apply', themeId: 'broadsheet' }]).state;
+    const made = {
+      type: 'component.upsert',
+      name: 'My hero',
+      insertAs: 'section',
+      properties: {},
+      nodes: [{ kind: 'element', id: 'root', tag: 'section', children: [] }],
+      rebuiltFrom: 'broadsheet.hero.split'
+    } as unknown as EditOperation;
+    expect(() => applyOperations(s, [made])).toThrow(UNREVIEWED);
+    use(broadsheet);
+    expect(() => applyOperations(s, [made])).not.toThrow();
     // Its contract, with the code as it was.
     const contract = release(
       { version: '2.0.0' },
@@ -199,6 +213,27 @@ describe('a section reviewed in its own theme’s release (#6330)', () => {
       ['shop.product-grid', 'live products']
     ])
       expect(rebuildRefusal(heroOf(pack, componentId)), componentId).toContain(reason);
+    // A recording or a product in each item of a list, or in a group, is played or sold there all the same.
+    const inside = (field: object, type = 'list') =>
+      use(
+        release(
+          {},
+          hero((c) =>
+            declare(
+              {
+                ...c,
+                properties: { ...c.properties, inside: { type, label: 'Inside', fields: { field } } }
+              } as unknown as ComponentDefinition,
+              'reviewed'
+            )
+          )
+        )
+      );
+    expect(rebuildRefusal(inside({ type: 'string', label: 'Words', default: '' }))).toBeNull();
+    expect(rebuildRefusal(inside({ type: 'audio', label: 'Recording', default: null }))).toContain('in its own player');
+    expect(rebuildRefusal(inside({ type: 'video', label: 'Video', default: null }, 'object'))).toContain('in its own player');
+    expect(rebuildRefusal(inside({ type: 'shopify', label: 'Product', bindingKind: 'product', default: null }))).toContain('live products');
+    use(pack);
     // The same declaration counts on a section one can be.
     expect(rebuildRefusal(heroOf(pack, 'hero.centered'))).toBeNull();
   });
@@ -251,6 +286,10 @@ describe('what a review names (#6330)', () => {
       expect(declaredVerdict(d)).toEqual({ state: 'unreviewed' });
     }
     expect(rebuildReviewProblems({ kind: 'managed', rebuildReview: { implementation } })).toHaveLength(1);
+    // What it depends on is code the hash doesn't read.
+    const depends = { ...def(), dependencies: ['broadsheet.block.slideshow'] };
+    expect(declaredVerdict(declare(depends, 'reviewed'))).toEqual({ state: 'unreviewed' });
+    expect(rebuildReviewProblems(declare(depends, 'reviewed')).join(' ')).toContain('depends on other components');
     expect(declaredVerdict(def())).toEqual({ state: 'offered' });
     expect(declaredVerdict({ ...def(), source: 'other' })).toEqual({ state: 'stale' });
 
@@ -294,6 +333,13 @@ describe('what a theme’s author is told of its reviews (#6330)', () => {
     expect(rebuildReviewStops(excluded)).toEqual([
       expect.stringMatching(/^broadsheet's shell\.footer declares a rebuildReview that can't apply: “.+” is the site’s shared footer/)
     ]);
+    // One that says itself why it is refused is held to its code all the same.
+    const footer = (change: (c: ComponentDefinition) => ComponentDefinition) =>
+      rebuildReviewStops(release({}, (c) => (c.componentId === 'shell.footer' ? change(declare(c, { refused: WHY })) : c)));
+    expect(footer((c) => c)).toEqual([]);
+    expect(footer((c) => ({ ...c, source: `${c.source}\n` }))).toEqual([
+      expect.stringContaining('shell.footer changed since its rebuildReview')
+    ]);
   });
 
   it('reports the declaration to paste for a named section, and an error while one is stale or the section isn’t there', () => {
@@ -306,6 +352,9 @@ describe('what a theme’s author is told of its reviews (#6330)', () => {
       `    "rebuildReview": { "implementation": "${heroOf(broadsheet).rebuildReview!.implementation}" }`
     ]);
     expect(errors).toEqual([]);
+    // A refusal is printed with its reason, never as a declaration that would offer the section.
+    const refused = rebuildReport(release({ id: 'tenure' }, ship('tenure', { refused: WHY })), ['hero.split']).lines.at(-1)!;
+    expect(JSON.parse(`{${refused}}`).rebuildReview).toMatchObject({ refused: WHY });
     const all = rebuildReport(broadsheet).lines;
     expect(all).toHaveLength(1 + rebuildRows(broadsheet).length);
     expect(all).toContain('  hero.split: offered');

@@ -10,7 +10,7 @@ import { catalogueComponent, findTheme, getTheme, listThemes, registerPacks } fr
 import { rebuildBrief, rebuildPrompt } from '@agent/theme-rebuild';
 import { applyOperations } from '@pipeline/apply';
 import { installComponent } from '@engine/install';
-import { REVIEWED_RELEASES, placesOriginal, rebuildApplies, rebuildRefusal } from '@shared/theme-rebuild';
+import { REVIEWED_RELEASES, placesOriginal, rebuildApplies, rebuildRefusal } from '@engine/theme-rebuild';
 import { versionsOf } from '@shared/component-lineage';
 import { restorePacks } from './fixtures/packs';
 
@@ -80,7 +80,7 @@ describe('which theme components can be made your own (#3478)', () => {
   });
 
   // Once Foundation's sections declare their own review, its release here has another digest and this fails: take out
-  // REVIEWED_RELEASES, OFFERED and REVIEWED (shared/theme-rebuild.ts) with it, as soon as the catalogue offers it too.
+  // REVIEWED_RELEASES, OFFERED and REVIEWED (engine/theme-rebuild.ts) with it, as soon as the catalogue offers it too.
   it('takes the decisions it lists itself only for releases that declare none, by their digests (#6330)', async () => {
     for (const id of ['foundation', 'foundation-alt']) {
       const pack = findTheme(id)!;
@@ -93,6 +93,11 @@ describe('which theme components can be made your own (#3478)', () => {
     try {
       expect(rebuildRefusal(byId('hero.centered'))).toContain('hasn’t been checked');
       expect(rebuildRefusal(byId('logos.strip'))).toContain('hasn’t been checked');
+      // The release the theme catalogue offers, Foundation 0.5.0, by the digest it is published under.
+      const published = 'd23a4971b068d8fb0879183495e162dcf25a5c46bc246ef5909a8bbe92212366';
+      registerPacks([...listThemes().filter((p) => p.id !== 'foundation'), { ...pack, digest: published }]);
+      expect(rebuildRefusal(byId('hero.centered'))).toBeNull();
+      expect(rebuildRefusal(byId('logos.strip'))).toContain('ticker');
     } finally {
       await restorePacks();
     }

@@ -7,10 +7,10 @@
  * Nothing here grants the feature: a declaration counts only on a definition that is exactly one a first-party release
  * ships (theme-rebuild.ts).
  */
-import type { ComponentDefinition } from './types';
-import { definitionKeepsOrder } from '@engine/shipped-copy';
-import { orderlessJson } from './orderless-json';
-import { sha256Hex } from './sha256';
+import type { ComponentDefinition } from '@shared/types';
+import { orderlessJson } from '@shared/orderless-json';
+import { sha256Hex } from '@shared/sha256';
+import { definitionKeepsOrder } from './shipped-copy';
 
 /** The longest reason a declaration gives, in characters: one sentence, read after the section's name. */
 export const REBUILD_REASON_MAX = 200;
@@ -65,10 +65,12 @@ export function declaredVerdict(def: ComponentDefinition): RebuildVerdict {
  * Every problem with a definition's `rebuildReview`, as written. One whose implementation changed since is no problem
  * here: the theme still loads, and the section is simply not offered until it is read again (scripts/check-rebuild.ts).
  */
-export function rebuildReviewProblems(def: Pick<ComponentDefinition, 'kind'> & { rebuildReview?: unknown }): string[] {
+export function rebuildReviewProblems(def: Pick<ComponentDefinition, 'kind' | 'dependencies'> & { rebuildReview?: unknown }): string[] {
   const review = def.rebuildReview;
   if (review === undefined) return [];
   if (def.kind !== 'code') return ['only a code component declares rebuildReview; a managed design is duplicated instead.'];
+  // The hash reads this section alone, so a change to what it depends on would go unseen.
+  if (def.dependencies?.length) return ['a section that depends on other components can’t declare rebuildReview.'];
   if (!review || typeof review !== 'object' || Array.isArray(review)) return ['rebuildReview must name the implementation it reviewed.'];
   const { implementation, refused, ...rest } = review as Record<string, unknown>;
   const out: string[] = [];

@@ -66,11 +66,10 @@ beforeEach(async () => {
 });
 
 describe('Make it my own in the editor (#3478)', () => {
-  it('is offered on a theme section the AI can rebuild, wherever the AI is offered', () => {
+  it('is offered on a theme section the AI can rebuild, where this computer’s AI is offered', () => {
     const hero = theme('hero.centered');
     expect(lib.rebuildOffer(shown(), hero)).toEqual({ problem: null });
     expect(lib.rebuildSaid(shown(), hero)).toBe('');
-    expect(lib.rebuildOffer(shown({ role: 'collaborator' }), hero)).toEqual({ problem: null });
   });
 
   it('follows another theme’s own review of its section, and the release loaded for it (#6330)', async () => {
@@ -110,6 +109,8 @@ describe('Make it my own in the editor (#3478)', () => {
     const hero = theme('hero.centered');
     expect(lib.rebuildOffer(shown({ ai: false }), hero)).toBeNull();
     expect(lib.rebuildOffer(shown({ role: 'viewer' }), hero)).toBeNull();
+    // A collaborator's chat sends the host's AI words alone, so a rebuild handed to it would wait for good.
+    expect(lib.rebuildOffer(shown({ role: 'collaborator' }), hero)).toBeNull();
     // A theme's managed design, and a project's code component: each is duplicated instead, never rebuilt.
     expect(lib.rebuildSaid(shown(), { ...hero, kind: 'managed' } as ComponentDefinition)).toBeNull();
     expect(lib.rebuildSaid(shown(), { ...hero, owner: 'project' } as ComponentDefinition)).toBeNull();

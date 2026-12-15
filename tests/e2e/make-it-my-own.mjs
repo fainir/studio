@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
+import sharp from 'sharp';
 import { Session } from '../driver/session.ts';
 import { SPLIT_REBUILD } from '../unit/fixtures/rebuild-designs.ts';
 import { clickPreview, eventually, scratch, step } from './harness.mjs';
@@ -37,7 +38,8 @@ const page = () => session.app.windows().find((w) => w.url().startsWith('app://e
 const state = () => page().evaluate(async () => (await window.builder.project.snapshot()).state);
 
 const HERO = 'broadsheet.hero.split';
-const HEADING = SPLIT_REBUILD.properties.find((p) => p.name === 'heading').default;
+const saidIn = (name) => SPLIT_REBUILD.properties.find((p) => p.name === name).default;
+const HEADING = saidIn('heading');
 const designs = (st) => Object.values(st.components).filter((d) => d.owner === 'project' && d.provenance?.forkedFrom === HERO);
 const preview = () => page().getByTestId('component-preview');
 const rail = (name) => page().getByRole('toolbar', { name: 'Panels' }).getByRole('button', { name, exact: true });
@@ -94,6 +96,7 @@ async function shownAs(name) {
       lead: [...doc.querySelectorAll('section p')].map((p) => p.textContent.trim()),
       heading: box(h),
       picture: box(picture),
+      pixels: [...picture.querySelectorAll('img')].map((i) => (i.complete ? i.naturalWidth : 0)),
       pictureReadFirst: !!(picture.compareDocumentPosition(h) & Node.DOCUMENT_POSITION_FOLLOWING),
       wide: doc.documentElement.scrollWidth - doc.documentElement.clientWidth,
       width: doc.defaultView.innerWidth
@@ -120,14 +123,11 @@ async function compared(design, shot) {
       for (const s of [was, now]) {
         assert.equal(s.width, width);
         assert.equal(s.words, HEADING);
-        assert.ok(
-          s.lead.some((l) => l.startsWith('Ruth Ainsley spent four seasons')),
-          'the standfirst'
-        );
+        assert.ok(s.lead.includes(saidIn('lead')), 'the whole standfirst');
         assert.ok(s.wide <= 0, `${label}: nothing runs off the side`);
       }
       assert.deepEqual([was.pictureReadFirst, now.pictureReadFirst], [false, true], 'the change asked for, in the new design alone');
-      assert.ok(now.picture.width > 0, 'its picture’s place shows');
+      assert.ok(now.pixels.length === 1 && now.pixels[0] > 0 && now.picture.width > 0, 'its picture is loaded and shows');
       if (width === 390) assert.ok(now.picture.bottom <= now.heading.top, 'above the words on a phone');
       else assert.ok(now.picture.right <= now.heading.left, 'beside the words on a desktop');
     }, 60000);
@@ -140,6 +140,20 @@ try {
   await ok('session.start', { project: { theme: 'broadsheet', starter: 'blank' } }, { timeoutMs: 180000 });
   const settings = await page().evaluate(() => window.builder.app.getSettings());
   assert.equal(settings.developerMode, false, 'Developer mode is off');
+
+  // The picture the new designs start with.
+  const photo = join(WORK, 'riverbank.png');
+  await sharp({ create: { width: 900, height: 900, channels: 3, background: '#4d7a5b' } })
+    .png()
+    .toFile(photo);
+  const imported = await page().evaluate((p) => window.builder.project.importAssets([p], 'image'), photo);
+  assert.equal(imported.ok, true, imported.message);
+  const withPicture = {
+    ...SPLIT_REBUILD,
+    properties: SPLIT_REBUILD.properties.map((p) =>
+      p.name === 'image' ? { ...p, default: { assetId: imported.assetIds[0], alt: 'The river bank' } } : p
+    )
+  };
 
   step('a section of this theme no one reviewed says so, and can’t be made one’s own');
   await openSection('Centered hero');
@@ -173,7 +187,7 @@ try {
   const offer = preview().locator('[data-preview-rebuild]');
   assert.equal(await offer.getAttribute('aria-disabled'), null);
   await offer.click();
-  const first = await makeItMine(SPLIT_REBUILD, 'Put the picture first');
+  const first = await makeItMine(withPicture, 'Put the picture first');
   assert.equal(first.kind, 'managed');
   assert.deepEqual(
     { createdBy: first.provenance.createdBy, forkedFrom: first.provenance.forkedFrom },
@@ -196,7 +210,7 @@ try {
   await page()
     .getByRole('menuitem', { name: /^Make it my own…/ })
     .click();
-  const again = { ...SPLIT_REBUILD, name: 'Split hero, from the page' };
+  const again = { ...withPicture, name: 'Split hero, from the page' };
   const second = await makeItMine(again, 'Put the picture first, from the page');
   assert.equal(second.provenance.forkedFrom, HERO);
   assert.notEqual(second.id, first.id);

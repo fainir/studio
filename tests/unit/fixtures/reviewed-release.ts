@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { ThemePack } from '@catalogue/pack';
 import type { ComponentDefinition } from '@shared/types';
-import { rebuildImplementation } from '@shared/rebuild-review';
+import { rebuildImplementation } from '@engine/rebuild-review';
 import { loadPackDir } from '../../../src/main/packs/loader';
 import { trustPackKeyForTests } from '../../../src/main/packs/signing';
 import { TEST_KEYS, TEST_KEY_ID, writeSignedRelease } from './installed-release';

@@ -24,7 +24,7 @@ import { GRID_REBUILD, HERO_REBUILD, SPLIT_REBUILD } from './fixtures/rebuild-de
 import { loadReleaseAs, writeReviewedRelease } from './fixtures/reviewed-release';
 import { restorePacks } from './fixtures/packs';
 import { catalogueComponent, listThemes, registerPacks } from '@catalogue/index';
-import { rebuildRefusal } from '@shared/theme-rebuild';
+import { rebuildRefusal } from '@engine/theme-rebuild';
 import { installComponent } from '@engine/install';
 import { versionsOf } from '@shared/component-lineage';
 import { setup, call, calls, dirs, finish, type Turn, type SetupOptions, useTempDirs } from './helpers/agent-harness';

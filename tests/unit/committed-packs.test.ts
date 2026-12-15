@@ -1,7 +1,7 @@
 // The theme releases built from siteorigin/studio-themes and committed here (#997): they load as the app loads
 // them at startup and are the releases the lock pins, so a change to the pack format or the schema that stops them
 // loading fails here, under test:changed too (vitest.config.ts selects the whole suite when a release or the lock changes).
-import { rebuildImplementation } from '@shared/rebuild-review';
+import { rebuildImplementation } from '@engine/rebuild-review';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';

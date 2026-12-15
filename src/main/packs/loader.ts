@@ -34,7 +34,7 @@ import { shownWhenProblems } from '@shared/shown-when';
 import { propRuleProblems } from '@shared/prop-rules';
 import { paintProblems } from '@shared/section-paint';
 import { clippedPicturesProblems } from '@shared/hover-presets';
-import { rebuildReviewProblems } from '@shared/rebuild-review';
+import { rebuildReviewProblems } from '@engine/rebuild-review';
 import { handlesProblems, partVariablesProblems } from '@shared/part-variables';
 import { publishedProblem } from '@shared/table-cells';
 import { isCarouselTrack } from '@engine/card-links';

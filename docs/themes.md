@@ -334,7 +334,7 @@ section says so itself, in `rebuildReview`, so the decision is made in the theme
 
 `implementation` is the SHA-256 of what was read: the code, and the contract around it (properties, parts, slots,
 options and the other declarations), without the theme, the version, the section's name or how it is listed
-(`rebuildImplementation` in `src/shared/rebuild-review.ts`). A release that leaves the section as it was keeps its review
+(`rebuildImplementation` in `src/engine/rebuild-review.ts`). A release that leaves the section as it was keeps its review
 under a new version; the first one that changes it ends the offer until someone reads it again. A section that was read
 and can't be reproduced says why, as one line that follows its name, and the editor shows it in those words:
 
@@ -347,7 +347,7 @@ and can't be reproduced says why, as one line that follows its name, and the edi
 
 A declaration counts as every other one here does, only on a definition that is exactly one a first-party release on the
 computer ships, the loaded one or one kept for the project, and it is that release's word alone (`rebuildRefusal` in
-`src/shared/theme-rebuild.ts`). A theme's name, a component ID or a declaration copied onto other code grants nothing.
+`src/engine/theme-rebuild.ts`). A theme's name, a component ID or a declaration copied onto other code grants nothing.
 Some sections are refused whatever they declare, for what their definition says they are (`rebuildExclusion`): the shared
 header and footer, store components, forms, blocks used inside sections, lists of the site's pages or posts, and media
 players. A section with no declaration is refused as not checked.
@@ -374,13 +374,14 @@ To submit a section, in builder-themes:
    the pull request's reviewer read the section too, and after the release is out, make the section one's own once with
    Developer mode off and compare the two at phone and desktop widths.
 
-The loader refuses a malformed declaration (`rebuildReviewProblems`). One whose code moved on still loads, since the
+The loader refuses a malformed declaration, or one on a section with `dependencies`, whose code the hash doesn't read
+(`rebuildReviewProblems`). One whose code moved on still loads, since the
 theme works, but `check:rebuild` ends with an error, `npm run pack:sopack` won't package the release, and neither
 `npm run build:packs` nor `tests/unit/committed-packs.test.ts` accepts it here. Change a reviewed section, and its
 declaration is read and printed again in the same change.
 
 Foundation 0.5.0, and the two releases committed here, were reviewed before a section could say so. Their decisions are
-listed in `src/shared/theme-rebuild.ts` for those releases alone, by digest. The next Foundation release declares its own,
+listed in `src/engine/theme-rebuild.ts` for those releases alone, by digest. The next Foundation release declares its own,
 or Make it my own ends with it; those lists go once the catalogue and this checkout have it.
 
 ## Canvas handles on a section's parts

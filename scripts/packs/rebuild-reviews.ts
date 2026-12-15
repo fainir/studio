@@ -5,8 +5,8 @@
  */
 import type { ComponentDefinition } from '@shared/types';
 import type { ThemePack } from '@catalogue/pack';
-import { declaredVerdict, rebuildImplementation } from '@shared/rebuild-review';
-import { rebuildApplies, rebuildExclusion } from '@shared/theme-rebuild';
+import { declaredVerdict, rebuildImplementation } from '@engine/rebuild-review';
+import { rebuildApplies, rebuildExclusion } from '@engine/theme-rebuild';
 
 export interface RebuildRow {
   componentId: string;
@@ -22,6 +22,8 @@ export interface RebuildRow {
   implementation: string;
   /** Whether the section declares a review, whatever it is worth. */
   declared: boolean;
+  /** Why it says no design can reproduce it, when it does: kept in the declaration to paste. */
+  refused?: string;
 }
 
 const rowOf = (def: ComponentDefinition): RebuildRow => {
@@ -29,7 +31,8 @@ const rowOf = (def: ComponentDefinition): RebuildRow => {
     componentId: def.componentId,
     name: def.name,
     implementation: rebuildImplementation(def),
-    declared: def.rebuildReview !== undefined
+    declared: def.rebuildReview !== undefined,
+    refused: def.rebuildReview?.refused
   };
   const excluded = rebuildExclusion(def);
   if (excluded) return { ...row, state: 'excluded', reason: excluded };
@@ -51,10 +54,10 @@ export function rebuildReviewStops(pack: Pick<ThemePack, 'id' | 'components'>): 
   const out: string[] = [];
   for (const def of pack.components.filter(rebuildApplies)) {
     const row = rowOf(def);
-    if (row.state === 'stale')
-      out.push(`${pack.id}'s ${row.componentId} changed since its rebuildReview: read it again, then declare ${row.implementation}.`);
-    else if (row.state === 'excluded' && row.declared && def.rebuildReview?.refused === undefined)
+    if (row.state === 'excluded' && row.declared && def.rebuildReview?.refused === undefined)
       out.push(`${pack.id}'s ${row.componentId} declares a rebuildReview that can't apply: ${row.reason}`);
+    else if (declaredVerdict(def).state === 'stale')
+      out.push(`${pack.id}'s ${row.componentId} changed since its rebuildReview: read it again, then declare ${row.implementation}.`);
   }
   return out;
 }
@@ -82,7 +85,9 @@ export function rebuildReport(
   for (const row of rows) {
     if (named.length && !named.includes(row.componentId)) continue;
     lines.push(`  ${row.componentId}: ${SAYS[row.state]}${row.reason ? `. ${row.reason}` : ''}`);
-    if (named.length && row.state !== 'excluded') lines.push(`    "rebuildReview": { "implementation": "${row.implementation}" }`);
+    const refused = row.refused === undefined ? '' : `, "refused": ${JSON.stringify(row.refused)}`;
+    if (named.length && row.state !== 'excluded')
+      lines.push(`    "rebuildReview": { "implementation": "${row.implementation}"${refused} }`);
   }
   return { lines, errors: rebuildReviewStops(pack) };
 }
