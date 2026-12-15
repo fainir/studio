@@ -111,9 +111,12 @@ function destinationOf(f: WebsiteForm, goal: VisitorGoal): { print: string; word
   const provider = serviceOf(f);
   const newsletter = NEWSLETTER_PROVIDERS.get(provider);
   if (newsletter) {
-    const values = newsletter.settings.map((s) => trimmed(f.props[s.prop]));
     const made = newsletterDestination(f.def, f.props);
     const form = made?.destination.mode === 'provider-form' ? made.destination.form : undefined;
+    // A provider's own form is the same one however its code was pasted.
+    const values = form
+      ? [form.kind, form.url, ...Object.values(form.data ?? {})]
+      : newsletter.settings.map((s) => trimmed(f.props[s.prop]));
     // A form set up by pasted code is named by what was read from it, never by the code.
     const named = form?.data ? Object.entries(form.data).map(([what, id]) => `${what} ${id}`) : (made?.texts.filter(Boolean) ?? []);
     return {

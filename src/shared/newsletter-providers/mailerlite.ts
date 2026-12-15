@@ -21,7 +21,7 @@ const MAX_PASTE = 4096;
 /** One of the paste's elements, with nothing but space between them. */
 const SCRIPT = /^<script(?:\s+type=(?:"text\/javascript"|'text\/javascript'))?\s*>([^<]*)<\/script\s*>/i;
 const CONTAINER = /^<div((?:\s+[a-z-]+=(?:"[^"<>]*"|'[^'<>]*'))+)\s*>\s*<\/div\s*>/i;
-const COMMENT = /^<!--(?:(?!-->)[\s\S])*-->/;
+const COMMENT = /^<!--\s*(?:End )?MailerLite Universal\s*-->/i;
 
 /** MailerLite Universal's code up to the account's number, without its spaces, which a paste can lose. */
 const LOADER =
@@ -30,6 +30,8 @@ const LOADER =
 
 /** The account MailerLite Universal names, when the script is that snippet and nothing more. */
 function accountOf(code: string): string | undefined {
+  // Read as it is written: a number with a space in it is none.
+  if (!/(['"])account\1\s*,\s*(['"])\d+\2\s*\)\s*;?\s*$/.test(code)) return undefined;
   const bare = code.replace(/\s+/g, '').replace(/"/g, "'");
   return bare.startsWith(LOADER) ? /^(\d{1,20})'\);?$/.exec(bare.slice(LOADER.length))?.[1] : undefined;
 }

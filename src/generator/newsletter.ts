@@ -300,8 +300,8 @@ const SCRIPT_FORMS = `<script module>
 	let turn = Promise.resolve();
 	/** The longest a form keeps the next one waiting, in milliseconds. */
 	const PATIENCE = 10000;
-	/** Puts MailerLite's form in \`into\`, as its embed code does, and returns what takes it away. */
-	function placeForm(into, src, account, code) {
+	/** Puts MailerLite's form in \`into\`, as its embed code does, and returns what takes it away. Calls \`failed\` if none comes. */
+	function placeForm(into, src, account, code, failed) {
 		let gone = false;
 		let finish = () => {};
 		turn = turn.then(
@@ -311,12 +311,16 @@ const SCRIPT_FORMS = `<script module>
 					const container = document.createElement('div');
 					container.className = 'ml-embedded';
 					container.dataset.form = code;
-					const filled = new MutationObserver(() => finish());
+					const filled = new MutationObserver(() => finish(true));
 					const limit = setTimeout(() => finish(), PATIENCE);
-					finish = () => {
+					finish = (came) => {
 						filled.disconnect();
 						clearTimeout(limit);
+						// A script still on its way finds it has started already, and does nothing.
+						if (window.ml === queue) window.__ml__initialized = true;
+						if (!came) container.remove();
 						done();
+						if (!came && !gone) failed();
 					};
 					filled.observe(container, { childList: true });
 					into.replaceChildren(container);
@@ -428,11 +432,14 @@ ${STYLE}
 	let shown = $state('');
 	let frame = $state();
 	let box = $state();
+	/** The form that never came (a blocked script, say): its Show button is back, to try again. */
+	let failed = $state('');
 	$effect.pre(() => {
 		if (shown && shown !== showing) shown = '';
 	});
-	const loads = $derived(mounted && consented && !!form && (!clickToLoad || shown === showing));
+	const loads = $derived(mounted && consented && !!form && failed !== showing && (!clickToLoad || shown === showing));
 	async function show() {
+		failed = '';
 		shown = showing;
 		await tick();
 		(frame ?? box)?.focus();
@@ -441,7 +448,7 @@ ${STYLE}
 	$effect(() => {
 		// Placed anew only for another form, not for the same one passed again.
 		const made = box && showing ? untrack(() => form) : null;
-		if (made?.kind === 'script') return placeForm(box, made.url, made.data.account, made.data.form);
+		if (made?.kind === 'script') return placeForm(box, made.url, made.data.account, made.data.form, () => (failed = showing));
 	});
 	function hostOf(url) {
 		try {

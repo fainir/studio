@@ -29,17 +29,22 @@ const words = builtInVisitorText('en') as Record<string, string>;
 
 async function bundle(asks: boolean): Promise<string> {
   const modules: Record<string, string> = {
-    '\0entry': `import { flushSync, mount, unmount } from 'svelte'; import Form from '\0form';
+    '\0entry': `import { flushSync, mount, unmount } from 'svelte'; import Form from '\0host';
 window.place = (props) => {
   const target = document.createElement('section');
   document.getElementById('form').append(target);
-  const form = mount(Form, { target, props });
+  const form = mount(Form, { target, props: { props } });
   flushSync();
   return () => { unmount(form); target.remove(); };
 };
 window.place(window.PROPS);`,
     '\0form': compile(newsletterFormSvelte(false), { filename: NEWSLETTER_FORM_FILE, generate: 'client', css: 'injected', runes: true }).js
       .code,
+    // Passes the form its properties, which window.change replaces, as a page changes a placement it keeps.
+    '\0host': compile(
+      `<script>import Form from '\0form'; let { props } = $props(); let now = $derived(props); window.change = (next) => (now = next);</script><Form {...now} />`,
+      { filename: 'Host.svelte', generate: 'client', runes: true }
+    ).js.code,
     './newsletter.js': `export const NEWSLETTER_ASKS = ${asks};`,
     './visitor-text.js': `export const fill = (t, o) => t.replace(/\\{(\\w+)\\}/g, (_, k) => o[k] ?? '');
 export const visitorText = () => () => (${JSON.stringify(words)});`
@@ -237,7 +242,7 @@ describe.skipIf(!browserInstalled)('a newsletter provider’s embedded form on t
         })
       );
     }
-    const shown = () => tab.locator('.ml-embedded form').evaluateAll((els) => els.map((el) => el.getAttribute('data-of')));
+    const shown = () => tab.evaluate<string[]>(`[...document.querySelectorAll('.ml-embedded form')].map((el) => el.dataset.of)`);
     const place = (props: Record<string, unknown>) => tab.evaluate(`void (window.last = window.place(${JSON.stringify(props)}))`);
 
     it('loads only once the visitor presses Show, names and moves to the form, and reports no sign-up', async () => {
@@ -248,8 +253,8 @@ describe.skipIf(!browserInstalled)('a newsletter provider’s embedded form on t
       expect(asked).toEqual([]);
       await show().click();
       await expect.poll(shown).toEqual(['111/aaa111']);
-      const region = tab.getByRole('region', { name: 'Our newsletter' });
-      expect(await region.evaluate((el) => el === el.ownerDocument.activeElement)).toBe(true);
+      expect(await tab.getByRole('region', { name: 'Our newsletter' }).count()).toBe(1);
+      expect(await tab.evaluate(`document.activeElement.getAttribute('aria-label')`)).toBe('Our newsletter');
       // Its form alone, and no pop-ups of the account's.
       expect(asked).toEqual(['/js/universal.js', '/test/111/aaa111']);
       await tab.evaluate(`document.addEventListener('siteorigin:form-submitted', () => (window.reported = true));
@@ -269,6 +274,47 @@ document.querySelector('.ml-embedded form').addEventListener('submit', (e) => e.
       await choose('reject');
       await expect.poll(shown).toEqual([]);
       expect(await consentButton().count()).toBe(1);
+    });
+
+    it('asks for a press again when the form becomes another one, whose script has the same address', async () => {
+      await openMailerLite({ destination: made('111', 'aaa111') });
+      await show().click();
+      await expect.poll(shown).toEqual(['111/aaa111']);
+      await tab.evaluate(`void window.change(${JSON.stringify({ destination: made('111', 'bbb222') })})`);
+      await expect.poll(shows).toBe(1);
+      expect(await shown()).toEqual([]);
+      await show().click();
+      await expect.poll(shown).toEqual(['111/bbb222']);
+    });
+
+    it('asks MailerLite for nothing more when the yes goes while its script is on its way', async () => {
+      await openMailerLite({ destination: made('111', 'aaa111'), clickToLoad: false }, true);
+      let release = () => {};
+      const held = new Promise<void>((done) => (release = done));
+      await context.route(SCRIPT, async (route) => {
+        await held;
+        await route.fallback();
+      });
+      const requested = tab.waitForRequest(SCRIPT);
+      await choose('accept');
+      await requested;
+      await choose(null);
+      release();
+      await settle();
+      expect(asked).toEqual(['/js/universal.js']);
+      // A later yes loads the form.
+      await choose('accept');
+      await expect.poll(shown).toEqual(['111/aaa111']);
+    });
+
+    it('gives the Show button back when the script is blocked, to try again', async () => {
+      await openMailerLite({ destination: made('111', 'aaa111'), clickToLoad: false });
+      await expect.poll(shown).toEqual(['111/aaa111']);
+      await context.route(SCRIPT, (route) => route.abort(), { times: 1 });
+      await place({ destination: made('111', 'bbb222'), clickToLoad: false });
+      await expect.poll(shows).toBe(1);
+      await show().click();
+      await expect.poll(shown).toEqual(['111/aaa111', '111/bbb222']);
     });
 
     it('shows every form of a page, two accounts’ and the same one twice, though the script starts once', async () => {

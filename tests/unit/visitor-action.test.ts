@@ -318,6 +318,13 @@ describe('the newsletter writer’s signup forms (#5878)', () => {
     for (const n of [home, subscribe, layout]) n.props = { ...n.props, provider: 'mailerlite', mailerliteForm: snippets };
     const route = visitorRoute(s, upToDate(s, { goal: 'signup' }), 'live', HOST);
     expect([...new Set(route.places.map((p) => p.destination))]).toEqual(['MailerLite, account 1234567, form a1b2D3']);
+    // Pasted again with other line breaks it is the same form; another form is another destination.
+    const prints = (typed: string) => {
+      for (const n of [home, subscribe, layout]) n.props = { ...n.props, mailerliteForm: typed };
+      return visitorPrints(s, 'netlify');
+    };
+    expect(prints(snippets.replace('<div', '\n\n<div'))).toEqual(prints(snippets));
+    expect(prints(snippets.replace('a1b2D3', 'z9y8X7'))).not.toEqual(prints(snippets));
   });
 
   it('opens the Subscribe page on an unverified deployment, before the home page the receipt already opens', () => {
