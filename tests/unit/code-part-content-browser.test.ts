@@ -99,6 +99,11 @@ function project() {
   return { state, owner, hero, part };
 }
 
+/** The ID of one of the theme's components, to insert it by. */
+function componentNamed(name: string) {
+  return getTheme(project().state.site.themeId).components.find((d) => d.name === name)!.componentId;
+}
+
 /** The same project with a Foundation Team added at the top of Home, and the IDs of its people. */
 function teamProject() {
   const { state: base, owner } = project();
@@ -240,6 +245,63 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
     expect(await sent()).toEqual([
       { type: 'instance.setProp', owner, nodeId: hero.id, prop: 'image', value: expect.objectContaining({ assetId: null }) }
     ]);
+  });
+
+  /** The note under a part's heading that says where its section's arrangement is set (#6363). */
+  const arrange = () => page.locator('.insp-arrange');
+  /** The Design section's Layout menu, when it has keyboard focus. */
+  const layoutFocused = () =>
+    !!(
+      globalThis as unknown as { document: { activeElement: { matches: (s: string) => boolean } | null } }
+    ).document.activeElement?.matches('select[data-axis="layout"]');
+  const selected = () =>
+    page.evaluate(() => (globalThis as unknown as { marked: () => { selection: ElementRef | null } }).marked().selection);
+
+  it('leads from the hero picture to the section’s Layout choice (#6363)', async () => {
+    await page.evaluate(() => localStorage.setItem('section:design', '0'));
+    await show(part('media'));
+    expect(await arrange().locator('p').innerText()).toBe(
+      'Split hero’s Layout setting decides how it is arranged. Small screens may arrange it differently.'
+    );
+    await arrange().getByRole('button', { name: 'Show layout choices' }).press('Enter');
+    await page.waitForFunction(layoutFocused);
+    expect(await selected()).toEqual(section);
+    expect(await page.locator('[data-section="design"] .section-head').getAttribute('aria-expanded')).toBe('true');
+    // Getting there changes nothing: choosing is the author’s.
+    expect(await page.evaluate(() => (globalThis as unknown as { sent: unknown[] }).sent)).toEqual([]);
+    await page.locator('select[data-axis="layout"]').selectOption('media-start');
+    expect(await sent()).toEqual([{ type: 'instance.setVariant', owner, nodeId: hero.id, axis: 'layout', variant: 'media-start' }]);
+  });
+
+  it('names the setting that arranges the section, and none that only changes what it does', async () => {
+    const insert = (name: string) =>
+      applyOperations(state, [{ type: 'node.insert', owner, parentId: null, index: 0, componentId: componentNamed(name) }]);
+    const heading = (nodeId: string): ElementRef => ({ owner, instancePath: [nodeId], nodeId: 'heading', partId: 'heading' });
+    const grid = insert('Product grid');
+    await show(heading(grid.results[0].nodeId as string), grid.state);
+    expect(await arrange().innerText()).toContain('Product grid’s Columns setting');
+    const search = insert('Product search');
+    await show(heading(search.results[0].nodeId as string), search.state);
+    expect(await arrange().count()).toBe(0);
+  });
+
+  it('says nothing of Layout where the section has no such choice, on a repeated part or in Content mode (#6363)', async () => {
+    const team = teamProject();
+    await show(team.part('heading'), team.state);
+    expect(await arrange().count()).toBe(0);
+    const made = applyOperations(state, [
+      { type: 'node.insert', owner, parentId: null, index: 0, componentId: componentNamed('Services grid') }
+    ]);
+    const nodeId = made.results[0].nodeId as string;
+    const services = (partId: string): ElementRef => ({ owner, instancePath: [nodeId], nodeId: partId, partId });
+    await show(services('heading'), made.state);
+    expect(await arrange().count()).toBe(1);
+    await show(services('cardTitle'), made.state);
+    expect(await arrange().count()).toBe(0);
+    await show(part('media'), { ...state, manifest: { ...state.manifest, editingMode: 'content' } }, 'part-content');
+    expect(await arrange().count()).toBe(0);
+    await show(part('media'), state, 'part-content', { readOnly: true });
+    expect(await arrange().count()).toBe(0);
   });
 
   it('offers the primary button’s label and link above Style', async () => {

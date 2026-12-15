@@ -62,6 +62,7 @@ import {
 import { focusName, openList, revealContentField, selectAndFocus, useFieldRefusals } from './reveal';
 import { designLayerInfo, EverywhereScope, ForwardedDefault } from './definition-parts';
 import { OwnerScope, PartsButton } from './scopes';
+import { SectionLayoutNote } from './layout-note';
 import { applyListOp, applyTableEdit, nodeAlive, propAlive, readProp, rowAlive } from './edits';
 
 export function PartInspector({
@@ -392,6 +393,8 @@ export function PartInspector({
           />
         )}
       </Header>
+      {/* A part of the placement itself, not of a component inside it or of a design edited everywhere. */}
+      {!everywhere && !nested && partId && <SectionLayoutNote parent={parent} def={def} node={inst} partId={partId} />}
       <Problems>
         {unlinked?.link && linkSlot && (
           <Problem onGo={() => revealContentField('part-content', linkSlot)} go="Choose a link">

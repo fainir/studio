@@ -1,4 +1,4 @@
-import { axesOf, selectedVariants, selectedVariantStyles, designStyles, designLayers } from '@shared/variants';
+import { selectedVariants, selectedVariantStyles, designStyles, designLayers } from '@shared/variants';
 import { type ReactNode, useMemo, useState, useEffect } from 'react';
 import {
   Pencil,
@@ -33,7 +33,6 @@ import { isBinding, refKey, styleScopeKey } from '@shared/types';
 import { placementHiddenProps } from '@engine/unused-props';
 import { placementRuleFields } from '@shared/prop-rules';
 import { footerLogoNote, logoUndescribed } from '@shared/header-logo';
-import { sectionHiddenAxes } from '@shared/section-position';
 import { isVideoContract, videoFieldNotes, checkVideoValue } from '@shared/video';
 import {
   isMapContract,
@@ -198,6 +197,7 @@ import {
 } from './styling';
 import { itemTitle, revealContentField, revealListField, selectAndFocus, useFieldRefusals, useFieldReveal } from './reveal';
 import { clipboardActions, groupedItems, lockMenu, SelectionActions, useVisibilityMenu, wrapMenu } from './selection-actions';
+import { offeredDesignAxes } from './design-axes';
 import { ColumnLayout, GroupScope, OwnerScope, PartsButton } from './scopes';
 import { EntryNoteSection } from './element-controls';
 import { offeredVariables } from '@shared/part-variables';
@@ -434,11 +434,7 @@ export function InstanceInspector({
   if (!def) return null;
   const title = node.name ?? def.name;
   const shell = owner.kind === 'shell';
-  // An axis with one option is not a choice. Every kind of component offers its axes, code components included, but
-  // not one that changes nothing as the placement stands (a Section's Content position while it is as tall as its
-  // content, #4067), which keeps its value for when it does.
-  const hiddenAxes = sectionHiddenAxes(def, node);
-  const axes = axesOf(def).filter(([id, a]) => Object.keys(a.options).length > 1 && !hiddenAxes.includes(id));
+  const axes = offeredDesignAxes(def, node);
   const selectedAxes = selectedVariants(def, node.variants);
   // What each axis shows: a Centered hero's light tone shows as its Dark one over a darkened picture (#4089).
   const shownAxes = selectedVariants(def, photoVariants(state, def, node));
@@ -1421,6 +1417,7 @@ export function InstanceInspector({
                 ) : (
                   <select
                     className="select"
+                    data-axis={axisId}
                     value={String(selectedAxes[axisId])}
                     disabled={readOnly}
                     onChange={(e) => void choose(e.target.value)}
