@@ -307,6 +307,7 @@ import {
 import { redactSecrets } from '../sources/redact';
 import { findMissingAssetFiles } from '../project/asset-files';
 import { heldDraftAssetFiles, heldDraftAssetsStop, holdDraftAssets } from '../project/draft-assets';
+import { holdCodeMarkers } from '../project/held-code-markers';
 import { readIfExists, sha, toJson } from '../project/fsutil';
 import { PUBLISHED_FILE, publishedDocProblem, withPublished } from '@shared/published';
 import { collectionRouteOwner, deliveredEntries, entryRoute, findEntry, isDraftEntry, scheduleClock } from '@shared/collections';
@@ -1363,6 +1364,9 @@ export class ExportCoordinator {
       const ownHook = await ownServerHookNote(folder);
       if (ownHook) warn(ownHook);
       if (!clean) await holdDraftAssets(folder, [...draftOnly, ...sources]);
+      // The project's own code goes out without the editor's markers: they are held beside the documents, for the copy's
+      // first opening to put back, so text typed over on the canvas here can be there too (#6503).
+      await holdCodeMarkers(folder, snap.state, handed, s.dir);
       // Whoever receives it keeps it as it was delivered (#2405).
       await markHandover(folder);
       // Written once everything has looked over the copy: what was asked for goes out as the snapshot holds it.

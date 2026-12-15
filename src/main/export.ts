@@ -203,6 +203,7 @@ import { THREAD_BYTE_BUDGET, ThreadTaskError, type ThreadRun } from './thread-po
 import { dedicatedBytes } from './thread-protocol';
 import { fileTrouble, findMissingAssetFiles, IMPORTED_MEDIA_FILE, IMPORTED_WHOLE_FILE, libraryName } from './project/asset-files';
 import { DRAFT_ASSETS_DIR } from './project/draft-assets';
+import { CODE_MARKERS_FILE } from './project/held-code-markers';
 import { ownServerHook } from './project/server-hook';
 import {
   BUILD_FAILED_UNPLACED,
@@ -2285,11 +2286,13 @@ export async function leaveOutOwnPages(dir: string, website: ProjectState): Prom
  * its WebMCP tool. Each is cleaned as the copy holds it, after leaveOutDrafts, so what the generator added (link
  * relationships, the form's tool) stays. A generated file is then listed in generated-manifest.json as it is cleaned,
  * so the copy reopens without conflicts and SiteOrigin Studio writes the markers back from the canonical documents;
- * a project component's own source is its canonical code, so the copy keeps no markers there. The editable project
- * keeps all of them.
+ * a project component's own source is its canonical code, so an editable export holds it with its markers beside the
+ * documents (holdCodeMarkers), for the copy's first opening to put back. The editable project keeps all of them.
  */
 export async function stripCodeMarkers(dir: string, state: ProjectState): Promise<void> {
   let manifest: { files?: Record<string, string>; pending?: Record<string, string> } | null = null;
+  // One an earlier export left in the project is of that export's code; a website build carries none.
+  await fs.rm(join(dir, CODE_MARKERS_FILE), { recursive: true, force: true });
   const forms = webMcpOn(state.site);
   for (const def of Object.values(state.components)) {
     if (def.kind !== 'code') continue;

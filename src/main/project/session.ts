@@ -61,6 +61,7 @@ import { type AdviceValidation, type CoreValidation, type Diagnostic, introduced
 import { developerModeRefusal } from '@pipeline/developer-mode';
 import { CONTENT_MODE_UNLOCK, contentModeOn, contentModeRefusal } from '@pipeline/content-mode';
 import { libraryFiles } from './asset-files';
+import { changedCodeNote, CODE_MARKERS_FILE, restoreCodeMarkers } from './held-code-markers';
 import { DRAFT_ASSETS_DIR, keptDraftAssetsNote, restoreDraftAssets } from './draft-assets';
 import { retryFailureMessage, type WriteFailure } from './save-error';
 import { designCalled, generateManagedComponent, generateProject, GENERATOR_VERSION } from '@generator/index';
@@ -1183,6 +1184,7 @@ export class ProjectSession extends EventEmitter {
     if (await there(join(dir, LOCAL_DIR, 'sessions', 'active-run.json'))) return 'an interrupted assistant run is to be finished';
     if (await cliChangeCutShort(dir)) return 'a change made with the siteorigin CLI is to be put back';
     if (await there(join(dir, DRAFT_ASSETS_DIR))) return 'library files kept aside for drafts are to be put back';
+    if (await there(join(dir, CODE_MARKERS_FILE))) return 'the editor’s markers are to be put back in the project’s own code';
     // Only a document that is a file of its own: never read through a link (a pipe at its end would hold this forever).
     const doc = async (rel: string): Promise<unknown> => {
       const path = join(dir, rel);
@@ -1429,6 +1431,16 @@ export class ProjectSession extends EventEmitter {
     // anything looks for them: the preview, the publication, Project health's look at the library, the saved versions.
     const kept = keptDraftAssetsNote(await restoreDraftAssets(dir, s.state.assets.assets));
     if (kept) s.recoveryNotes.push(kept);
+    // So do the editor's markers it took out of the project's own code components (#6503), before the preview reads them.
+    if (!s.unsettled) {
+      const code = await restoreCodeMarkers(dir, s.state, new Set(s.pending.keys()));
+      if (code.state !== s.state) {
+        s.state = code.state;
+        s.docs = stateToDocs(s.state);
+      }
+      const changed = changedCodeNote(code.changed);
+      if (changed) s.recoveryNotes.push(changed);
+    }
     const forked = preview?.start(s);
     if (!shown) {
       // Looked at again after any wait for the preview's server: another app that took the project over meanwhile (it
