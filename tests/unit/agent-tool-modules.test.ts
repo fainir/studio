@@ -10,14 +10,44 @@ import { atLaunch } from './static-imports';
 
 const TOOLS = 'src/agent/tools.ts';
 
-/** The modules beside tools.ts that it loads or takes a type from. */
-const behind = [...new Set([...readFileSync(TOOLS, 'utf8').matchAll(/from '\.\/([\w-]+)'/g)].map((m) => `src/agent/${m[1]}.ts`))];
+/** The modules tools.ts was split into. */
+const SPLIT = [
+  'asset-tools',
+  'chat-tools',
+  'code-tools',
+  'component-reads',
+  'content-mode-tools',
+  'editor-tools',
+  'inspection-tools',
+  'layout-tools',
+  'library-tools',
+  'offered-checks',
+  'operation-tools',
+  'project-reads',
+  'review-tools',
+  'run-tools',
+  'tool-args',
+  'tool-definitions',
+  'tool-descriptions',
+  'tool-host',
+  'tool-names',
+  'tool-operations',
+  'tool-requests',
+  'tool-variants'
+].map((name) => `src/agent/${name}.ts`);
 
 describe('the modules behind agent/tools.ts', () => {
-  it('never load it back', () => {
-    expect(behind).toContain('src/agent/tool-args.ts');
-    expect(behind).toContain('src/agent/run-tools.ts');
-    expect(behind.filter((f) => atLaunch(f).files.includes(TOOLS))).toEqual([]);
+  it('never import it, for a type either, nor load it through another module', () => {
+    expect(SPLIT.filter((f) => /from '(?:\.|@agent)\/tools'/.test(readFileSync(f, 'utf8')))).toEqual([]);
+    expect(SPLIT.filter((f) => atLaunch(f).files.includes(TOOLS))).toEqual([]);
+    // The walk follows tools.ts to them: an empty list would prove nothing.
+    expect(atLaunch(TOOLS).files).toEqual(expect.arrayContaining(SPLIT.filter((f) => !f.endsWith('/tool-host.ts'))));
+  });
+
+  it('are left out of what the main process loads before its window, as tools.ts is', () => {
+    const { files } = atLaunch('src/main/index.ts');
+    expect(files).toContain('src/main/index.ts');
+    expect(files.filter((f) => f === TOOLS || SPLIT.includes(f))).toEqual([]);
   });
 });
 
