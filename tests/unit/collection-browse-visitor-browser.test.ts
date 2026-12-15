@@ -361,6 +361,14 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
       await page.emulateMedia({ media: 'print' });
       expect(await page.getByText(/matches shown/).count()).toBe(0);
       expect(await page.locator('.so-browse').isVisible()).toBe(false);
+      // Sorting alone lists every entry, and the line counts what Show more has added while some are still left.
+      await page.emulateMedia({ media: 'screen' });
+      await page.getByRole('button', { name: 'Clear all' }).click();
+      await page.getByRole('combobox', { name: 'Sort by' }).selectOption({ label: 'Title: A to Z' });
+      await page.getByRole('button', { name: 'Show more' }).click();
+      await expect.poll(() => titles(page)).toHaveLength(6);
+      await page.emulateMedia({ media: 'print' });
+      expect(await page.getByText('6 of 7 matches shown').isVisible()).toBe(true);
       expect(problems).toEqual([]);
     } finally {
       await page.close();
