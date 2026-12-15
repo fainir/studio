@@ -678,8 +678,16 @@ describe('the matching code', () => {
     const shadowed = browseControls(reused, 'homes').filters.find((f) => f.key === 'terms.region');
     expect(shadowed).not.toHaveProperty('renamed');
     // Deleted, the link says it asks for what the index no longer offers, and lists the rest of its view.
-    const gone = run(once, { type: 'collection.removeTerm', collectionId: 'homes', taxonomyId: 'region', termId: 'northern-shore' } as EditOperation);
-    expect(matching(gone)).toMatchObject({ view: { ...none, choices: { 'field.status': ['sale'] }, sort: 'field.price:asc' }, unavailable: true });
+    const gone = run(once, {
+      type: 'collection.removeTerm',
+      collectionId: 'homes',
+      taxonomyId: 'region',
+      termId: 'northern-shore'
+    } as EditOperation);
+    expect(matching(gone)).toMatchObject({
+      view: { ...none, choices: { 'field.status': ['sale'] }, sort: 'field.price:asc' },
+      unavailable: true
+    });
     // So does a filter, a search or a sort no longer offered, but no parameter the view never had, and no blank one.
     expect(h.sharedUnavailable(controls, '?browse.field.motive=normal')).toBe(true);
     expect(h.sharedUnavailable({ ...controls, search: false }, '?browse.q=north')).toBe(true);
