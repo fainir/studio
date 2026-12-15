@@ -54,6 +54,7 @@ import type {
   RegistryResult,
   DamagedProject,
   RepairProjectResult,
+  RepairVersion,
   SavedCopy,
   SourceSyncStatus,
   TrustRequest,
@@ -2142,6 +2143,11 @@ export class ProjectLifecycle {
       return this.openZip(dir, abort, dropped);
     }
     if (!existsSync(join(dir, MANIFEST_FILE))) {
+      // A project folder that lost only its manifest, with saved versions that can still be read, is a damaged project
+      // (#6370): offered those versions to restore from, as for a manifest that can't be read. Nothing is written to see.
+      const lost = await this.lostManifest(dir, abort.signal);
+      if (abort.signal.aborted) return { ok: false };
+      if (lost) return lost;
       // A file dropped on Welcome that Import reads as a WordPress site starts a new project from it (#3698).
       if (dropped && abort.signal.aborted) return { ok: false };
       const wordpress = dropped ? await droppedWordPress(dir) : null;
@@ -2395,8 +2401,44 @@ export class ProjectLifecycle {
     for (const abort of this.openAborts) abort.abort();
   }
 
+  /**
+   * The answer for folder `dir` with no manifest (#6370): a damaged project when it holds saved versions that can be
+   * read, offered to restore from; null for anything else (a file, an ordinary folder, a project whose versions are gone
+   * or can't be read), which is answered as before. Only read, and nothing is offered once `signal` has called it off.
+   */
+  private async lostManifest(dir: string, signal: AbortSignal): Promise<OpenResult | null> {
+    const folder = await fs.stat(dir).then(
+      (s) => s.isDirectory(),
+      () => false
+    );
+    if (!folder || signal.aborted) return null;
+    const real = canonicalDir(dir);
+    // Only a project's own folder is looked at further: its documents folder there, and a list of saved versions of
+    // its own, a file in folders of its own (never reached through a link, nor a pipe), not a copy kept elsewhere.
+    const is = (rel: string, kind: 'dir' | 'file') =>
+      fs.lstat(join(real, rel)).then(
+        (st) => (kind === 'dir' ? st.isDirectory() : st.isFile()),
+        () => false
+      );
+    const own =
+      (await is(DOC_DIR, 'dir')) &&
+      (await is(LOCAL_DIR, 'dir')) &&
+      (await is(`${LOCAL_DIR}/versions`, 'dir')) &&
+      (await is(`${LOCAL_DIR}/versions/versions.json`, 'file'));
+    if (!own || signal.aborted) return null;
+    const versions = await repairVersions(real).catch(() => []);
+    if (!versions.length || signal.aborted) return null;
+    const missing = `${MANIFEST_FILE} is missing from this project’s folder`;
+    return this.damagedProject(
+      real,
+      { file: MANIFEST_FILE, reason: `${missing}, so it can’t be opened as it is.` },
+      `${missing} in "${real}", so the project was not opened. The folder was not changed.`,
+      versions
+    );
+  }
+
   /** A project one of whose files could not be read: `message`, and what the author can do about it (DamagedProject). */
-  private async damagedProject(dir: string, damaged: DamagedFile, message: string): Promise<OpenResult> {
+  private async damagedProject(dir: string, damaged: DamagedFile, message: string, read?: RepairVersion[]): Promise<OpenResult> {
     // The file is revealed where it is the project's own; one that is missing, or a link leading out, shows the manifest.
     let reveal = join(dir, MANIFEST_FILE);
     try {
@@ -2412,8 +2454,8 @@ export class ProjectLifecycle {
     );
     // The entry as it is listed: by this folder, or by a link that leads to it.
     const listed = recents.find((r) => r.dir === dir) ?? recents.find((r) => existsSync(r.dir) && canonicalDir(r.dir) === dir);
-    // The saved versions it could be restored from (#3837), read from its own folder with no session.
-    const versions = await repairVersions(dir).catch(() => []);
+    // The saved versions it could be restored from (#3837), read from its own folder with no session (or already read).
+    const versions = read ?? (await repairVersions(dir).catch(() => []));
     if (versions.length) this.repairable.set(dir, { versions: new Set(versions.map((v) => v.id)), file: damaged.file });
     else this.repairable.delete(dir);
     return { ok: false, message, damaged: { dir, reason: damaged.reason, reveal, ...(listed ? { recent: listed.dir } : {}), versions } };
