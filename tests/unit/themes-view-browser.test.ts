@@ -501,7 +501,7 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     const update = entry(copy.id, copy.name, [{ id: 'new-site', name: 'Orchard' }], 7);
     update.installed = { state: 'update-available', version: copy.version, source: 'user' };
     await open({ installed: [copy], catalogue: view([update, HARBOR]) });
-    const local = page.getByRole('button', { name: 'On this computer' });
+    const local = page.getByRole('button', { name: 'On this computer', exact: true });
     const search = page.getByRole('combobox', { name: 'Search theme designs' });
     await expect.poll(cards).toContain('Orchard');
     await search.fill('fjord');
@@ -923,11 +923,13 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     // Top picks: by rating alone, with no featured designs leading.
     await choose(sortFacet(), 'Top picks');
     await expect.poll(async () => (await cards()).slice(0, 2)).toEqual(['Tours', 'Surf school']);
-    // On this computer's few designs, unrated, are a showcase with no Sort, and that doesn't let go of the order chosen:
-    // the catalogue's designs are by top picks again.
-    const local = page.getByRole('button', { name: 'On this computer' });
+    // On this computer narrows to its few designs as any filter does (#6388): Sort stays where it was, with the order
+    // chosen, and the catalogue's designs are by top picks again once it is off.
+    const local = page.getByRole('button', { name: 'On this computer', exact: true });
     await local.click();
-    await expect.poll(() => page.locator('.np-sort-facet').count()).toBe(0);
+    await expect.poll(() => local.getAttribute('aria-pressed')).toBe('true');
+    expect(await page.locator('.np-sort-facet').count()).toBe(1);
+    expect(await sortShown()).toBe('Top picks');
     await local.click();
     await expect.poll(sortShown).toBe('Top picks');
     await expect.poll(async () => (await cards()).slice(0, 2)).toEqual(['Tours', 'Surf school']);
