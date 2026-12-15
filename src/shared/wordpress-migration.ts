@@ -105,9 +105,9 @@ export interface WordpressMigrationItem {
 
 /**
  * The kinds of the old site's addresses an inventory names: a `term` is the archive of a term of one of the site's own
- * taxonomies (#6153), neither a category nor a tag.
+ * taxonomies (#6153), neither a category nor a tag, and a `redirection` one its Redirection plugin sent on (#6157).
  */
-export const MIGRATION_URL_KINDS = ['post', 'page', 'category', 'tag', 'term', 'author', 'feed'] as const;
+export const MIGRATION_URL_KINDS = ['post', 'page', 'category', 'tag', 'term', 'author', 'feed', 'redirection'] as const;
 export type MigrationUrlKind = (typeof MIGRATION_URL_KINDS)[number];
 
 /**

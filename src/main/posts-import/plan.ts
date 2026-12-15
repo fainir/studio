@@ -167,6 +167,7 @@ import {
   namesakeNumbered,
   ownGrouping
 } from './source';
+import type { SourceRedirection } from './wordpress-redirections';
 import {
   archiveFolderProblem,
   oldArchiveFolder,
@@ -853,6 +854,8 @@ export interface PostImportPlan {
    * with why it can't be. Which of them stay is known only against the project the import leaves (see checkPlan).
    */
   menus?: PlannedMenu[];
+  /** The old site's Redirection rules (#6157), as read: what each becomes here is worked out from the project the import leaves (redirections.ts). */
+  redirections?: SourceRedirection[];
   /** What stops the import. Nothing is imported while there is one. */
   problems: string[];
   /**
@@ -938,7 +941,7 @@ export { importedPageId };
  * The path a WordPress site is installed at, from its key, as a route spells it ("" at the host's root, "/news" for
  * one at /news/), or null for one no route can spell: a part that reads as two once decoded ("a%2Fb").
  */
-function homeOf(siteKey: string): string | null {
+export function homeOf(siteKey: string): string | null {
   const parts = new URL(siteKey).pathname.replace(/\/+$/, '').split('/');
   const decoded: string[] = [];
   for (const part of parts) {
@@ -1046,7 +1049,7 @@ export function pageAddress(at: string | null): string | null {
  * outside `mount`. `path` is decoded already: a "%" still in it is one of the address's own. WordPress's are read with a
  * slash at their end whatever they had (wordpress-source.ts, sitePath), which a file's has not (`/journal.html`).
  */
-function keptAddress(mount: string, path: string): string | null {
+export function keptAddress(mount: string, path: string): string | null {
   const at = onWebsite(mount, path)?.replace(/\/$/, '');
   return at === undefined ? null : isFileAddress(at) ? at : `${at}/`;
 }
@@ -4802,6 +4805,7 @@ export function planPostImport(
     archiveTermsLive,
     mount,
     ...(menus.length ? { menus } : {}),
+    ...(source.redirections?.length ? { redirections: source.redirections } : {}),
     problems,
     ...(chooseTypes ? { chooseTypes: true as const } : {}),
     updateProblems
@@ -7387,6 +7391,30 @@ function fitBlock(b: RichBlock): RichBlock[] {
 }
 
 /**
+ * The whole address each old address of `plan`'s site had, for a site installed in a folder (`home`): what it is on the
+ * website depends on the folder the website is published in, which the author may only set, or change, later (#5961).
+ * `oldUrl` is what its redirect carries of it, empty for a site at its host's root.
+ */
+export function oldUrlsOf(plan: Pick<PostImportPlan, 'source' | 'mount'>) {
+  const siteKey = plan.source.kind === 'wordpress' ? plan.source.siteKey : undefined;
+  const home = (siteKey && homeOf(siteKey)) || '';
+  const inFolder = !!home;
+  const origin = inFolder ? new URL(siteKey!).origin : '';
+  const written = (path: string) => `${origin}${path.replace(/%/g, '%25')}`;
+  // The post's or page's own (`path`) as the old site spelled it; any other, with no folder to add, in the old site's
+  // folder as that site spelled it. Left off should it not read back as `from`, which is kept without it as any other
+  // old address is.
+  const oldUrl = (from: string, path?: string) => {
+    const reads = (url: string) => lower(oldUrlUnder(plan.mount, url) ?? '') === lower(from);
+    if (inFolder && path && reads(written(path))) return { oldUrl: written(path) };
+    const under = from.toLowerCase().startsWith(`${home.toLowerCase()}/`);
+    const url = written(!plan.mount && under ? `${home}${from.slice(home.length)}` : `${plan.mount}${from}`);
+    return inFolder && reads(url) ? { oldUrl: url } : {};
+  };
+  return { home, inFolder, written, oldUrl };
+}
+
+/**
  * The plan as one batch: the new library images first (`assets`, made from the pictures found), the collection and
  * its groupings, every entry (each keeping its old address), then the text of those that link to entries of the
  * import, once they all exist, and last the old category and tag archive addresses kept working. `assetIds` maps each
@@ -7413,23 +7441,7 @@ export function planOperations(
   } = {}
 ): EditOperation[] {
   const ops: EditOperation[] = assets.map((asset) => ({ type: 'asset.add', asset }) as EditOperation);
-  // Each old address of a site installed in a folder goes with the whole address it had there (#5961): what it is on the
-  // website depends on the folder the website is published in, which the author may only set, or change, later.
-  const siteKey = plan.source.kind === 'wordpress' ? plan.source.siteKey : undefined;
-  const home = (siteKey && homeOf(siteKey)) || '';
-  const inFolder = !!home;
-  const origin = inFolder ? new URL(siteKey!).origin : '';
-  const written = (path: string) => `${origin}${path.replace(/%/g, '%25')}`;
-  // The post's or page's own (`path`) as the old site spelled it; any other, with no folder to add, in the old site's
-  // folder as that site spelled it. Left off should it not read back as `from`, which is kept without it as any other
-  // old address is.
-  const oldUrl = (from: string, path?: string) => {
-    const reads = (url: string) => lower(oldUrlUnder(plan.mount, url) ?? '') === lower(from);
-    if (inFolder && path && reads(written(path))) return { oldUrl: written(path) };
-    const under = from.toLowerCase().startsWith(`${home.toLowerCase()}/`);
-    const url = written(!plan.mount && under ? `${home}${from.slice(home.length)}` : `${plan.mount}${from}`);
-    return inFolder && reads(url) ? { oldUrl: url } : {};
-  };
+  const { home, inFolder, written, oldUrl } = oldUrlsOf(plan);
   /**
    * An old address that only the folder the website is published in now, if any, keeps it from: kept set aside
    * (SiteRedirect.oldUrl), so it works once the website is published where it can. While no Public URL says which folder

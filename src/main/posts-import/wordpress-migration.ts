@@ -53,6 +53,8 @@ export interface MigrationBatchInput {
   refused: Iterable<ReadonlySet<string>>;
   /** The project as it was before the import. */
   before: ProjectState;
+  /** The old site's Redirection rules (#6157), each as the import decided it (redirectionRows). */
+  redirections?: readonly WordpressMigrationUrl[];
 }
 
 /** Why a query address can't be kept: the website's addresses have none. */
@@ -227,6 +229,9 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
     url({ kind: 'feed', from: plan.feedRedirect.from, status: 'unmapped', target: feed, reason: plan.feedRedirect.lost });
   else if (plan.feedRedirect) url({ kind: 'feed', from: oldFeed(plan.feedRedirect.from), status: 'redirect', target: feed, to: RSS_HREF });
   if (plan.feedKept) url({ kind: 'feed', from: oldFeed(plan.feedKept), status: 'existing', target: feed, to: RSS_HREF });
+
+  // The old site's own redirects (#6157), last: an address a post, page or archive had too is theirs first.
+  for (const row of input.redirections ?? []) url({ ...row });
 
   // Each item and address as the record keeps them, one that can't be (a key or address longer than it keeps) left out.
   const keys = new Set<string>();

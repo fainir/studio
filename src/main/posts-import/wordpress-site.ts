@@ -5,6 +5,7 @@
  * XML, SQL or any other format's own.
  */
 import type { MetaRows, PostMeta } from './wordpress-meta';
+import type { SourceRedirection } from './wordpress-redirections';
 import type { WordpressSeoPlugin } from '@shared/wordpress-migration';
 
 /** A term an item is filed under: its taxonomy (`category`, `post_tag`, `portfolio_type`), slug and name. */
@@ -217,6 +218,13 @@ export interface WordPressSite {
   aioseoUnread?: true;
   /** A database whose comments could not be read in full, or that holds no table of them (#6284): how many each item has is not known. */
   commentsUnread?: true;
+  /** The Redirection plugin's enabled rules (#6157), in the order it asks them: only a database holds them. */
+  redirections?: SourceRedirection[];
+  /**
+   * Why none of them was taken: the plugin's table could not be read in full (`damaged`), it holds more than are read
+   * (`many`), or the plugin was turned off, so the old site followed none of them (`off`).
+   */
+  redirectionsUnread?: 'damaged' | 'many' | 'off';
   /** Every item, in the site's order. A conversion may consume them (wordpressSource's `consume`). */
   items: WordPressItem[];
   terms: WordPressTerm[];

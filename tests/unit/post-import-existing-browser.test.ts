@@ -186,6 +186,88 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     expect(await page.evaluate('window.__modal')).toBeNull();
   });
 
+  describe('the old site’s redirects (#6157)', () => {
+    const RULES: PostImportPreview['redirections'] = [
+      { id: '1', from: '/line-up/', target: '/programme/', to: '/programme/', title: 'Programme' },
+      { id: '2', from: '/reserve/', target: 'https://quay.example/book/', to: '/book/', title: 'Book', temporary: true },
+      {
+        id: '3',
+        from: '/pots-and-poems/',
+        target: '/event/late-reading/',
+        to: '/blog/late-reading/',
+        title: 'Late reading',
+        pending: true
+      },
+      { id: '4', from: '/tickets/', target: '/book/', to: '/book/', title: 'Book', kept: true },
+      { id: '5', from: '/gone/', reason: 'It answers with an error (410).' },
+      { id: '6', from: '/access/', target: '/book/', reason: 'The page “Access” has this address.' }
+    ];
+    const section = () => page.getByTestId('post-import-redirections');
+    const boxes = () => section().getByTestId('post-import-redirection');
+    const shot = async (name: string) => {
+      const dir = process.env.SITEORIGIN_SHOTS;
+      if (dir) await page.screenshot({ path: resolve(dir, `${name}.png`) });
+    };
+
+    it('shows where each leads here, and confirms those left ticked', async () => {
+      await open(preview([post('Winter')], { redirections: RULES, update: undefined }), 'post-import-redirections');
+      expect((await section().locator('label').allTextContents()).map((t) => t.replace(/\s+/g, ' ').trim())).toEqual([
+        '/line-up/ goes to “Programme” at /programme/',
+        '/reserve/ goes to “Book” at /book/ Temporary',
+        '/pots-and-poems/ goes to “Late reading” at /blog/late-reading/ once that is published (on the old site, /event/late-reading/)'
+      ]);
+      expect(await section().getByTestId('post-import-redirections-kept').textContent()).toBe(
+        '1 redirect of the old site already works on this website.'
+      );
+      expect(await section().getByTestId('post-import-redirections-manual').locator('li').allTextContents()).toEqual([
+        '/gone/: It answers with an error (410).',
+        '/access/ went to /book/. The page “Access” has this address.'
+      ]);
+      await section().scrollIntoViewIfNeeded();
+      await shot('6157-review');
+      await boxes().nth(1).uncheck();
+      expect(await page.getByRole('button', { name: /2 of 3 ticked to keep, 1 already here, 2 to check by hand/ }).count()).toBe(1);
+      await page.getByTestId('post-import-confirm').click();
+      const [call] = (await page.evaluate('window.__calls')) as unknown[][];
+      expect(call).toEqual(['commit', 'r1', 'w1', false, 'skip', { redirections: ['1', '3'] }]);
+    });
+
+    it('brings them on their own when every post is already here', async () => {
+      await open(preview([post('Winter', { existing: true })], { redirections: RULES }), 'post-import-redirections');
+      expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Keep 3 redirects');
+      await shot('6157-alone');
+      for (const i of [0, 1, 2]) await boxes().nth(i).uncheck();
+      // None ticked, there is nothing to import: the list stays, to tick one again.
+      expect(await page.getByTestId('post-import-confirm').count()).toBe(0);
+      await boxes().nth(0).check();
+      expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Keep 1 redirect');
+      await page.evaluate('window.__result = { ok: true, imported: 0, importedPages: 0, redirects: 1, entryId: "h1", revision: 2 }');
+      await page.getByTestId('post-import-confirm').click();
+      await page.getByRole('heading', { name: 'Added 1 redirect from the old site' }).waitFor();
+      expect(await page.getByRole('button', { name: 'Undo import' }).count()).toBe(1);
+      expect(await page.getByTestId('post-import-addresses-done').textContent()).toBe('Visitors to each go on to where it leads here.');
+      await shot('6157-done');
+    });
+
+    it('folds a long list to check by hand, and ticks or unticks every other at once', async () => {
+      const many = Array.from({ length: 8 }, (_, i) => ({
+        id: `m${i}`,
+        from: `^/old-${i}/(.*)`,
+        reason: 'It matches a pattern, not one address.'
+      }));
+      const offered = Array.from({ length: 6 }, (_, i) => ({ id: `k${i}`, from: `/a-${i}/`, to: '/book/', title: 'Book' }));
+      await open(preview([post('Winter')], { redirections: [...offered, ...many], update: undefined }), 'post-import-redirections');
+      const fold = section().getByTestId('post-import-redirections-check');
+      expect(await fold.locator('summary').textContent()).toBe('8 redirects to check by hand');
+      expect(await fold.getAttribute('open')).toBeNull();
+      await section().getByTestId('post-import-redirections-all').click();
+      expect(await boxes().evaluateAll((all) => all.filter((b) => (b as HTMLInputElement).checked).length)).toBe(0);
+      await section().getByTestId('post-import-redirections-all').click();
+      expect(await boxes().evaluateAll((all) => all.filter((b) => (b as HTMLInputElement).checked).length)).toBe(6);
+      await shot('6157-long');
+    });
+  });
+
   it('issue 3646: says only the drafts that were live on the old site were published there', async () => {
     const drafts = [
       post('Locked', { draft: true, draftReason: 'it was password-protected', wasLive: true }),

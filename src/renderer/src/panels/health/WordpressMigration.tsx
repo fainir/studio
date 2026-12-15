@@ -50,7 +50,8 @@ const KIND_NAMES: Record<MigrationUrlKind, string> = {
   tag: 'Tag',
   term: 'Term',
   author: 'Author',
-  feed: 'Feed'
+  feed: 'Feed',
+  redirection: 'Redirection rule'
 };
 
 /** What a change did, with its Undo, said in the dialog's footer. */

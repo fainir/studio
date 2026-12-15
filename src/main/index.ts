@@ -2149,6 +2149,7 @@ function postImportChoices(v: unknown): PostImportChoices {
     typeBases,
     archiveFolders,
     removeStarterContent,
+    redirections,
     into,
     shownFields
   } = v as {
@@ -2166,6 +2167,7 @@ function postImportChoices(v: unknown): PostImportChoices {
     typeBases?: unknown;
     archiveFolders?: unknown;
     removeStarterContent?: unknown;
+    redirections?: unknown;
     into?: unknown;
     shownFields?: unknown;
   };
@@ -2225,6 +2227,8 @@ function postImportChoices(v: unknown): PostImportChoices {
     ...(Array.isArray(convertFields) ? { convertFields: metaKeys(convertFields) } : {}),
     // The fields whose values are read as links to the posts they name (#6146).
     ...(Array.isArray(linkFields) ? { linkFields: metaKeys(linkFields) } : {}),
+    // The old site's Redirection rules the author confirmed (#6157), which the controller takes only as the review offered them.
+    ...(Array.isArray(redirections) ? { redirections: keptPosts(redirections) } : {}),
     // A custom post type going into a collection made for it, or null for the review's own (#6142), which the controller
     // takes only when the review offered it: one too long to be a type is kept as far as it can be refused.
     ...(into === null ? { into } : typeof into === 'string' ? { into: into.slice(0, 40) } : {}),
@@ -2234,8 +2238,8 @@ function postImportChoices(v: unknown): PostImportChoices {
 }
 
 /**
- * The posts already here an import keeps as they are (#5708), by their entries' IDs, or the pages (#6213) by theirs: each
- * once, and no more than a review holds.
+ * The posts already here an import keeps as they are (#5708), by their entries' IDs, or the pages (#6213) or the old site's
+ * Redirection rules (#6157) by theirs: each once, and no more than a review holds.
  */
 function keptPosts(v: unknown[]): string[] {
   return [...new Set(v.filter((k): k is string => typeof k === 'string' && k.length > 0 && k.length <= 200))].slice(0, 100_000);

@@ -96,6 +96,7 @@ import { STORE_PAGE_OPTIONS, emptyText, storeDraftReason, storeNote, storePageOf
 import { isOwnTaxonomy, taxonomyLabel, termAncestors, termPaths } from './wordpress-taxonomies';
 import { JOB_META_KEYS, jobDetails, jobHeldReason } from './wordpress-jobs';
 import { dateArchiveFolder } from './wordpress-dates';
+import { MAX_REDIRECTIONS } from './wordpress-redirections';
 
 /** The most sections the panels of nested Elementor widgets fill on a page before their widgets stay in its text. */
 const MAX_PANEL_SECTIONS = 4;
@@ -2017,6 +2018,12 @@ export async function wordpressSource(
     out.push(
       'All in One SEO’s table of search settings: some of its rows could not be read from the database, so none of it was imported, and whether search engines may list each post and page and their canonical addresses were not brought. Check them in Search & sharing before launch.'
     );
+  if (site.redirectionsUnread)
+    out.push(
+      site.redirectionsUnread === 'off'
+        ? 'The Redirection plugin’s rules: the plugin was turned off on the old site, so it followed none of them.'
+        : `The Redirection plugin’s rules: ${site.redirectionsUnread === 'many' ? `the site has more than ${MAX_REDIRECTIONS.toLocaleString()} of them` : 'some of them could not be read from the database'}, so none was brought. Export them from the plugin, then add the ones still needed in Site settings, under Redirects.`
+    );
   for (const [key, names] of [...leftPrivate].sort(([a], [b]) => a.localeCompare(b))) {
     const said = site.taxonomies?.find((t) => t.key === key)?.label || taxonomyLabel(key);
     const n = names.size;
@@ -2056,7 +2063,8 @@ export async function wordpressSource(
     skipped: out,
     ...(settings ? { settings } : {}),
     ...(site.readNote ? { readNote: site.readNote } : {}),
-    ...(site.commentsUnread ? { commentsUnread: true as const } : {})
+    ...(site.commentsUnread ? { commentsUnread: true as const } : {}),
+    ...(site.redirections?.length ? { redirections: site.redirections } : {})
   };
 }
 
@@ -2174,6 +2182,8 @@ export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'
     ...(site.pageBuilders ? { pageBuilders: { ...site.pageBuilders } } : {}),
     ...(site.aioseoUnread ? { aioseoUnread: true as const } : {}),
     ...(site.commentsUnread ? { commentsUnread: true as const } : {}),
+    ...(site.redirections ? { redirections: site.redirections.map((r) => ({ ...r })) } : {}),
+    ...(site.redirectionsUnread ? { redirectionsUnread: site.redirectionsUnread } : {}),
     terms: site.terms
       .filter(
         (t) =>
