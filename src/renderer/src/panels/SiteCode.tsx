@@ -727,7 +727,7 @@ export function IntegrationFields({
             ? waitsHint(waitingFor(site, turnstile, widgets, bookings, comments))
             : 'Turn on to ask each visitor before analytics, advertising, embedded widgets, booking calendars and comments load.'
         }
-        info="Integrations, the forms’ Cloudflare Turnstile checks, the comments under entries, and the head code’s scripts and outside resources wait until a visitor accepts; with Reject, none loads. With an advertising service set up, visitors accept Analytics and Marketing separately: advertising waits for Marketing, and everything else for Analytics, an advertising script in your head code included. A Privacy settings button after the footer changes the choice, and Visitor text changes the banner’s words."
+        info="Integrations, the forms’ Cloudflare Turnstile checks, the comments under entries, and the head code’s scripts and outside resources wait until a visitor accepts; with Reject, none loads. With an advertising service set up, visitors accept Analytics and Marketing separately: advertising waits for Marketing, comments that can carry ads for both, and everything else for Analytics, an advertising script in your head code included. A Privacy settings button after the footer changes the choice, and Visitor text changes the banner’s words."
       />
       {/* The services, one row each: a list under the switch that governs them all. */}
       <div className="site-integration-tools">

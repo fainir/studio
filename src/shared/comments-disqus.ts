@@ -111,6 +111,12 @@ export function mount(target, context) {
 	const forum = String(context.settings.shortname).toLowerCase();
 	// A page runs one forum's script for good: another forum's comments need the page afresh.
 	if (ran && ran !== forum) {
+		// What asked for these comments, a press of Load comments among them, is kept for that page (CommentRegion.svelte).
+		try {
+			sessionStorage.setItem('so-comments-load', context.thread);
+		} catch {
+			// A browser that keeps nothing asks for the press again.
+		}
 		location.reload();
 		return { dispose() {} };
 	}
@@ -166,7 +172,8 @@ export const DISQUS_COMMENTS: CommentAdapter = {
   warning:
     'Disqus is a third-party service that tracks your visitors and sets cookies on its own domains, and its free plan can show ads. Consider turning on Ask visitors for consent for this website.',
   handover:
-    'Disqus sets third-party cookies on its own domains and tracks the visitors who load its comments. The website cannot delete those cookies, including when a visitor withdraws consent, so say so in the site’s privacy notice.',
+    'Disqus sets third-party cookies on its own domains and tracks the visitors who load its comments. The website cannot delete those cookies, including when a visitor withdraws consent, so say so in the site’s privacy notice. Its comments can carry ads, so a website that asks visitors about Marketing on its own loads them only once they accept that too.',
+  advertising: true,
   fields: [
     {
       key: 'shortname',

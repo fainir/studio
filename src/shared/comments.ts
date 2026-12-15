@@ -52,6 +52,8 @@ export interface CommentAdapter {
   setup?: { label: string; url: string };
   /** What the author should know before choosing it (third-party tracking), said under the choice. */
   warning?: string;
+  /** Its comments can carry advertising: on a site that asks about Marketing on its own, they wait for that yes too. */
+  advertising?: boolean;
   /** What the handover README adds about the provider, a sentence or two of Markdown. */
   handover?: string;
   /**

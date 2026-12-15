@@ -25,14 +25,15 @@ const EMBED = 'https://my-blog.disqus.com/embed.js';
 const words = builtInVisitorText('en') as Record<string, string>;
 
 /** The region and the client a site with Hyvor Talk comments holds, as one script: `window.navigate(props)` is a move to an entry's page. */
-async function bundle(asks: boolean): Promise<string> {
+async function bundle(asks: boolean, ads = false): Promise<string> {
   const state: ProjectState = applyOperations(createStarterState('journal', 'Studio', false), [
     {
       type: 'collection.update',
       collectionId: 'journal',
       comments: { provider: 'disqus', enabled: true, clickToLoad: true, settings: { shortname: 'my-blog' } }
     } as EditOperation,
-    ...(asks ? [{ type: 'site.update' as const, privacyConsent: true }] : [])
+    ...(asks ? [{ type: 'site.update' as const, privacyConsent: true }] : []),
+    ...(ads ? [{ type: 'site.update', integrations: { googleAds: { conversionId: 'AW-123456789' } } } as EditOperation] : [])
   ]).state;
   const files = generateProject(state);
   const modules: Record<string, string> = {
@@ -73,6 +74,7 @@ window.navigate = (props) => {
 /** An entry's region props, as its page gives them. */
 const entry = (id: string, more: Record<string, unknown> = {}, settings: Record<string, string> = {}) => ({
   provider: 'Disqus',
+  advertising: true,
   collectionId: 'journal',
   entryId: id,
   url: `${SITE}/journal/${id}/`,
@@ -88,14 +90,19 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Disqus comments on the 
   let browser: Browser;
   let context: BrowserContext;
   let tab: Page;
-  const scripts = {} as Record<'free' | 'asks', string>;
+  const scripts = {} as Record<'free' | 'asks' | 'ads', string>;
   let asked: string[];
   let errors: string[];
   /** Answers a request to Disqus in place of the stand-in, when it returns true. */
   let instead: (route: Route, url: URL) => boolean;
 
   beforeAll(async () => {
-    [scripts.free, scripts.asks, browser] = await Promise.all([bundle(false), bundle(true), chromium.launch({ headless: true })]);
+    [scripts.free, scripts.asks, scripts.ads, browser] = await Promise.all([
+      bundle(false),
+      bundle(true),
+      bundle(true, true),
+      chromium.launch({ headless: true })
+    ]);
   }, 90_000);
   afterAll(async () => {
     await browser?.close();
@@ -108,7 +115,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Disqus comments on the 
     expect(errors).toEqual([]);
   });
 
-  async function open(site: 'free' | 'asks' = 'free') {
+  async function open(site: 'free' | 'asks' | 'ads' = 'free') {
     context = await browser.newContext({ colorScheme: 'light' });
     context.setDefaultTimeout(5_000);
     tab = await context.newPage();
@@ -231,16 +238,37 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Disqus comments on the 
     expect((await log()).runs).toBe(1);
   });
 
-  it('reloads the page for another forum, whose script then draws', async () => {
+  it('reloads the page for another forum, keeping the press that asked for its comments', async () => {
     await open();
     await go(entry('one'));
     await shows('one');
+    await go(entry('two', { clickToLoad: true }, { shortname: 'other-blog' }));
     const reloaded = tab.waitForEvent('load');
-    await go(entry('two', {}, { shortname: 'other-blog' })).catch(() => {});
+    await load()
+      .click()
+      .catch(() => {});
     await reloaded;
-    await go(entry('two', {}, { shortname: 'other-blog' }));
+    await go(entry('two', { clickToLoad: true }, { shortname: 'other-blog' }));
     await shows('two');
     expect(asked).toEqual([EMBED, 'https://other-blog.disqus.com/embed.js']);
+  });
+
+  it('waits for Marketing too, where the site asks about it on its own', async () => {
+    await open('ads');
+    await go(entry('one'));
+    await tab.getByRole('button', { name: words.consentSettings }).waitFor();
+    const answer = (marketing: string) =>
+      tab.evaluate(
+        `document.documentElement.setAttribute('${CONSENT_PURPOSE_ATTRS.analytics}', 'accept'); document.documentElement.setAttribute('${CONSENT_PURPOSE_ATTRS.marketing}', '${marketing}'); document.dispatchEvent(new Event('${CONSENT_CHOICE_EVENT}'));`
+      );
+    await answer('reject');
+    await tab.waitForTimeout(100);
+    expect(asked).toEqual([]);
+    await answer('accept');
+    await shows('one');
+    await answer('reject');
+    await tab.getByRole('button', { name: words.consentSettings }).waitFor();
+    expect(await tab.locator('#disqus_thread p').count()).toBe(0);
   });
 
   it('asks Disqus for nothing before the visitor presses or accepts, and stops on withdrawal', async () => {
