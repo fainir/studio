@@ -870,15 +870,16 @@ export async function readManifestSummary(
  */
 async function differentProject(dir: string, replaces: string, separately: string | undefined): Promise<OpenResult | null> {
   const sought = (await loadSettings()).recents.find((r) => r.dir === replaces);
-  if (typeof sought?.projectId !== 'string' || !sought.projectId) return null;
+  if (!isSafeId(sought?.projectId)) return null;
   const chosen = await readManifestSummary(dir);
   if (!chosen.ok || chosen.projectId === undefined) return null;
   if (chosen.projectId === sought.projectId || chosen.projectId === separately) return null;
+  const here = canonicalDir(replaces) === dir;
   trace('open', `not the project looked for, last in ${replaces}: asking before opening it`);
   return {
     ok: false,
     message: `The project in "${dir}" is not the ${sought.name} you were looking for, so it was not opened.`,
-    different: { dir, name: chosen.name, projectId: chosen.projectId, looking: { dir: replaces, name: sought.name } }
+    different: { dir, name: chosen.name, projectId: chosen.projectId, looking: { dir: replaces, name: sought.name, here } }
   };
 }
 
@@ -2218,6 +2219,7 @@ export class ProjectLifecycle {
     const offloaded = await this.downloadOffloaded(dir, abort);
     if (offloaded) return offloaded;
     // Another project than the one looked for (two clients' of one name, say) is said before it is trusted or opened.
+    const looked = replaces === undefined ? null : await readManifestSummary(dir);
     const different = replaces === undefined ? null : await differentProject(dir, replaces, separately);
     if (abort.signal.aborted) return { ok: false };
     if (different) return different;
@@ -2236,7 +2238,7 @@ export class ProjectLifecycle {
       const found = replaces !== undefined && manifest.projectId ? { projectId: manifest.projectId } : {};
       return { ok: false, needsTrust: { dir, name: manifest.name, reason, summary, ...(page ? { page } : {}), ...found } };
     }
-    return this.openTrusted(dir, { replaces, warm, page });
+    return this.openTrusted(dir, { replaces, warm, page, project: looked?.ok ? looked.projectId : undefined });
   }
 
   /**

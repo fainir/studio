@@ -219,7 +219,7 @@ describe('finding a moved project from its missing recent entry (#217)', () => {
     const different = {
       ok: false,
       message: `The project in "${other}" is not the Mill Road you were looking for, so it was not opened.`,
-      different: { dir: other, name: 'Mill Road', projectId: projectId(other), looking: { dir: old, name: 'Mill Road' } }
+      different: { dir: other, name: 'Mill Road', projectId: projectId(other), looking: { dir: old, name: 'Mill Road', here: false } }
     };
     // Before it is trusted, and once it is: the report's other project had been opened before.
     pick(other);
@@ -263,6 +263,18 @@ describe('finding a moved project from its missing recent entry (#217)', () => {
     const entry = (await settings.loadSettings()).recents.find((r) => r.dir === old)!;
     delete entry.projectId;
     expect((await c.open(other, { replaces: old })).needsTrust?.dir).toBe(other);
+  });
+
+  it('says when the other project is in the missing one’s old folder, or reached through it, and opens it there', async () => {
+    const { root, old, c } = await movedMillRoad();
+    const other = await makeProject(join(root, 'another-client'), 'mill-road', 'Mill Road');
+    expect((await c.trustAndOpen(other)).ok).toBe(true);
+    await c.close();
+    symlinkSync(other, old, 'dir');
+    expect((await c.open(other, { replaces: old })).different?.looking.here).toBe(true);
+    const asked = { replaces: old, separately: projectId(other) };
+    expect(await c.open(other, asked)).toEqual({ ok: true });
+    expect((await listed(root)).map((r) => r.dir)).toEqual([other]);
   });
 
   it('neither trusts nor opens another project put in the folder while the trust prompt is up (#6371)', async () => {

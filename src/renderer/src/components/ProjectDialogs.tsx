@@ -319,7 +319,7 @@ export function DifferentProjectModal({
         </section>
         {/* Another project put in the missing one's own old folder takes its place on the list, which is by folder. */}
         <p className="trust-why">
-          {found.dir === looking.dir
+          {looking.here
             ? `If you open this project, it takes the place of the ${looking.name} you are looking for in Recent projects, which lists each folder once.`
             : `If you open this project, the ${looking.name} you are looking for stays in Recent projects, so you can find its folder later.`}
         </p>
@@ -516,8 +516,9 @@ export function DamagedProjectModal() {
     if (getState().damagedProject !== project) return toast(`${kept} Open it from Recent projects.`);
     setState({ damagedProject: null });
     toast(kept);
-    // The editor that asked went with the project it closed: Welcome's own open takes over, trust prompt and all.
-    if (r.closed) setState({ repairedOpen: { dir: project.dir, retry: project.retry } });
+    // The editor that asked went with the project it closed, or the open asked for did: Welcome's own open takes over, trust prompt and all.
+    if (r.closed || (project.retry && getState().screen === 'welcome'))
+      setState({ repairedOpen: { dir: project.dir, retry: project.retry } });
     else (project.reopen ?? reopenRepaired)(project.dir);
   };
   return (

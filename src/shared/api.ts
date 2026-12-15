@@ -1570,9 +1570,9 @@ export type TrustRequest = {
 /**
  * A project chosen with Find folder… that is not the one looked for (#6371), by the two projects' IDs: nothing was
  * opened. `projectId` is the chosen one's, given back as `separately` to open it knowingly; `looking` is the missing
- * Recent projects entry, at the folder it was last in.
+ * Recent projects entry, at the folder it was last in (`here`: this same one, whose row opening takes).
  */
-export type DifferentProject = { dir: string; name: string; projectId: string; looking: { dir: string; name: string } };
+export type DifferentProject = { dir: string; name: string; projectId: string; looking: { dir: string; name: string; here: boolean } };
 
 /** A project beside a chosen folder that is not one (the project it is inside, or the one it holds), which Open project offers to open instead (#1433). */
 export type NearbyProject = { dir: string; name: string };
