@@ -704,6 +704,8 @@ function addRules(rules: RuleSet, raw: string, given: ResponsiveStyles | undefin
       }
     // Custom CSS has the last word from tablet up too, where these values land after the base rule.
     if (tabletAndUp.length && props.customCss !== undefined) tabletAndUp.push(...styleToCss('customCss', props.customCss).filter(safeDecl));
+    // And a hide beats a display in it there, as it does in the base rule.
+    if (tabletAndUp.length && props.customCss !== undefined && props.hidden === true && !gated) tabletAndUp.push('display: none');
     if (tabletAndUp.length) rules.tabletAndUp.push(rule(oneStartLine(tabletAndUp)));
     if (tabletAndUpItems.length) rules.tabletAndUp.push(itemsRule(tabletAndUpItems));
     const tabletAndUpEdge =

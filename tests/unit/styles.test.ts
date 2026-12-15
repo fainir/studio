@@ -933,6 +933,22 @@ describe('style precedence', () => {
     expect(section(out, WIDE)).toContain('minmax(0, 2fr) minmax(0, 1fr)');
   });
 
+  it('keeps what is hidden at all sizes hidden from tablet up, whatever display its custom CSS sets (#6434)', () => {
+    const s = fresh();
+    const inst = grid(s);
+    inst.overrides = { grid: { base: { columns: 2, customCss: 'display: grid', hidden: true } } };
+    const displays = (text: string) => [...text.matchAll(/[^-]display: (\w+)/g)].map((m) => m[1]);
+    const wide = () =>
+      section(css(s, 'site'), WIDE)
+        .split('}')
+        .filter((r) => r.includes('display: grid'));
+    expect(wide()).toHaveLength(1);
+    expect(displays(wide()[0]).at(-1)).toBe('none');
+    // Not hidden, the custom display stands.
+    inst.overrides = { grid: { base: { columns: 2, customCss: 'display: grid' } } };
+    expect(displays(wide()[0])).toEqual(['grid']);
+  });
+
   it('does not let a column span create extra columns on a phone', () => {
     const s = fresh();
     const inst = grid(s);
