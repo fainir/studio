@@ -87,6 +87,8 @@ window.startRouter = () => {
     if (ok === 'strand') return;
     draw();
     restore(scroll);
+    // As SvelteKit does, to.scroll becomes where the page got to before complete settles.
+    navigation.to.scroll = { x: scrollX, y: scrollY };
     fulfil();
   });
   addEventListener('pagehide', () => (positions[index] = { x: scrollX, y: scrollY }));
@@ -283,6 +285,53 @@ describe.skipIf(!browserInstalled)('Back and Forward on a smoothly scrolling sit
     await page.evaluate(`for (const tall of document.querySelectorAll('.tall')) tall.style.height = ''`);
     await expect.poll(scrollY).toBe(2500);
     expect(await frames()).toEqual([2500, 2500, 2500, 2500]);
+    // The wait is over: the page growing again leaves it where the visitor is.
+    await scrollTo(300);
+    await page.evaluate(`document.getElementById('page').append(Object.assign(document.createElement('div'), { className: 'tall' }))`);
+    expect(await frames()).toEqual([300, 300, 300, 300]);
+  });
+
+  /** Back to the other page, which comes back short and is put in place, where it stops at its end. */
+  async function backShort() {
+    await scrollTo(2500);
+    await page.evaluate("document.getElementById('to-other').click()");
+    await page.evaluate('history.back()');
+    await page.waitForFunction('typeof window.release === "function"');
+    await page.evaluate(`for (const tall of document.querySelectorAll('.tall')) tall.style.height = '100px'`);
+    await page.evaluate('window.release(true)');
+    await page.waitForFunction('window.restores.length > 0');
+  }
+  const grow = () => page.evaluate(`for (const tall of document.querySelectorAll('.tall')) tall.style.height = ''`);
+
+  it('leaves the page where the visitor has moved it before it grows', async () => {
+    await backShort();
+    await page.mouse.move(100, 100);
+    await page.mouse.wheel(0, -50);
+    await page.evaluate('new Promise((r) => setTimeout(r, 100))');
+    const at = await scrollY();
+    await grow();
+    expect(await frames()).toEqual([at, at, at, at]);
+  });
+
+  it('stops waiting for the position at the next Back or Forward', async () => {
+    await backShort();
+    await page.evaluate('history.forward()');
+    await page.waitForFunction('typeof window.release === "function"');
+    await page.evaluate('window.release(false)');
+    await grow();
+    expect(await frames()).toEqual([0, 0, 0, 0]);
+  });
+
+  it('leaves a page that reached the position, or never tried to, as it is', async () => {
+    await scrollTo(2500);
+    await page.evaluate("document.getElementById('to-other').click()");
+    await page.evaluate('history.back()');
+    await page.waitForFunction('typeof window.release === "function"');
+    await page.evaluate('window.release(true)');
+    await page.waitForFunction('window.restores.length > 0');
+    await scrollTo(1000);
+    await page.evaluate(`document.getElementById('page').append(Object.assign(document.createElement('div'), { className: 'tall' }))`);
+    expect(await frames()).toEqual([1000, 1000, 1000, 1000]);
   });
 
   it.each([

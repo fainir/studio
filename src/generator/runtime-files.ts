@@ -1760,6 +1760,10 @@ export const HISTORY_SCROLL_JS = `/**
  *
  * A jump still scrolling when the visitor goes Back stops, or it would carry the page on past the position put back;
  * Chromium still takes the jump's last step in the next frame, so that frame puts the position back again.
+ *
+ * A page that comes back shorter than the visitor left it, its content still arriving (a collection's expanded results
+ * loading again, #6431), stops at its end; the position is put back once the page has grown to reach it, unless the
+ * visitor has moved the page by then.
  */
 import { onMount } from 'svelte';
 import { onNavigate } from '$app/navigation';
@@ -1850,6 +1854,62 @@ function briefly() {
 	setTimeout(hold(), 0);
 }
 
+// How long after a Back or Forward to another page the position it could not reach yet is still waited for.
+const REACH_MS = 3000;
+// Ends the wait for that position, while there is one.
+let reaching = null;
+
+function stopReaching() {
+	reaching?.();
+	reaching = null;
+}
+
+/**
+ * Content that arrives after the page is put in place, such as a collection's expanded results loading again
+ * (#6431), can leave the page shorter than the visitor left it, so SvelteKit's restore stops at its end. Once the page
+ * has grown enough, the position kept for the entry is put back, unless the visitor has moved the page themselves,
+ * another navigation has begun, or it has taken too long. Only a page that stopped at its end, short of the position,
+ * waits: one whose restore was turned off, or that got there, is left as it is.
+ */
+function reach(target) {
+	stopReaching();
+	const left = Number(target?.x) || 0;
+	const top = Number(target?.y) || 0;
+	const root = document.scrollingElement ?? document.documentElement;
+	const farthest = () => root.scrollHeight - root.clientHeight;
+	if (top <= scrollY + 1 || scrollY < farthest() - 1) return;
+	let frame = 0;
+	const check = () => {
+		frame = 0;
+		if (farthest() < top - 1) return;
+		stopReaching();
+		native.call(window, { left, top, behavior: 'instant' });
+	};
+	const soon = () => {
+		if (!frame) frame = requestAnimationFrame(check);
+	};
+	const observer = new ResizeObserver(soon);
+	observer.observe(document.documentElement);
+	observer.observe(document.body);
+	// The visitor's own scrolling; a scroll event alone may be the page's restore or its growth.
+	const moved = (event) => event.isTrusted && stopReaching();
+	const keys = (event) => /^(?:Arrow(?:Up|Down|Left|Right)|Page(?:Up|Down)|Home|End| )$/.test(event.key) && moved(event);
+	const inputs = ['wheel', 'touchstart', 'pointerdown'];
+	for (const type of inputs) addEventListener(type, moved, { capture: true, passive: true });
+	addEventListener('keydown', keys, true);
+	addEventListener('pagehide', stopReaching);
+	const timer = setTimeout(stopReaching, REACH_MS);
+	reaching = () => {
+		observer.disconnect();
+		cancelAnimationFrame(frame);
+		clearTimeout(timer);
+		for (const type of inputs) removeEventListener(type, moved, { capture: true });
+		removeEventListener('keydown', keys, true);
+		removeEventListener('pagehide', stopReaching);
+	};
+	soon();
+}
+
 export function keepHistoryScroll() {
 	// To another page: held from just before the page is put in place until the navigation has settled, or until
 	// the next navigation or Back or Forward (one another onNavigate callback ended early never settles).
@@ -1860,20 +1920,34 @@ export function keepHistoryScroll() {
 	};
 	onNavigate((navigation) => {
 		settle();
+		stopReaching();
 		if (navigation?.type !== 'popstate' || !navigation.complete) return;
+		// Read now: once the page is in place, SvelteKit sets it to where the page got to.
+		const kept = navigation.to?.scroll;
+		const target = kept ? { x: kept.x, y: kept.y } : null;
 		const release = hold();
 		const done = () => {
 			release();
 			if (navigating === done) navigating = null;
 		};
 		navigating = done;
-		navigation.complete.then(done, done);
+		navigation.complete.then(
+			() => {
+				// Only while this is still the latest navigation and the layout is still here.
+				const current = navigating === done && native;
+				done();
+				if (current && target) reach(target);
+			},
+			done
+		);
 	});
 	onMount(() => {
 		native = window.scrollTo;
 		// Only an entry SvelteKit keeps a position for: following a link to a section is the browser's own popstate,
 		// whose jump stays smooth.
 		const popped = (event) => {
+			// Any Back or Forward, even within the page, ends a wait for where an earlier one left off.
+			stopReaching();
 			if (!event.state?.['sveltekit:metadata']?.historyIndex) return;
 			settle();
 			briefly();
@@ -1896,6 +1970,7 @@ export function keepHistoryScroll() {
 			window.removeEventListener('scrollend', ended);
 			cancelCorrection();
 			settle();
+			stopReaching();
 			if (holds.size) unhold();
 			else putBack();
 		};
