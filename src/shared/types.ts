@@ -2382,6 +2382,8 @@ export interface SiteIntegrations {
   tiktokPixel?: { pixelId: string };
   /** The LinkedIn Insight Tag, by its numeric partner ID, for LinkedIn ads, and the conversion each form sent counts as. */
   linkedinInsight?: { partnerId: string; conversionId?: string };
+  /** The Meta Pixel, by its numeric pixel ID, for Facebook and Instagram ads. */
+  metaPixel?: { pixelId: string };
 }
 
 /**

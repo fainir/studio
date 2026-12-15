@@ -455,7 +455,8 @@ const MARKS: Readonly<Record<IntegrationId, string>> = {
   clicky: 'CK',
   pinterestTag: 'PT',
   tiktokPixel: 'TT',
-  linkedinInsight: 'LI'
+  linkedinInsight: 'LI',
+  metaPixel: 'ME'
 };
 
 /**

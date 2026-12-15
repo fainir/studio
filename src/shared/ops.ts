@@ -2582,7 +2582,10 @@ export const OPERATION_SCHEMAS = {
         linkedinInsight: integrationOp('linkedinInsight', {
           partnerId: 'LinkedIn partner ID, a number ("1234567"), or its whole Insight Tag code from Campaign Manager.',
           conversionId: 'Conversion ID each form sent counts as, a number ("12345678"), or its event-specific code.'
-        }).describe('LinkedIn Insight Tag: page visits, clicks and, with conversionId, each form sent (sets cookies for advertising).')
+        }).describe('LinkedIn Insight Tag: page visits, clicks and, with conversionId, each form sent (sets cookies for advertising).'),
+        metaPixel: integrationOp('metaPixel', {
+          pixelId: 'Meta (Facebook) pixel ID, a number ("1234567890123456"), or its whole base code from Meta Events Manager.'
+        }).describe('Meta Pixel: page visits and each form sent as a lead (sets cookies for advertising).')
       })
       .strict()
       .optional()
@@ -2593,7 +2596,7 @@ export const OPERATION_SCHEMAS = {
       .boolean()
       .optional()
       .describe(
-        'Ask visitors first: every integration, and the head code’s scripts, preconnects and cross-server stylesheet/font links, wait for a yes in the published site’s banner (shown only if one waits): Marketing for googleAds, pinterestTag, tiktokPixel and linkedinInsight, else Analytics. Its words are visitor text consent*. Default false.'
+        'Ask visitors first: every integration, and the head code’s scripts, preconnects and cross-server stylesheet/font links, wait for a yes in the published site’s banner (shown only if one waits): Marketing for googleAds, pinterestTag, tiktokPixel, linkedinInsight and metaPixel, else Analytics. Its words are visitor text consent*. Default false.'
       ),
     verification: SITE_VERIFICATION_PATCH.optional(),
     deployTarget: z

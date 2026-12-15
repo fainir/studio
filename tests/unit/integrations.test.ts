@@ -360,7 +360,8 @@ describe('the analytics services', () => {
       'clicky',
       'pinterestTag',
       'tiktokPixel',
-      'linkedinInsight'
+      'linkedinInsight',
+      'metaPixel'
     ]);
     expect(integration('plausible').setup).toContain('To see the forms sent, add “Form submitted” as a custom event goal in Plausible.');
   });
@@ -690,6 +691,10 @@ describe('what Site settings says of an added service (#3616)', () => {
       linkedinInsight: {
         service: 'https://www.linkedin.com/campaignmanager/',
         setting: 'https://www.linkedin.com/help/lms/answer/a418880'
+      },
+      metaPixel: {
+        service: 'https://business.facebook.com/events_manager2',
+        setting: 'https://www.facebook.com/business/help/952192354843755'
       }
     });
     const setup = Object.fromEntries(INTEGRATIONS.map((i) => [i.id, i.setup]));
@@ -1182,7 +1187,9 @@ describe('SiteOrigin Studio’s hidden windows', () => {
       'https://analytics-ipv6.tiktokw.us/ipv6/enrich_ipv6',
       'https://snap.licdn.com/li.lms-analytics/insight.min.js',
       'https://px.ads.linkedin.com/collect?v=2&pid=1234567',
-      'https://px.ads.linkedin.com/wa/?medium=fetch'
+      'https://px.ads.linkedin.com/wa/?medium=fetch',
+      'https://connect.facebook.net/en_US/fbevents.js',
+      'https://www.facebook.com/tr/?id=1234567890123456&ev=PageView'
     ])
       expect(quietRequest(url, 'xhr'), url).toBe(true);
     expect(quietRequest('https://www.google.com/maps/embed', 'subFrame')).toBe(false);
@@ -1588,13 +1595,14 @@ describe('telling a service of each page a visitor moves to (#3607)', () => {
         googleAnalytics: { measurementId: 'G-AB12CD34EF' }
       })
     );
-    // GoatCounter, Matomo, Swetrix, Clicky and the Pinterest Tag alone ask, and none is added here.
+    // GoatCounter, Matomo, Swetrix, Clicky, the Pinterest Tag and the Meta Pixel alone ask, and none is added here.
     expect(INTEGRATIONS.filter((i) => i.pageChanges).map((i) => i.id)).toEqual([
       'goatcounter',
       'matomo',
       'swetrix',
       'clicky',
-      'pinterestTag'
+      'pinterestTag',
+      'metaPixel'
     ]);
     expect(tellsPageChanges(s.site)).toBe(false);
     const files = generateProject(s);
