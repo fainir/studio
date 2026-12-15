@@ -423,7 +423,11 @@ describe('what the status says', () => {
     expect(lacks.title).toBe('The newest backup in the folder lacks files the site used.');
     expect(lacks.detail).toMatch(/was made without a file the site used then\. No other backup in the folder has it\.$/);
     expect(backupSummary(status({ automatic: { ...moved, lacking: 2, lastWith: ['a.zip'], failure } })).detail).toMatch(
-      /was made without 2 files the site used then\. The folder also holds an older one made with them\.$/
+      /was made without 2 files the site used then\. a\.zip, also there, was made with them\.$/
+    );
+    const partly = { ...moved, lacking: 3, lastWith: ['b.zip', 'a.zip'], unheld: 1, unsure: ['b.zip'] };
+    expect(backupSummary(status({ automatic: partly })).detail).toContain(
+      'b.zip and a.zip, also there, were made with all but 1 of them. b.zip couldn’t be read to check that it is undamaged'
     );
 
     // None left: said first, though the folder is on the project's own disk.

@@ -234,6 +234,20 @@ function autoLine(auto: AutomaticBackup): string {
   return `${intervalLabel(auto.intervalHours)}, a ZIP file of the project goes to ${where}, and ${kept}. ${now}${lacking}${auto.pruneProblem ? ` ${auto.pruneProblem}` : ''}`;
 }
 
+/** The first few backups' names. */
+const list = (all: readonly string[]) =>
+  all.length <= 3
+    ? all.length > 1
+      ? `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`
+      : all[0]
+    : `${all.slice(0, 3).join(', ')} and ${all.length - 3} more`;
+
+/** Named, but couldn't be read to check (#6433): an older one made with the files is kept as well, and named. */
+const unsureNote = (unsure: readonly string[] = []) =>
+  unsure.length
+    ? ` ${list(unsure)} couldn’t be read to check that ${unsure.length > 1 ? 'they are' : 'it is'} undamaged: ${unsure.length > 1 ? 'they' : 'it'} may be held online only.`
+    : '';
+
 /**
  * What the newest backup in the folder was made without. With a newer one gone from it, only that is known: the project
  * may have had the files back by then.
@@ -242,7 +256,7 @@ function lackingLine(auto: AutomaticBackup): string {
   if (!auto.newerMissing) return lackingNote(auto.lacking, auto.lastWith, auto.unheld, auto.unsure);
   const one = auto.lacking === 1;
   const has = auto.lastWith.length
-    ? `The folder also holds ${auto.lastWith.length === 1 ? 'an older one' : 'older ones'} made with ${auto.unheld ? 'some of them' : one ? 'it' : 'them'}.`
+    ? `${list(auto.lastWith)}, also there, ${auto.lastWith.length === 1 ? 'was' : 'were'} made with ${auto.unheld ? `all but ${auto.unheld} of them` : one ? 'it' : 'them'}.${unsureNote(auto.unsure)}`
     : `No other backup in the folder has ${one ? 'it' : 'them'}.`;
   return `The newest backup in the folder was made without ${one ? 'a file' : `${auto.lacking} files`} the site used then. ${has}`;
 }
@@ -258,17 +272,7 @@ export function lackingNote(lacking: number, lastWith: readonly string[], unheld
   const what = `The newest backup was made without ${files}: ${one ? 'it is' : 'they are'} missing or damaged in the project. Open Project health to put ${them} back.`;
   if (!lastWith.length) return `${what} No backup this computer made in the folder has ${them}.`;
   const several = lastWith.length > 1;
-  const list = (all: readonly string[]) =>
-    all.length <= 3
-      ? all.length > 1
-        ? `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`
-        : all[0]
-      : `${all.slice(0, 3).join(', ')} and ${all.length - 3} more`;
   const kept = `The last ${several ? 'backups' : 'backup'} made with ${unheld ? 'some of them' : them}, ${list(lastWith)}, ${several ? 'are' : 'is'} kept as well until a backup has ${them} again.`;
-  // Named, but couldn't be read to check (#6433): an older one made with the files is kept as well, and named.
-  const unsureNote = unsure.length
-    ? ` ${list(unsure)} couldn’t be read to check that ${unsure.length > 1 ? 'they are' : 'it is'} undamaged: ${unsure.length > 1 ? 'they' : 'it'} may be held online only.`
-    : '';
-  if (!unheld) return `${what} ${kept}${unsureNote}`;
-  return `${what} ${kept}${unsureNote} No backup this computer made in the folder has the ${unheld === 1 ? 'other one' : `other ${unheld}`}.`;
+  if (!unheld) return `${what} ${kept}${unsureNote(unsure)}`;
+  return `${what} ${kept}${unsureNote(unsure)} No backup this computer made in the folder has the ${unheld === 1 ? 'other one' : `other ${unheld}`}.`;
 }
