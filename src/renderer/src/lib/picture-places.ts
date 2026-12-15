@@ -51,8 +51,9 @@ export function picturePlaces(state: ProjectState, def: ComponentDefinition, ins
       });
       const several = sources.filter((s) => s.prop === prop).length > 1;
       if (connected || !pictured.length || pictured.length > MOST) {
-        // Once, however many of the list's fields hold a picture.
-        if (![...full, ...empty].some((x) => x.list && x.at.prop === prop)) add(whole, connected || pictured.length > 0);
+        // Once, however many of the list's fields hold a picture, and as one with pictures when any does.
+        const has = connected || pictured.length > 0;
+        if (!(has ? full : [...full, ...empty]).some((x) => x.list && x.at.prop === prop)) add(whole, has);
       } else
         for (const { item, i, assetId } of pictured) {
           const place = `${schema.label}, ${schema.itemLabel.toLowerCase()} ${i + 1}`;

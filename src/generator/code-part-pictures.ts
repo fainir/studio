@@ -129,8 +129,9 @@ function picturesOnly(code: string): string {
       entries.push([from, to]);
       from = to + 1;
     }
-    // The last to give a file wins, as in the code: a spread after `src` replaces it.
-    const copy = ([from, to]: [number, number]) => /^\s*\.\.\./.test(e.slice(from, to));
+    // The last to give a file wins, as in the code: a spread after `src` replaces it, unless it is
+    // settings written there (`...{ alt }`, `...(wide ? { alt } : {})`).
+    const copy = ([from, to]: [number, number]) => /^\s*\.\.\.\s*[\w$]/.test(e.slice(from, to));
     const file = entries.findLastIndex(([from, to]) => /^\s*(?:src|srcset|sources)\s*(?::|$)/.test(e.slice(from, to)));
     const copies = entries.slice(file + 1).filter(copy);
     const kept = copies.length ? copies : entries.slice(file, file + 1);
@@ -144,7 +145,7 @@ function picturesOnly(code: string): string {
 const SUBSCRIPT = /(?:[\w$)\]]|\?\.)\s*$/;
 
 /** A function's parameters, up to its body: an arrow's (with the type it says it returns, if any) or a `function`'s. */
-const FUNCTION = new RegExp(`(?:(${NAME})|\\(((?:[^()]|\\([^()]*\\))*)\\)(?:\\s*:[^=;(){}?]+)?)\\s*=>|\\bfunction\\b[^(]*\\(([^)]*)\\)`);
+const FUNCTION = new RegExp(`(?:(${NAME})\\s*|\\(((?:[^()]|\\([^()]*\\))*)\\)\\s*(?::[^=;(){}?]+)?)=>|\\bfunction\\b[^(]*\\(([^)]*)\\)`);
 
 /** A function's body with the bodies of the functions inside it blanked out, whose returns are theirs. */
 function ownCode(body: string): string {

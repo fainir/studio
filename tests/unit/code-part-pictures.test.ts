@@ -125,6 +125,8 @@ ${shown('nameShown ? { ...logo, decorative: true } : logo')}`;
     expect(from(shown("{ src: '/placeholder.jpg', alt: badge.alt }"), props)).toEqual([]);
     expect(from(shown('{ src: photo.src, ...fallback }'), props)).toEqual(['fallback']);
     expect(from(shown('{ ...fallback, srcset: photo.srcset }'), props)).toEqual(['photo']);
+    expect(from(shown('{ src: photo.src, ...{ alt: badge.alt } }'), props)).toEqual(['photo']);
+    expect(from(shown('{ ...photo, ...(wide ? { alt: badge.alt } : {}) }'), props)).toEqual(['photo']);
     const cards = { cards: list('Cards', 'Card', { thumbnail: image(), hero: image() }), photo: image() };
     expect(
       from(
@@ -149,6 +151,13 @@ ${shown('nameShown ? { ...logo, decorative: true } : logo')}`;
     for (let i = 0; i < 40; i++) expr = `[0].map(() => { return ${expr}; })[0]`;
     // Each level read twice over would never end.
     expect(from(`<script>const x = $derived(${expr});</script>${shown('x')}`, { photo: image() })).toEqual(['photo']);
+  });
+
+  it('is not held up by a long picture written in the code', () => {
+    const inline = `'data:image/jpeg;base64,${'A'.repeat(200_000)}'`;
+    const started = performance.now();
+    expect(from(shown(`[wide ? (photo) : ${inline}][0]`), { photo: image() })).toEqual(['photo']);
+    expect(performance.now() - started).toBeLessThan(2000);
   });
 
   it('ends where names lead round to themselves', () => {
