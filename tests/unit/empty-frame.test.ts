@@ -97,7 +97,19 @@ describe('whether a section keeps the frame of a picture taken out of it', () =>
   it('is told for a theme gallery’s picture, whose list is only asked whether it has any', () => {
     const { state, owner } = placed('media.gallery');
     const t = run(state, { type: 'instance.setProp', owner, nodeId: 'n_at', prop: 'images', value: [{ id: 'i_one', image: PICTURE }] });
-    expect(leavesEmptyFrame(t, owner, 'n_at', { prop: 'images', itemId: 'i_one', field: 'image' })).toBe(true);
+    const at = { prop: 'images', itemId: 'i_one', field: 'image' };
+    expect(leavesEmptyFrame(t, owner, 'n_at', at)).toBe(true);
+    // Any other question of the list, or a loop over another one, is the code's own to answer.
+    const { definitionId } = t.pages[owner.id].nodes.n_at as InstanceNode;
+    const source = t.components[definitionId].source!;
+    for (const [was, now] of [
+      ['{#if has(images)}', '{#if images.length > 1}'],
+      ['{#each images as', '{#each shown as']
+    ]) {
+      expect(source).toContain(was);
+      t.components[definitionId].source = source.replace(was, now);
+      expect(leavesEmptyFrame(t, owner, 'n_at', at), now).toBe(false);
+    }
   });
 
   it('is told in a collection’s layout', () => {

@@ -2249,8 +2249,9 @@ function unfilledImageDiagnostics(state: ProjectState, keep: Keeper): Diagnostic
  */
 function unfilledImageRemedy(state: ProjectState, tree: NodeTree, img: UnfilledImage): string {
   const node = tree.nodes[img.nodeId];
-  if (hasLocks(tree) && lockedAt(tree, img.nodeId)) return 'It is locked: unlock it, then choose a picture for it.';
   const removes = !contentModeOn(state);
+  if (hasLocks(tree) && lockedAt(tree, img.nodeId))
+    return `It is locked: ${removes ? '' : 'unlock design editing, then '}unlock it, then choose a picture for it.`;
   if (node?.kind !== 'instance') return removes ? 'Choose a picture for it, or remove it.' : 'Choose a picture for it.';
   const { prop, itemId } = img.field ?? {};
   const schema = prop !== undefined && itemId !== undefined ? state.components[node.definitionId]?.properties[prop] : undefined;

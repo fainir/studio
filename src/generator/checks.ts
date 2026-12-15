@@ -4408,24 +4408,31 @@ export function imageShownByCode(def: ComponentDefinition): boolean {
   const source = def.source ?? '';
   const shown = soImageAttr(source);
   const list = codeImageList(def)?.prop;
-  const settled = (c: string) => !!list && (c.match(/[A-Za-z_$][\w$]*/g) ?? []).every((n) => n === list || n === 'has' || n === 'length');
-  return (
-    !!shown &&
-    blocksAround(source, shown.at).some(
-      (b) => !['each', 'key'].includes(b.block) && (b.block !== 'if' || b.conditions.length > 1 || !settled(b.conditions[0]))
-    )
-  );
+  // Asked in so many words whether it has any: any other question (`images.length > 1`) is the code's own.
+  const any = list ? [`has(${list})`, `${list}.length`, `${list}?.length`, `${list}.length > 0`] : [];
+  const settled = (b: MarkupBlock) =>
+    b.block === 'key' ||
+    (b.block === 'each' && !!list && b.head.replace(/^#\s*each\s+/, '').split(/\s/)[0] === list) ||
+    (b.block === 'if' && b.conditions.length === 1 && any.includes(b.conditions[0].trim()));
+  return !!shown && !blocksAround(source, shown.at).every(settled);
+}
+
+/** One open markup block: its opening tag's words, and an `{#if}`'s conditions. */
+interface MarkupBlock {
+  block: string;
+  head: string;
+  conditions: string[];
 }
 
 /** The markup blocks open at `at`, outermost first, with the conditions of each `{#if}` up to the branch `at` is in. */
-function blocksAround(source: string, at: number): Array<{ block: string; conditions: string[] }> {
+function blocksAround(source: string, at: number): MarkupBlock[] {
   // The markup alone, at its own offsets: braces in a script, a stylesheet or a comment open no block.
   const markup = source.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/g, (m) => ' '.repeat(m.length));
-  const open: Array<{ block: string; conditions: string[] }> = [];
+  const open: MarkupBlock[] = [];
   for (const m of markup.slice(0, at).matchAll(/\{([#:/])\s*([a-z]+)/g)) {
     const end = closingBrace(markup, m.index);
     const inner = end < 0 ? markup.slice(m.index + 1, at) : markup.slice(m.index + 1, end);
-    if (m[1] === '#') open.push({ block: m[2], conditions: m[2] === 'if' ? [inner.replace(/^#\s*if\b/, '')] : [] });
+    if (m[1] === '#') open.push({ block: m[2], head: inner, conditions: m[2] === 'if' ? [inner.replace(/^#\s*if\b/, '')] : [] });
     else if (m[1] === '/') open.pop();
     else if (m[2] === 'else' && open.length && open[open.length - 1].block === 'if')
       open[open.length - 1].conditions.push(inner.replace(/^:\s*else\b\s*(?:if\b)?/, ''));
