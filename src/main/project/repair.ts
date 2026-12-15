@@ -194,7 +194,7 @@ export async function repairVersions(dir: string): Promise<RepairVersion[]> {
 export type RepairResult = { ok: true; name: string; archive: string; retried?: true } | { ok: false; message: string };
 
 /** The list of repairs, in REPAIR_DIR. */
-export const REPAIRS_FILE = 'repairs.json';
+const REPAIRS_FILE = 'repairs.json';
 
 /** One try at a repair: the folder in REPAIR_DIR it kept the project's files in, when, and the version it restores. */
 interface RepairAttempt {
