@@ -667,6 +667,34 @@ describe('an interrupted creation whose file cannot be read as the project opens
     expect(JSON.stringify(read(dir, '.siteorigin/conflicts.json'))).toContain(defPath);
   });
 
+  it('never deletes a file synced in while it was finishing the deletion', async () => {
+    const { dir, s } = await make();
+    expect((await s.apply({ operations: [{ type: 'collection.create', collectionId: 'posts' }] }, { label: 'x' })).ok).toBe(true);
+    await s.close();
+    const settingsPath = 'siteorigin/collections/posts/collection.json';
+    const settings = readFileSync(join(dir, settingsPath), 'utf8');
+    const later = toJson({ ...JSON.parse(settings), name: 'Later from Desktop L921' });
+    writeFileSync(
+      join(dir, '.siteorigin/journal.json'),
+      JSON.stringify({ schemaVersion: SCHEMA_VERSION, writes: [], deletes: [{ path: settingsPath, before: sha(settings) }] })
+    );
+    // Another computer's settings land while recovery lists the collection's entries, after it checked the file.
+    const real = fsp.readdir.bind(fsp) as (...args: unknown[]) => Promise<unknown>;
+    let listed = 0;
+    vi.spyOn(fsp, 'readdir').mockImplementation((async (...args: unknown[]) => {
+      if (String(args[0]) === join(dir, 'siteorigin/collections/posts/entries') && new Error().stack?.includes('recoverJournal')) {
+        listed++;
+        writeFileSync(join(dir, settingsPath), later);
+      }
+      return real(...args);
+    }) as never);
+    const again = await reopen(dir);
+    vi.restoreAllMocks();
+    expect(listed).toBe(1);
+    expect(readFileSync(join(dir, settingsPath), 'utf8')).toBe(later);
+    expect(again.conflicts.map((c) => c.path)).toEqual([settingsPath]);
+  });
+
   it('still finishes the creation when the file is not there', async () => {
     const { dir, pageId, pagePath, local } = await interruptedCreation();
     rmSync(join(dir, pagePath));

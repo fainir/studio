@@ -1640,6 +1640,14 @@ export async function recoverJournal(
         .catch((e: NodeJS.ErrnoException) => (isMissing(e) ? ([] as string[]) : unread(entries, e)));
       if (left.some((f) => isCanonicalPath(`${DOC_DIR}/collections/${settingsOf.collectionId}/entries/${f}`))) continue;
     }
+    // Removed only while it is the file just looked at, checked again last thing: one synced in meanwhile is held, and
+    // one gone meanwhile is removed already.
+    const now = await onDisk(d.path);
+    if (now !== null && now !== disk) {
+      conflicts++;
+      session.holdConflict(d.path, null, 'Changed outside SiteOrigin Studio while a save was interrupted.');
+      continue;
+    }
     await session.removeCanonical(d.path);
     replayed?.add(d.path);
   }
