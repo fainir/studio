@@ -165,24 +165,18 @@ await chooser.waitFor({ state: 'detached' });
 assert.deepEqual(Object.keys((await snapshot()).state.collections).sort(), ['news', 'team'], 'Cancel creates nothing');
 
 step('a post feed whose collection has no entry pages opens that collection, whose setting fills it again (#6499)');
-await apply(
-  [{ type: 'entry.create', collectionId: 'news', entryId: 'en_open', title: 'Open day', draft: false, body: ['Come along.'] }],
-  'Add a news post'
-);
 const feedId = (
   await apply([{ type: 'node.insert', owner: home, parentId: null, componentId: 'blog.posts', props: { collection: 'team' } }], 'Posts')
 ).results[0].nodeId;
 // Content last showed News, which is not the collection the feed needs.
-await win.locator('.rail [data-rail="posts"]').click();
-const back = win.locator('.posts-panel').getByRole('button', { name: 'Browse collections' });
-if (await back.count()) await back.click();
 await win.locator('.posts-panel [data-collection="news"]').click();
 await win.getByTestId('collection-options-news').waitFor();
 await win.locator('.rail [data-rail="pages"]').click();
 await win.locator('.pages-list').getByText('Home', { exact: true }).first().click();
 const feedSection = frame.locator(`[data-so-node="${feedId}"]`).first();
-await feedSection.scrollIntoViewIfNeeded();
-await clickPreview(win, feedSection.getByRole('heading').first());
+const feedHeading = feedSection.locator('h2').first();
+await feedHeading.scrollIntoViewIfNeeded();
+await clickPreview(win, feedHeading);
 const unfilled = inspector.locator('.computed-empty');
 await eventually(async () => assert.match(await unfilled.innerText(), /The entries in Team have no pages of their own/));
 await unfilled.getByRole('button', { name: 'Open Team', exact: true }).click();
@@ -192,9 +186,16 @@ await eventually(async () =>
   assert.equal(await teamOptions.evaluate((el) => el === document.activeElement), true, 'focus is on the options that hold its settings')
 );
 await win.keyboard.press('Enter');
-await win.getByRole('menuitem', { name: /Collection settings/ }).waitFor();
+await win.getByRole('menuitem', { name: /^Collection settings/ }).waitFor();
 await win.keyboard.press('Escape');
+assert.doesNotMatch(await feedSection.textContent(), /Marcus Li/, 'the feed shows no one without pages');
+await apply(
+  [{ type: 'collection.update', collectionId: 'team', route: '/team/', pages: { detail: true, archive: false } }],
+  'Turn on entry pages'
+);
+await eventually(async () => assert.match(await feedSection.textContent(), /Marcus Li/, 'with pages, the feed fills again'));
 await apply([{ type: 'node.remove', owner: home, nodeId: feedId }], 'Remove the posts');
+await win.locator('.posts-panel').getByRole('button', { name: 'Browse collections' }).click();
 
 step('Content mode lets the author view the index without offering design actions the project would refuse');
 await apply(
