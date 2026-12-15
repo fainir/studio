@@ -435,7 +435,7 @@ describe.skipIf(!browserInstalled)('the article writer’s word count (#3029)', 
       getSelection().removeAllRanges();
       getSelection().addRange(r);
     }`);
-    await page.keyboard.press('ControlOrMeta+i');
+    await page.keyboard.press('Meta+i');
     await expect.poll(async () => JSON.parse(await saved())[0].spans).toContainEqual({ text: 'five', em: true });
     await expect.poll(() => italic.getAttribute('aria-pressed')).toBe('true');
     // The toolbar's button takes it off again.
