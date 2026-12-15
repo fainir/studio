@@ -64,6 +64,7 @@ import { sourceFingerprint } from '@shared/sources';
 import type { DraftRichText } from '@shared/sanity-drafts';
 import type { SourceSettingsDraft } from '@shared/api';
 import { createBridge } from '../../src/preload/bridge';
+import { mainSource } from './helpers/main-source';
 
 const dirs: string[] = [];
 const tmp = (prefix: string) => {
@@ -612,7 +613,7 @@ describe('the IPC', () => {
     const request = { kind: 'read' as const, id: 'post-1' };
     await bridge.namespace('project').sanityDraft('posts', request, 'opening');
     expect(calls).toEqual([['project:sanityDraft', 'posts', request, 'opening']]);
-    const main = readFileSync('src/main/index.ts', 'utf8');
+    const main = mainSource();
     const guest = readFileSync('src/renderer/src/lib/remote-session.ts', 'utf8');
     const at = main.indexOf("handle('project:sanityDraft'");
     expect(at).toBeGreaterThan(-1);

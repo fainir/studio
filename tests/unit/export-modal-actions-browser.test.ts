@@ -912,7 +912,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       return scrolled;
     })()`);
 
-  // The smallest window the app allows (src/main/index.ts), and the common laptop size in the report.
+  // The smallest window the app allows (src/main/app/window.ts), and the common laptop size in the report.
   it.each([
     [1100, 640],
     [1440, 760]
@@ -1003,7 +1003,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     }
   });
 
-  // The app's own window when it first opens (src/main/index.ts).
+  // The app's own window when it first opens (src/main/app/window.ts).
   it('shows a site with no notes only the export choice, with its pages on the website card (#1288)', async () => {
     await open(1480, 920, { quiet: true });
     expect(await page.locator('.export-review, [data-testid="export-health-summary"], [data-testid="export-samples-kept"]').count()).toBe(

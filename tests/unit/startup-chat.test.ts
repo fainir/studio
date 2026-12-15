@@ -38,6 +38,7 @@ import { readPackFile } from '../../src/main/packs/files';
 import { COVER_COPY_EDGE, COVER_COPY_MAX_BYTES } from '../../src/main/project/media-client';
 import { renderCoverCopy } from '../../src/main/project/image-variants';
 import { designCoverTool, VIEW_DESIGN_COVER } from '../../src/main/startup-cover-tool';
+import { mainSource } from './helpers/main-source';
 
 const foundation = getTheme('foundation');
 /** No theme catalogue, so the designs on offer are the installed Foundation release's kits. */
@@ -1589,7 +1590,7 @@ describe('the startup chat’s IPC contract', () => {
   it('lets the editor hear its events, and main answers each request and ends its run when a project opens or AI turns off', () => {
     const preload = readFileSync('src/preload/index.ts', 'utf8');
     expect(preload).toMatch(/ALLOWED_EVENTS = new Set\(\[[^\]]*'ai:startupChat'/);
-    const main = readFileSync('src/main/index.ts', 'utf8');
+    const main = mainSource();
     for (const channel of ['ai:startupChatSend', 'ai:startupChatStop', 'ai:startupChatReset', 'ai:startupChatState'])
       expect(main).toContain(`handle('${channel}'`);
     expect(main).toContain("controller.send('ai:startupChat', event)");

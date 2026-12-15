@@ -233,7 +233,7 @@ export class AssetCoordinator {
   /** The platform's HEIC decoder (sips on macOS), or null where there is none. */
   photoDecoder: PhotoDecoder | null = heicDecoder();
 
-  /** Writing alt text for new images automatically (#4269), when the app has it (index.ts): none in a test without it. */
+  /** Writing alt text for new images automatically (#4269), when the app has it (app/providers.ts): none in a test without it. */
   autoAlt: AutoAlt | null = null;
 
   /** Whether `s` is still the project open, and not closing: what automatic alt text asks before each step (#4269). */

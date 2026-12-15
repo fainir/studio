@@ -22,7 +22,7 @@ import { compileFile, type CompileFailure } from './compile-file';
 import { svelteCompiler } from './lazy-packages';
 import { perf } from './perf';
 
-/** The workers the checks go to, set once they are made (index.ts); null while there are none. */
+/** The workers the checks go to, set once they are made (app/assistant.ts); null while there are none. */
 let workers: Pick<CompilePool, 'check' | 'compile'> | null = null;
 
 /** Send the checks to `pool` from now on, or (null) make every check here. */
