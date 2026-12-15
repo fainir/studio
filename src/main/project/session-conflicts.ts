@@ -1331,6 +1331,24 @@ export async function recoverJournal(
   // it always has; opening, which must not be locked out for good, takes neither a missing path nor a folder in its place.
   const passing = (e: NodeJS.ErrnoException) =>
     typeof e?.code === 'string' && e.code !== 'ENOENT' && (strict || (!isMissing(e) && e.code !== 'EISDIR'));
+  // A project file as this save finds it, or null when it is not there. One that cannot be read just now is never taken
+  // for none (#6409): a creation's replay would write over whatever another computer put there, so opening stops with the
+  // save kept, to be finished, or held against that file, once it can be read.
+  const onDisk = (path: string) =>
+    session
+      .diskPresent(path)
+      .catch((e: NodeJS.ErrnoException) =>
+        passing(e)
+          ? Promise.reject(
+              strict
+                ? e
+                : new Error(
+                    `This project has an interrupted save that could not be finished, because ${path} could not be read just now. Check that you can read it, then open the project again.`,
+                    { cause: e }
+                  )
+            )
+          : null
+      );
   const j = await readIfExists(session.local('journal.json'));
   // One that is there but cannot be read is never taken for none: the next save would replace the only copy of what
   // it was saving (#1435). Nor, in a Retry, one that cannot even be looked at.
@@ -1521,9 +1539,7 @@ export async function recoverJournal(
       conflicts++;
       continue;
     }
-    // In a Retry, a file that cannot be read just now is never taken for none, which a new document's replay would
-    // write over.
-    const disk = strict ? await session.diskPresent(w.path) : await session.diskContent(w.path);
+    const disk = await onDisk(w.path);
     const h = disk === null ? null : sha(disk);
     if (h === w.blob) {
       // Already applied: noted all the same, as the save that stopped never told the preview of it (replayed).
@@ -1549,11 +1565,10 @@ export async function recoverJournal(
   // of the AI run it belongs to (if any), durably: rolling the run back then reports the deletion rather than
   // bringing the definition back, however many times recovery is interrupted.
   const deletedOutside: string[] = [];
-  const present = (path: string) => (strict ? session.diskPresent(path) : session.diskContent(path));
   for (const d of journal.deletes) {
-    if (!COMPONENT_DOC_RE.test(d.path) || (await present(d.path)) !== null) continue;
+    if (!COMPONENT_DOC_RE.test(d.path) || (await onDisk(d.path)) !== null) continue;
     const source = await session.sourcePathOf(d.before);
-    if (source && journal.deletes.some((x) => x.path === source) && (await present(source)) !== null) deletedOutside.push(d.path);
+    if (source && journal.deletes.some((x) => x.path === source) && (await onDisk(source)) !== null) deletedOutside.push(d.path);
   }
   if (deletedOutside.length && markerText !== null) {
     let run: { deletedOutside?: unknown } | null = null;
@@ -1573,7 +1588,7 @@ export async function recoverJournal(
       conflicts++;
       continue;
     }
-    const disk = strict ? await session.diskPresent(d.path) : await session.diskContent(d.path);
+    const disk = await onDisk(d.path);
     if (disk === null) {
       // Removed before the interruption: the folders that leaves empty go too, as they do after a whole delete.
       await removeEmptyDirs(dirname(safeJoin(session.dir, d.path)), join(session.dir, d.path.startsWith('src/') ? 'src' : 'siteorigin'));

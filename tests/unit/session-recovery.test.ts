@@ -444,6 +444,89 @@ describe('an interrupted save stopped part way (#6425)', () => {
   });
 });
 
+/**
+ * A Redo that created a page (#6409) stopped after its journal was in place, and another copy of the page arrived while
+ * the project was closed: the journal still creates the file (`before: null`), which now holds someone else's newer text.
+ */
+async function interruptedCreation() {
+  const { dir, s } = await make();
+  const r = await s.apply({ operations: [{ type: 'page.create', title: 'Draft' }] }, { label: 'x' });
+  expect(r.ok).toBe(true);
+  const pageId = Object.values(s.state.pages).find((p) => p.title === 'Draft')!.id;
+  const pagePath = `siteorigin/pages/${pageId}.json`;
+  await s.close();
+  const page = read(dir, pagePath);
+  const local = toJson({ ...page, title: 'Confirmed local C334' });
+  const later = toJson({ ...page, title: 'Later from Desktop L921' });
+  writeFileSync(join(dir, '.siteorigin/history/blobs', `${sha(local)}.json`), local);
+  const journal = JSON.stringify({
+    schemaVersion: SCHEMA_VERSION,
+    writes: [{ path: pagePath, blob: sha(local), before: null }],
+    deletes: []
+  });
+  writeFileSync(join(dir, '.siteorigin/journal.json'), journal);
+  writeFileSync(join(dir, pagePath), later);
+  return { dir, pageId, pagePath, local, later, journal };
+}
+
+describe('an interrupted creation whose file cannot be read as the project opens (#6409)', () => {
+  /** Once the file can be read, both versions are kept for the author to choose between. */
+  async function offersBoth(dir: string, pagePath: string, later: string, pageId: string) {
+    const again = await reopen(dir);
+    expect(readFileSync(join(dir, pagePath), 'utf8')).toBe(later);
+    expect(again.conflicts.map((c) => c.path)).toEqual([pagePath]);
+    expect(again.state.pages[pageId].title).toBe('Confirmed local C334');
+    expect(existsSync(join(dir, '.siteorigin/journal.json'))).toBe(false);
+  }
+
+  it('never writes over a file it cannot read just now, and offers both versions once it can', async () => {
+    const { dir, pageId, pagePath, later, journal } = await interruptedCreation();
+    const real = fsp.readFile.bind(fsp) as (...args: unknown[]) => Promise<unknown>;
+    let failed = 0;
+    vi.spyOn(fsp, 'readFile').mockImplementation((async (...args: unknown[]) => {
+      if (!failed && String(args[0]).endsWith(pagePath)) {
+        failed++;
+        throw Object.assign(new Error('injected read failure'), { code: 'EIO' });
+      }
+      return real(...args);
+    }) as typeof fsp.readFile);
+    await expect(reopen(dir)).rejects.toThrow(/could not be read just now/);
+    expect(failed).toBe(1);
+    vi.restoreAllMocks();
+    // The newer file and the interrupted save both wait for an opening that can read the file.
+    expect(readFileSync(join(dir, pagePath), 'utf8')).toBe(later);
+    expect(readFileSync(join(dir, '.siteorigin/journal.json'), 'utf8')).toBe(journal);
+    await offersBoth(dir, pagePath, later, pageId);
+  });
+
+  // Write-only to its owner, in a folder they may change: replacing it would succeed. Windows has no such mode.
+  it.skipIf(process.platform === 'win32')(
+    'never writes over a file its owner may not read, and offers both versions once they may',
+    async () => {
+      const { dir, pageId, pagePath, later, journal } = await interruptedCreation();
+      chmodSync(join(dir, pagePath), 0o200);
+      try {
+        await expect(reopen(dir)).rejects.toThrow(/could not be read just now/);
+      } finally {
+        chmodSync(join(dir, pagePath), 0o644);
+      }
+      expect(readFileSync(join(dir, pagePath), 'utf8')).toBe(later);
+      expect(readFileSync(join(dir, '.siteorigin/journal.json'), 'utf8')).toBe(journal);
+      await offersBoth(dir, pagePath, later, pageId);
+    }
+  );
+
+  it('still finishes the creation when the file is not there', async () => {
+    const { dir, pageId, pagePath, local } = await interruptedCreation();
+    rmSync(join(dir, pagePath));
+    const again = await reopen(dir);
+    expect(readFileSync(join(dir, pagePath), 'utf8')).toBe(local);
+    expect(again.conflicts).toEqual([]);
+    expect(again.state.pages[pageId].title).toBe('Confirmed local C334');
+    expect(existsSync(join(dir, '.siteorigin/journal.json'))).toBe(false);
+  });
+});
+
 describe('a held version that cannot be read just now (#6430)', () => {
   const CONFLICTS = '.siteorigin/conflicts.json';
   const blobAt = (dir: string, text: string) => join(dir, '.siteorigin/history/blobs', `${sha(text)}.json`);
