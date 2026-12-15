@@ -261,7 +261,7 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
     await page.evaluate(() => localStorage.setItem('section:design', '0'));
     await show(part('media'));
     expect(await arrange().locator('p').innerText()).toBe(
-      'Split hero’s arrangement is set by its Layout, now “Image last on wide screens”.'
+      'Split hero’s Layout setting decides how it is arranged. Small screens may arrange it differently.'
     );
     await arrange().getByRole('button', { name: 'Show layout choices' }).press('Enter');
     await page.waitForFunction(layoutFocused);
@@ -273,12 +273,16 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
     expect(await sent()).toEqual([{ type: 'instance.setVariant', owner, nodeId: hero.id, axis: 'layout', variant: 'media-start' }]);
   });
 
-  it('says the Layout option the section has now', async () => {
-    const placed = applyOperations(state, [
-      { type: 'instance.setVariant', owner, nodeId: hero.id, axis: 'layout', variant: 'media-start' }
-    ]).state;
-    await show(part('heading'), placed);
-    expect(await arrange().innerText()).toContain('“Image first on wide screens”');
+  it('names the setting that arranges the section, and none that only changes what it does', async () => {
+    const insert = (name: string) =>
+      applyOperations(state, [{ type: 'node.insert', owner, parentId: null, index: 0, componentId: componentNamed(name) }]);
+    const heading = (nodeId: string): ElementRef => ({ owner, instancePath: [nodeId], nodeId: 'heading', partId: 'heading' });
+    const grid = insert('Product grid');
+    await show(heading(grid.results[0].nodeId as string), grid.state);
+    expect(await arrange().innerText()).toContain('Product grid’s Columns setting');
+    const search = insert('Product search');
+    await show(heading(search.results[0].nodeId as string), search.state);
+    expect(await arrange().count()).toBe(0);
   });
 
   it('says nothing of Layout where the section has no such choice, on a repeated part or in Content mode (#6363)', async () => {
