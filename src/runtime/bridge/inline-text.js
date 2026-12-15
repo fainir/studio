@@ -287,9 +287,11 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
   else {
     // `selectAll`: the whole text selected, to type over (Get started's Rewrite the main heading, #4994); else a caret
     // at its end.
-    range = document.createRange();
-    range.selectNodeContents(el);
-    if (!selectAll) range.collapse(false);
+    range = selectAll ? wordsRange(el) : document.createRange();
+    if (!selectAll) {
+      range.selectNodeContents(el);
+      range.collapse(false);
+    }
   }
   const s = getSelection();
   s.removeAllRanges();
@@ -349,6 +351,31 @@ function listen(el, on) {
     set('compositionstart', onEditCompositionStart);
     set('compositionend', onEditCompositionEnd);
   }
+}
+/** Whether the page shows something beside `el`'s words. Through the prototype, as typeableText asks (dom.js). */
+const hasAside = (el) => !!Element.prototype.querySelector.call(el, '[data-so-aside]');
+/**
+ * All of `el`'s words, as a range: its whole contents, or where the page shows something beside the words (a payment
+ * link's price, `data-so-aside`, #6481), the words from the first to the last, leaving that and the space before it out.
+ */
+function wordsRange(el) {
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  if (!hasAside(el)) return range;
+  const aside = (n) => {
+    const at = n.parentElement?.closest('[data-so-aside]');
+    return !!at && el.contains(at);
+  };
+  const words = textNodes(el).filter((n) => !aside(n) && /\S/.test(n.data));
+  // No words to select: a caret where they would go, before what the page shows beside them.
+  if (!words.length) {
+    range.collapse(true);
+    return range;
+  }
+  const last = words[words.length - 1];
+  range.setStart(words[0], words[0].data.search(/\S/));
+  range.setEnd(last, last.data.trimEnd().length);
+  return range;
 }
 /** The text nodes inside `el`, in order. */
 function textNodes(el) {
@@ -692,6 +719,16 @@ function onEditKey(e) {
       rememberRange();
       updateToolbar();
     }
+    return;
+  }
+  // Select All takes the words alone where the page shows something beside them (a payment link's price, #6481): the
+  // browser's own would reach past them into what is not editable, and typing would then keep the old words, or take
+  // the price with them.
+  if (mod && !e.altKey && !e.shiftKey && (k === 'a' || e.keyCode === 65) && hasAside(bridge.editing.el)) {
+    e.preventDefault();
+    const s = getSelection();
+    s.removeAllRanges();
+    s.addRange(wordsRange(bridge.editing.el));
     return;
   }
   if (mod && !e.altKey && !e.shiftKey && k === 'k') {
