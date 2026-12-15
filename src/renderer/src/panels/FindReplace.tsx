@@ -537,7 +537,7 @@ interface Finished {
 
 /** What Find and replace searches, said the same way wherever the dialog says it. */
 const SCOPE =
-  'Search the words on every page, the shared header and footer, and each entry’s title, excerpt and text. Link addresses, the site’s name and description, and search titles and descriptions are searched too.';
+  'Search the words on every page, the shared header and footer, and each entry’s title, excerpt and text. Link addresses, the site’s name and description, the title and message of the holding or lock page while it is on, and search titles and descriptions are searched too.';
 
 /** A search as the dialog keys it: what it finds, and how. */
 const searchKey = (f: SiteFind) => JSON.stringify([f.sample, f.query, f.matchCase, f.wholeWord]);
