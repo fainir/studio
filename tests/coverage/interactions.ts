@@ -6984,6 +6984,8 @@ export const INTERACTIONS: Interaction[] = [
         kind: 'e2e',
         step: 'the static website has the imported blog, its old addresses and its sitemap'
       },
+      // A translated site's menus (#6312), each in its own language's header.
+      { test: 'tests/e2e/posts-import-languages.mjs', kind: 'e2e', step: 'the exported pages of each language show its own menu' },
       // Started from Welcome (#3698): a new project for the export opens on its review.
       {
         test: 'tests/e2e/wordpress-start.mjs',

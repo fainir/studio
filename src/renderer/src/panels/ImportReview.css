@@ -506,6 +506,26 @@
   .post-import-wpmenu-name .muted {
     font-weight: 400;
   }
+  /* The languages a menu shows in (#6312), in line with the words of the part chosen for it above. */
+  .post-import-wpmenu-language {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    padding-inline-start: 24px;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text);
+  }
+  .post-import-wpmenu-language .select {
+    width: auto;
+    max-width: 100%;
+  }
+  .post-import-wpmenu-refused {
+    flex-basis: 100%;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
   .post-import-wpmenu-items {
     margin: 0;
     padding-block: 0;

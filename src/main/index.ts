@@ -242,6 +242,7 @@ import {
 import { STORE_FOLDER } from './runtime/tools-store';
 import { stopToolsChecks, toolsChecker } from './runtime/tools-process';
 import { readInsertPlace } from './saved-components';
+import { menuChoiceOf } from './posts-import/menu-choice';
 import { stopPostReads } from './posts-import/process';
 import { sourceSpoolRoot, stopSourceSyncs } from './sources/process';
 import { draftRequestOf } from './sources/draft-editing';
@@ -2128,8 +2129,7 @@ controller.onSessionClosing = () => {
 const DEV_URL = devServerUrl(app.isPackaged, process.env.ELECTRON_RENDERER_URL);
 /**
  * A posts review's choices of the old site's settings (#3705): only the settings an import can bring, each once; and
- * the menus it puts in the header and footer (#3706), each by a menu's ID, kept only as far as it is one, and
- * those whose links to the old site's shop are kept going there (#6177). The custom
+ * the menus it puts in the header and footer (menuChoiceOf). The custom
  * fields changed to the kind the export says (#6144), and those read as links to the posts they name (#6146), are meta
  * keys, each once: any that isn't one is left out.
  * Whether the starter's sample content goes with the import (#6130) is a flag.
@@ -2173,10 +2173,7 @@ function postImportChoices(v: unknown): PostImportChoices {
     into?: unknown;
     shownFields?: unknown;
   };
-  const m = menus && typeof menus === 'object' ? (menus as Record<string, unknown>) : null;
-  const id = (x: unknown) => (typeof x === 'string' && x.length <= 200 ? x : undefined);
-  const header = m ? id(m.header) : undefined;
-  const footer = m ? id(m.footer) : undefined;
+  const menuChoice = menuChoiceOf(menus);
   // Custom post types' bases (#6154), each a post type's key and a path from the old site's address, all of them well
   // formed or none taken (an empty map un-confirms every one): the controller takes those the review offered.
   const written = typeBases && typeof typeBases === 'object' && !Array.isArray(typeBases) ? Object.entries(typeBases) : null;
@@ -2197,12 +2194,9 @@ function postImportChoices(v: unknown): PostImportChoices {
     said && said.length <= 1000 && said.every(([key, folder]) => /^[a-z0-9_-]{1,32}$/.test(key) && typeof folder === 'string')
       ? Object.fromEntries(said.map(([key, folder]) => [key, (folder as string).slice(0, 1000)]))
       : undefined;
-  // The menus whose links to the old site's shop are kept going there (#6177): only those chosen for a part, each once.
   /** Custom fields by meta key, each once: the controller takes those the review offered. */
   const metaKeys = (keys: unknown[]) =>
     [...new Set(keys.filter((k): k is string => typeof k === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(k)))].slice(0, 1000);
-  const store =
-    m && Array.isArray(m.store) ? [header, footer].filter((x): x is string => x !== undefined && (m.store as unknown[]).includes(x)) : [];
   return {
     ...(Array.isArray(settings) ? { settings: POST_IMPORT_SETTING_KEYS.filter((k) => settings.includes(k)) } : {}),
     ...(typeof content === 'boolean' ? { content } : {}),
@@ -2215,15 +2209,7 @@ function postImportChoices(v: unknown): PostImportChoices {
     ...(postsPage === null ? { postsPage } : typeof postsPage === 'string' ? { postsPage: postsPage.slice(0, 40) } : {}),
     ...(bases ? { typeBases: bases } : {}),
     ...(folders ? { archiveFolders: folders } : {}),
-    ...(m
-      ? {
-          menus: {
-            ...(header !== undefined ? { header } : {}),
-            ...(footer !== undefined ? { footer } : {}),
-            ...(store.length ? { store } : {})
-          }
-        }
-      : {}),
+    ...(menuChoice ? { menus: menuChoice } : {}),
     ...(Array.isArray(keepPosts) ? { keepPosts: keptPosts(keepPosts) } : {}),
     ...(Array.isArray(keepPages) ? { keepPages: keptPosts(keepPages) } : {}),
     ...(Array.isArray(convertFields) ? { convertFields: metaKeys(convertFields) } : {}),

@@ -2941,7 +2941,14 @@ export const OPERATION_SCHEMAS = {
     .object({
       type: z.literal('shell.localize'),
       part: z.enum(['header', 'footer']).describe('The shared part.'),
-      language: z.string().max(20).describe('A language some pages are in, as a code ("es", "ar"), not the site\'s own.')
+      language: z.string().max(20).describe('A language some pages are in, as a code ("es", "ar"), not the site\'s own.'),
+      newNodeIds: z
+        .array(z.string().regex(/^n_[a-z0-9]{4,32}$/))
+        .max(100)
+        .optional()
+        .describe(
+          'Internal: names the copy of each top-level node, in order, so one batch can copy the part and fill its menu. Not offered to the model.'
+        )
     })
     .describe(
       "Give the shared header or footer a version of its own for one language: a copy of the one that language's pages show now (anchors kept), shown on those pages instead of it, so its menu, action and words can be translated while every other language keeps its own. In the copy, a link it holds to a page with a published linked version in the language (page.update linkTranslationTo) leads to that version, and a label that was the page's title takes the version's. Edit the copy like any other part of the shell (owner {kind:'shell', id:part}, the node IDs this returns as nodeIds): its top-level nodes say the language (language). Every page in that language, \"es-MX\" for \"es\" too unless it has one of its own, shows it; Pages > Menu adds a new page in it to its menu."

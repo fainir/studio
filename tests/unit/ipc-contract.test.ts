@@ -144,6 +144,12 @@ describe('the IPC contract', () => {
       redirections: ['4']
     });
     expect(() => checkIpcArgs('project:commitPostImport', ['r1', 'w1', false, 'skip', { redirections: [4] }])).toThrow(IpcPayloadError);
+    // A menu for one language's own header or footer (#6312) names the language.
+    const french = { menus: { header: '1', languages: [{ language: 'fr-FR', header: '2' }] } };
+    expect(checkIpcArgs('project:commitPostImport', ['r1', 'w1', false, 'skip', french])[4]).toEqual(french);
+    expect(() =>
+      checkIpcArgs('project:commitPostImport', ['r1', 'w1', false, 'skip', { menus: { languages: [{ header: '2' }] } }])
+    ).toThrow(IpcPayloadError);
     expect(checkIpcArgs('app:setSettings', [{ ai: { models: { local: undefined }, local: { contextWindow: null } } }])).toHaveLength(1);
     expect(checkIpcArgs('app:setSettings', [{ ai: { local: { contextWindow: 32_768 } } }])).toHaveLength(1);
     expect(
