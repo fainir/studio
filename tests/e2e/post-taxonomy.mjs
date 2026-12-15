@@ -254,7 +254,7 @@ await manager.getByRole('button', { name: 'Save name' }).click();
 await eventually(() => {
   assert.deepEqual(
     categories(),
-    { 'workshop-news': { label: 'Workshop news' }, craft: { label: 'Craft' } },
+    { 'workshop-news': { label: 'Workshop news', formerIds: ['studio-news'] }, craft: { label: 'Craft' } },
     'the category has its new name and address, in its place'
   );
   assert.deepEqual(entryFile('en_kiln').terms.categories, ['workshop-news']);

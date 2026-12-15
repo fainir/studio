@@ -739,15 +739,7 @@ const failureKey = (f: Failure) => (f.kind === 'toggle' ? `toggle:${f.id}` : `ad
  * Categories and tags of a collection, one grouping per tab: add a term, rename one (its address follows its name,
  * and the entries and lists of entries that use it follow it), or delete one, saying first how many entries it is on.
  */
-export function TermsManager({
-  collectionId,
-  onClose,
-  onRenamed
-}: {
-  collectionId: string;
-  onClose: () => void;
-  onRenamed?: (taxonomyId: string, from: string, to: string) => void;
-}) {
+export function TermsManager({ collectionId, onClose }: { collectionId: string; onClose: () => void }) {
   const snap = useStore((s) => s.snapshot);
   const uid = useId();
   const [tab, setTab] = useState('categories');
@@ -792,7 +784,7 @@ export function TermsManager({
         options={groupings.map((g) => ({
           value: g.id,
           label: g.label,
-          panel: () => <TermList key={g.id} collection={collection} taxonomy={g} onRenamed={onRenamed} finish={finish} />
+          panel: () => <TermList key={g.id} collection={collection} taxonomy={g} finish={finish} />
         }))}
       />
     </Modal>
@@ -802,12 +794,10 @@ export function TermsManager({
 function TermList({
   collection,
   taxonomy,
-  onRenamed,
   finish
 }: {
   collection: Collection;
   taxonomy: { id: string; label: string };
-  onRenamed?: (taxonomyId: string, from: string, to: string) => void;
   /** Set to this list's rename while one is open, so Done can save it. */
   finish: { current: (() => Promise<boolean>) | null };
 }) {
@@ -934,7 +924,6 @@ function TermList({
     if (!r?.ok) return false;
     const to = (r.results?.[0] as { termId?: string } | undefined)?.termId ?? editing.termId;
     stopEditing(to);
-    onRenamed?.(taxonomy.id, editing.termId, to);
     toast(`Renamed “${was.label}” to “${label}”`, 'info', undoAction(r));
     return true;
   };

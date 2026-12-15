@@ -85,7 +85,6 @@ import {
   contentSortNote,
   chosenTerms,
   clearScopeTerms,
-  dropScopeTerms,
   groupKeyOf,
   mainView,
   pickAnchor,
@@ -1127,15 +1126,6 @@ export function PostsPanel() {
   const filed = chosenTerms(filterGroups, terms);
   /** The terms chosen as one value, for what follows a change to them. */
   const filedKey = filed.map((f) => f.key).join(' ');
-  // Forgotten once gone (deleted, undone away), so a later category given the same address is never chosen on its own;
-  // one renamed to is kept while the project's copy with it is on its way.
-  const known = useRef<Set<string>>(new Set());
-  useEffect(() => {
-    const ids = new Set(filterGroups.flatMap((g) => g.terms.map((t) => groupKeyOf(g.id, t.id))));
-    const gone = terms.filter((k) => !ids.has(k) && known.current.has(k));
-    if (gone.length) dropScopeTerms(gone);
-    known.current = ids;
-  });
   const projectCollections = state?.collections;
   const projectAuthors = state?.authors;
   // Made again once a scheduled post's time comes (#5504): it leaves Scheduled for Published.

@@ -80,6 +80,7 @@ describe('the collection entry list (Content’s main pane)', () => {
       ids(entryListView(posts, '', 'all', s.collections, {}, groupings, 'title'));
     expect(listed([kalkBay, garden])).toEqual(['en_a']);
     expect(listed([garden])).toEqual(['en_a', 'en_c']);
+    expect(ids(entryListView(posts, '', 'published', s.collections, {}, [kalkBay, garden]))).toEqual(['en_a']);
     const both = entryListView(posts, 'house', 'all', s.collections, {}, [kalkBay, garden]);
     expect(both.rows).toEqual([]);
     expect(both.found).toBe(1);

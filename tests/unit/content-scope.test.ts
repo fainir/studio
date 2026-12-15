@@ -23,7 +23,6 @@ let scope: {
   setScopeStatus(s: string): void;
   setScopeTerm(taxonomyId: string, termId: string): void;
   setPicked(ids: Set<string> | null): void;
-  dropScopeTerms(keys: string[]): void;
   showScopeOnly(status: 'drafts' | 'scheduled'): void;
   contentListSort(s: unknown): string;
   setContentSort(s: string): void;
@@ -149,9 +148,32 @@ describe('Content’s working set (#5910)', () => {
     expect(now().terms).toEqual(['tags/glaze', 'categories/craft']);
     scope.setScopeTerm('categories', '');
     expect(now().terms).toEqual(['tags/glaze']);
+  });
+
+  it('follows a chosen term’s rename and lets go of a deleted one, whichever pane made the change (#6199)', () => {
+    show('posts');
+    const change = (...ops: EditOperation[]) => {
+      const s = getState().snapshot as { state: ProjectState };
+      setState({ snapshot: { ...s, state: run(s.state, ops) } });
+    };
+    const term = (taxonomyId: string, label: string, termId: string) =>
+      ({ type: 'collection.createTerm', collectionId: 'posts', taxonomyId, label, termId }) as EditOperation;
+    change(term('tags', 'Glaze', 'glaze'));
     scope.setScopeTerm('categories', 'news');
-    scope.dropScopeTerms(['tags/glaze']);
-    expect(now().terms).toEqual(['categories/news']);
+    scope.setScopeTerm('tags', 'glaze');
+    change({
+      type: 'collection.renameTerm',
+      collectionId: 'posts',
+      taxonomyId: 'categories',
+      termId: 'news',
+      label: 'Notices'
+    } as EditOperation);
+    expect(now().terms).toEqual(['tags/glaze', 'categories/notices']);
+    change({ type: 'collection.removeTerm', collectionId: 'posts', taxonomyId: 'tags', termId: 'glaze' } as EditOperation);
+    expect(now().terms).toEqual(['categories/notices']);
+    // Made again under its name, it is not chosen on its own.
+    change(term('tags', 'Glaze', 'glaze'));
+    expect(now().terms).toEqual(['categories/notices']);
   });
 
   it('lets go of only the terms an opened entry is not filed under (#6199)', () => {
@@ -161,6 +183,13 @@ describe('Content’s working set (#5910)', () => {
     // Filed under News, and no tag.
     setState({ post: { collectionId: 'posts', entryId: 'en_news' } });
     expect(now().terms).toEqual(['categories/news']);
+    // Filed under both: both stay.
+    setState({ post: null });
+    const s = getState().snapshot as { state: ProjectState };
+    s.state.collections.posts.entries.en_kiln.terms = { categories: ['news'], tags: ['glaze'] };
+    scope.setScopeTerm('tags', 'glaze');
+    setState({ post: { collectionId: 'posts', entryId: 'en_kiln' } });
+    expect(now().terms).toEqual(['categories/news', 'tags/glaze']);
   });
 
   it('keeps an order of its own under Scheduled, the next release first, that a whole-list sort never changes (#6009)', () => {

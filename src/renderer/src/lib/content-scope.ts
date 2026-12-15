@@ -20,6 +20,7 @@ import {
   type PostSort,
   type PostStatus
 } from './posts';
+import type { Collection } from '@shared/types';
 import { entryTableTakesSidebar } from './workspace';
 
 /**
@@ -64,6 +65,22 @@ export function chosenTerms(
   }));
 }
 
+/**
+ * The chosen terms after a change to the collection: a renamed one is followed to the term that took its ID over
+ * (CollectionTerm.formerIds), and one deleted or undone away is let go of, so a later term of its name is not chosen.
+ */
+function followTerms(keys: string[], was: Collection, now: Collection): string[] {
+  const terms = (c: Collection, id: string) => c.settings.taxonomies?.[id]?.terms ?? {};
+  const next = keys.flatMap((k) => {
+    const { taxonomyId, termId } = groupKeyToFilter(k)!;
+    const [before, after] = [terms(was, taxonomyId), terms(now, taxonomyId)];
+    if (Object.hasOwn(after, termId) || !Object.hasOwn(before, termId)) return [k];
+    const renamed = Object.keys(after).find((id) => !Object.hasOwn(before, id) && after[id].formerIds?.includes(termId));
+    return renamed ? [groupKeyOf(taxonomyId, renamed)] : [];
+  });
+  return next.join() === keys.join() ? keys : next;
+}
+
 type ScopeState = Pick<State, 'snapshot' | 'contentCollection' | 'post'>;
 
 /** The working set's key: the opening and the collection Content lists now; null with none. */
@@ -96,8 +113,6 @@ export function setScopeTerm(taxonomyId: string, termId: string) {
   const others = scopeOf(getState()).terms.filter((k) => groupKeyToFilter(k)?.taxonomyId !== taxonomyId);
   narrow({ terms: termId ? [...others, groupKeyOf(taxonomyId, termId)] : others });
 }
-/** Let go of the terms named (ones since deleted), keeping the rest. */
-export const dropScopeTerms = (keys: readonly string[]) => narrow({ terms: scopeOf(getState()).terms.filter((k) => !keys.includes(k)) });
 /** Every grouping's choice let go of. */
 export const clearScopeTerms = () => narrow({ terms: NO_TERMS });
 /** Just the collection's drafts or scheduled entries, as a jump from a section asks (#3018): no words, no terms. */
@@ -122,8 +137,15 @@ useStore.subscribe((s, prev) => {
     if (Object.keys(patch).length) setState(patch);
     return;
   }
+  const listed = (at: typeof s) => at.snapshot && listedCollection(at.snapshot.state, at.contentCollection, at.post);
+  const [was, is] = [listed(prev), listed(s)];
+  if (was && is && was !== is) {
+    const terms = scopeOf(s).terms;
+    const followed = followTerms(terms, was, is);
+    if (followed !== terms) narrow({ terms: followed });
+  }
   if (!s.post || !s.snapshot || s.post.entryId === prev.post?.entryId) return;
-  const scope = scopeOf(s);
+  const scope = scopeOf(getState());
   if (scope === WHOLE) return;
   const c = listedCollection(s.snapshot.state, s.contentCollection, s.post);
   if (!c || c.settings.id !== s.post.collectionId || !Object.hasOwn(c.entries, s.post.entryId)) return;
