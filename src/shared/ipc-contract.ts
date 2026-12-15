@@ -573,7 +573,7 @@ export const IPC = {
   'projects:open': ch(
     'projects.open',
     opt(str),
-    opt(shape({ folder: opt(bool), replaces: opt(str), dropped: opt(bool), recent: opt(bool), page: opt(str) }))
+    opt(shape({ folder: opt(bool), replaces: opt(str), separately: opt(str), dropped: opt(bool), recent: opt(bool), page: opt(str) }))
   ),
   'projects:chooseWordPress': ch('projects.chooseWordPress'),
   'projects:chooseWebsiteFolder': ch('projects.chooseWebsiteFolder'),
@@ -582,7 +582,7 @@ export const IPC = {
   'projects:recentPicture': ch('projects.recentPicture', str),
   'projects:cancelOpen': ch('projects.cancelOpen', opt(num)),
   'projects:warm': ch('projects.warm', nullable(str)),
-  'projects:trustAndOpen': ch('projects.trustAndOpen', str, opt(shape({ replaces: opt(str), page: opt(str) }))),
+  'projects:trustAndOpen': ch('projects.trustAndOpen', str, opt(shape({ replaces: opt(str), projectId: opt(str), page: opt(str) }))),
   'projects:repair': ch('projects.repair', str, str),
   'projects:close': ch('projects.close'),
   'projects:duplicate': ch('projects.duplicate', obj),

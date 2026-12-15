@@ -707,6 +707,17 @@
     color: var(--text-2);
     text-wrap: pretty;
   }
+  /* The project looked for and the one chosen instead (#6371), each under its own label. */
+  .different-body > p {
+    margin: 0;
+    text-wrap: pretty;
+  }
+  .different-body h3 {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
   /* What the project holds (#2406): plain facts under the warning, quieter than it. */
   .trust-summary {
     display: flex;

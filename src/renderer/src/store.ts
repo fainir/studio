@@ -3,6 +3,7 @@ import { create, useStore as useStoreOf, type StoreApi } from 'zustand';
 import type { RecordTable } from '@shared/record-table';
 import { typedText as readAsTyped } from '@shared/typed-text';
 import type { CanvasConversation } from './lib/canvas-branch';
+import type { OpenRetry } from './lib/damaged-project';
 import type { ContentPicked, ContentScope } from './lib/content-scope';
 import type { PostSort } from './lib/posts';
 import type {
@@ -769,9 +770,9 @@ export interface State {
    * A project that was not opened because one of its files is damaged (#2151), said in its own dialog, with how to open
    * it again once it is restored from a saved version (#3837): as the request that found it damaged opens projects.
    */
-  damagedProject: (DamagedProject & { reopen?: (dir: string) => void }) | null;
+  damagedProject: (DamagedProject & { reopen?: (dir: string) => void; retry?: OpenRetry }) | null;
   /** A project restored from a saved version (#3837) after the editor that asked for it was closed for the repair: Welcome opens it. */
-  repairedOpen: string | null;
+  repairedOpen: { dir: string; retry?: OpenRetry } | null;
   /**
    * A WordPress site a new project was made from on Welcome (#3698), whose import review opens once that project is open:
    * its file, and the opening the creation made, the only one that takes it; `reading` while it is read.

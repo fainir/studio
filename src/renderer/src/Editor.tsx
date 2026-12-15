@@ -1,6 +1,13 @@
 import './Editor.css';
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import { EXTERNAL_SOURCE_REFUSED, type SiteDiscovery, type TrustRequest, type WebsiteStart, type WordPressStart } from '@shared/api';
+import {
+  EXTERNAL_SOURCE_REFUSED,
+  type DifferentProject,
+  type SiteDiscovery,
+  type TrustRequest,
+  type WebsiteStart,
+  type WordPressStart
+} from '@shared/api';
 import {
   Check,
   ClipboardCopy,
@@ -162,7 +169,13 @@ import { ImportSiteDialog } from './panels/ImportSiteDialog';
 import './panels/SourceDialog.css';
 import './panels/SanityDraftsDialog.css';
 import { PasteStyleModal } from './panels/StylePaste';
-import { DuplicateProjectModal, NewProjectModal, SitePickerModal, TrustProjectModal } from './components/ProjectDialogs';
+import {
+  DifferentProjectModal,
+  DuplicateProjectModal,
+  NewProjectModal,
+  SitePickerModal,
+  TrustProjectModal
+} from './components/ProjectDialogs';
 import { REDESIGN_EVENT, redesignRequestOf, type RedesignRequest } from './lib/redesign';
 import { showProjectTasks } from './lib/project-tasks';
 import {
@@ -1142,7 +1155,8 @@ export function Editor() {
     | null
     | { kind: 'new'; redesign?: RedesignRequest; wordpress?: WordPressStart; website?: WebsiteStart }
     | { kind: 'duplicate' }
-    | ({ kind: 'trust'; replaces?: string } & TrustRequest)
+    | ({ kind: 'trust'; replaces?: string; separately?: string } & TrustRequest)
+    | { kind: 'different'; found: DifferentProject; page?: string }
     | { kind: 'sites'; sites: SiteDiscovery }
   >(null);
   // A project being opened from here takes no second Open or New project until it has answered: its reply (a
@@ -1153,10 +1167,11 @@ export function Editor() {
   // has gone since it was listed is looked for as Welcome's Find folder… does (#217), with no error. `replaces`: that
   // missing entry, which the project found takes over. `dropped`: a folder or file dropped on the window or handed to the
   // app (#4563), answered as Welcome answers a drop: a website or WordPress site starts a new project, and a folder of
-  // them offers them to choose from.
+  // them offers them to choose from. `separately`: another project than the missing entry's, by its ID, which the author
+  // chose to open all the same (#6371).
   const openProject = (
     dir?: string,
-    opts?: { folder?: boolean; replaces?: string; recent?: boolean; page?: string; dropped?: boolean }
+    opts?: { folder?: boolean; replaces?: string; separately?: string; recent?: boolean; page?: string; dropped?: boolean }
   ) => {
     if (openingProject.current) return;
     openingProject.current = true;
@@ -1168,8 +1183,11 @@ export function Editor() {
     const askedIn = getState().snapshot?.workspaceKey;
     // A retry (a repaired project, a project beside the folder chosen) is still for the missing entry, if any, and still
     // shows the page a link asked for.
-    const still = opts?.replaces === undefined && opts?.page === undefined ? undefined : { replaces: opts.replaces, page: opts.page };
-    const sayDamaged = damagedReply(askedIn, (d) => openProject(d, still));
+    const still =
+      opts?.replaces === undefined && opts?.page === undefined
+        ? undefined
+        : { replaces: opts.replaces, separately: opts.separately, page: opts.page };
+    const sayDamaged = damagedReply(askedIn, (d) => openProject(d, still), still);
     let findInstead: (() => void) | null = null;
     void api.projects
       .open(
@@ -1178,6 +1196,7 @@ export function Editor() {
           ? {
               folder: opts.folder,
               replaces: opts.replaces,
+              separately: opts.separately,
               recent: opts.recent,
               page: opts.page,
               ...(opts.dropped ? { dropped: true } : {})
@@ -1187,7 +1206,13 @@ export function Editor() {
       .then(
         (r) => {
           if (dir === undefined && chosenIn(r)) forgetHandedPath();
-          if (r.needsTrust) setSwitching({ kind: 'trust', ...r.needsTrust, replaces: opts?.replaces });
+          if (r.needsTrust) setSwitching({ kind: 'trust', ...r.needsTrust, replaces: opts?.replaces, separately: opts?.separately });
+          // Another project than the one looked for (#6371), answered before anything was asked of this one, so it holds
+          // nothing to let go; not said over another project, or while this one is being closed.
+          else if (!r.ok && r.different) {
+            if (!getState().leaving && getState().snapshot?.workspaceKey === askedIn)
+              setSwitching({ kind: 'different', found: r.different, page: opts?.page });
+          }
           // A website or a WordPress site dropped here starts a new project from it, as on Welcome (#3698, #4562); a
           // folder of projects and websites offers them (#4563). This project stays open until one is chosen and made.
           // Nothing was asked of this project for them (no hold to let go), and none is offered over it once it is
@@ -2380,7 +2405,29 @@ export function Editor() {
           }}
         />
       )}
-      {switching?.kind === 'trust' && <TrustProjectModal project={switching} onClose={() => setSwitching(null)} />}
+      {switching?.kind === 'different' && (
+        <DifferentProjectModal
+          found={switching.found}
+          onClose={() => setSwitching(null)}
+          onLookAgain={() => {
+            const { found, page } = switching;
+            setSwitching(null);
+            openProject(undefined, { folder: true, replaces: found.looking.dir, page });
+          }}
+          onOpen={() => {
+            const { found, page } = switching;
+            setSwitching(null);
+            openProject(found.dir, { replaces: found.looking.dir, separately: found.projectId, page });
+          }}
+        />
+      )}
+      {switching?.kind === 'trust' && (
+        <TrustProjectModal
+          project={switching}
+          onReopen={(d) => openProject(d, { replaces: switching.replaces, separately: switching.separately, page: switching.page })}
+          onClose={() => setSwitching(null)}
+        />
+      )}
     </div>
   );
 }

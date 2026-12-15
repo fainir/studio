@@ -1563,7 +1563,16 @@ export type TrustRequest = {
   summary?: ProjectTrustSummary;
   /** The page a siteorigin:// link asked to show (#4578), shown once the project is trusted and open. */
   page?: string;
+  /** Chosen with Find folder…, the project asked about (#6371): passed to trustAndOpen, which opens no other. */
+  projectId?: string;
 };
+
+/**
+ * A project chosen with Find folder… that is not the one looked for (#6371), by the two projects' IDs: nothing was
+ * opened. `projectId` is the chosen one's, given back as `separately` to open it knowingly; `looking` is the missing
+ * Recent projects entry, at the folder it was last in (`here`: this same one, whose row opening takes).
+ */
+export type DifferentProject = { dir: string; name: string; projectId: string; looking: { dir: string; name: string; here: boolean } };
 
 /** A project beside a chosen folder that is not one (the project it is inside, or the one it holds), which Open project offers to open instead (#1433). */
 export type NearbyProject = { dir: string; name: string };
@@ -5256,10 +5265,12 @@ export interface BuilderApi {
      * project is answered as one chosen in the picker is, rather than as a listed project that has gone; one Import reads
      * as a WordPress site comes back as `wordpress`, for a new project to start from (#3698). `page`: the address of
      * the page to show once it is open, from a siteorigin:// link (#4578), carried through the trust prompt.
+     * With `replaces`, a project that is not the one looked for comes back as `different` (#6371), not opened; asked for
+     * again with its ID as `separately`, it opens beside the missing entry, which stays.
      */
     open(
       dir?: string,
-      opts?: { folder?: boolean; replaces?: string; dropped?: boolean; recent?: boolean; page?: string }
+      opts?: { folder?: boolean; replaces?: string; separately?: string; dropped?: boolean; recent?: boolean; page?: string }
     ): Promise<{
       ok: boolean;
       message?: string;
@@ -5274,6 +5285,8 @@ export interface BuilderApi {
       /** With `recent` (Open Recent, #4146), `dir` holds no project any more: nothing was opened or said, and the screen
        *  looks for it with Find folder… (#217). */
       missing?: true;
+      /** Chosen for a missing recent entry (`replaces`), it is another project (#6371); `message` says so in a sentence. */
+      different?: DifferentProject;
     }>;
     /**
      * Start from a WordPress site (#3698): the author chooses a file, which comes back when Import reads it as a WordPress
@@ -5311,7 +5324,7 @@ export interface BuilderApi {
     warm(dir: string | null): Promise<void>;
     trustAndOpen(
       dir: string,
-      opts?: { replaces?: string; page?: string }
+      opts?: { replaces?: string; projectId?: string; page?: string }
     ): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }>;
     /**
      * Restore the project at `dir`, which would not open, from its saved version `version` (#3837), keeping the
