@@ -8,6 +8,7 @@ import { defaultTheme, findTheme, getTheme, NO_THEME, themeLockEntry, siteTheme 
 import { startersFor, type StarterId } from './starter-options';
 import { canonicalJson, starterSiteMark } from './starter-mark';
 import { starterPartMarks } from '@shared/starter-parts';
+import { starterEntryMarks } from '@shared/starter-entries';
 import { applyVariation, notePlacements, sampleAssetId } from '@engine/theme-content';
 import { buildKit, findKit, provisionalSamples } from '@pipeline/site-kits';
 import { canonicalRich } from './dsl';
@@ -241,6 +242,9 @@ export function createStarterState(
   markStarterPages(s);
   // Each part as the kit made it, so Personalize with AI knows which still hold only the kit's words (#5507).
   s.manifest.starterParts = starterPartMarks(s);
+  // And each entry, so Project health knows which the website would publish as the kit wrote them (#6443).
+  const entries = starterEntryMarks(s);
+  if (Object.keys(entries).length) s.manifest.starterEntries = entries;
   s.manifest.starterSite = starterSiteMark(s);
   return s;
 }

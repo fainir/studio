@@ -150,7 +150,7 @@ export function reviewBeforePublishing(d: Diagnostic, state: ProjectState | unde
 }
 
 /**
- * What visitors would still meet of the starter's, in a sentence, from what is set apart to review before publishing
+ * What the website would still include of the starter's, in a sentence, from what is set apart to review before publishing
  * (`review`) and the count of its sample content: its placeholders, an empty Home page, or both. Said from what was
  * found, so a new Blank site, whose only finding is its empty Home page, is never said to show placeholders. '' when
  * there is nothing of the kind.
@@ -158,8 +158,9 @@ export function reviewBeforePublishing(d: Diagnostic, state: ProjectState | unde
 export function visitorsWouldSee(review: readonly Diagnostic[], samples: number): string {
   const emptyHome = review.some((d) => d.code === 'PAGE_EMPTY');
   const placeholders = samples > 0 || review.some((d) => d.code !== 'PAGE_EMPTY');
-  if (placeholders && emptyHome) return 'Your home page is still empty, and visitors would still see some of the starter’s placeholders.';
-  if (placeholders) return 'Visitors would still see some of the starter’s placeholders.';
+  if (placeholders && emptyHome)
+    return 'Your home page is still empty, and the website would still include some of the starter’s placeholders.';
+  if (placeholders) return 'The website would still include some of the starter’s placeholders.';
   return emptyHome ? 'Your home page is still empty.' : '';
 }
 
@@ -244,13 +245,13 @@ export interface SampleSection {
   items: SampleItem[];
 }
 
-/** Where on the website sample content is: a page, the shared header or footer, another layout, or Site settings. */
+/** Where on the website sample content is: a page, the shared header or footer, another layout, a collection's own entries, or Site settings. */
 export interface SampleArea {
   key: string;
-  kind: 'page' | 'header' | 'footer' | 'other' | 'site';
-  /** "Home page", "Shared footer", "Site settings". */
+  kind: 'page' | 'header' | 'footer' | 'other' | 'collection' | 'site';
+  /** "Home page", "Shared footer", "Articles", "Site settings". */
   name: string;
-  /** A page's address, where another place has the same name: what tells the two apart. */
+  /** A page's or a collection's address, where another place has the same name: what tells the two apart. */
   where?: string;
   sections: SampleSection[];
   count: number;
@@ -274,9 +275,10 @@ export function splitQuotedName(name: string, words: readonly string[]): { kind:
 
 /**
  * The sample content Project health lists (isSampleFinding), by where it is on the website, in the site's order: each
- * page in the Pages order, the shared header and footer, any other layout, then Site settings. Within a place, by
- * section in the order the page shows them, then the page's own Search & sharing settings. Each item is named in short
- * (Diagnostic.sample), or, for one without a short name, by its message.
+ * page in the Pages order, the shared header and footer, any other layout, the starter's entries by collection (apart from
+ * their layout), then Site settings. Within a place, by section in the order the page shows them, then the page's own
+ * Search & sharing settings. Each item is named in short (Diagnostic.sample), or, for one without a short name, by its
+ * message.
  */
 export function sampleInventory(state: ProjectState, diagnostics: readonly Diagnostic[]): SampleArea[] {
   type Built = { area: SampleArea; rank: number; sections: Map<string, { section: SampleSection; rank: number }> };
@@ -287,7 +289,11 @@ export function sampleInventory(state: ProjectState, diagnostics: readonly Diagn
     seen++;
     const o = d.owner;
     const page = o?.kind === 'page' && Object.hasOwn(state.pages, o.id) ? state.pages[o.id] : null;
-    const key = !o ? 'site' : `${o.kind}:${o.id}`;
+    // An entry of the starter's is listed with the others of its collection, never as a place of its own (#6443).
+    const at = samplePlace(d);
+    const collection =
+      at?.kind === 'entry' && Object.hasOwn(state.collections ?? {}, at.collectionId) ? state.collections[at.collectionId] : null;
+    const key = !o ? 'site' : collection ? `collection:${collection.settings.id}` : `${o.kind}:${o.id}`;
     let built = areas.get(key);
     if (!built) {
       const kind: SampleArea['kind'] = !o
@@ -298,7 +304,9 @@ export function sampleInventory(state: ProjectState, diagnostics: readonly Diagn
             ? o.id === 'footer'
               ? 'footer'
               : 'header'
-            : 'other';
+            : collection
+              ? 'collection'
+              : 'other';
       const order = page ? state.site.pageOrder.indexOf(page.id) : -1;
       const name = !o
         ? 'Site settings'
@@ -308,9 +316,11 @@ export function sampleInventory(state: ProjectState, diagnostics: readonly Diagn
             ? 'Shared header'
             : kind === 'footer'
               ? 'Shared footer'
-              : d.message.includes(': ')
-                ? d.message.slice(0, d.message.indexOf(': '))
-                : 'Elsewhere';
+              : collection
+                ? collection.settings.name
+                : d.message.includes(': ')
+                  ? d.message.slice(0, d.message.indexOf(': '))
+                  : 'Elsewhere';
       const rank =
         kind === 'page'
           ? order < 0
@@ -322,8 +332,11 @@ export function sampleInventory(state: ProjectState, diagnostics: readonly Diagn
               ? 2e5 + 1
               : kind === 'other'
                 ? 3e5 + seen
-                : 4e5;
-      built = { area: { key, kind, name, ...(page ? { where: page.route } : {}), sections: [], count: 0 }, rank, sections: new Map() };
+                : kind === 'collection'
+                  ? 4e5 + seen
+                  : 5e5;
+      const where = page?.route ?? collection?.settings.route;
+      built = { area: { key, kind, name, ...(where ? { where } : {}), sections: [], count: 0 }, rank, sections: new Map() };
       areas.set(key, built);
     }
     // The section: the element at the top of the page that holds it.

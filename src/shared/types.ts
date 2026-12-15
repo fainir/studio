@@ -2660,6 +2660,13 @@ export interface ProjectManifest {
    */
   starterParts?: Record<string, string>;
   /**
+   * Each collection entry the kit made, by ID, with what it said and showed as the kit made it (shared/starter-entries.ts):
+   * while one still does, and the website includes it, Project health offers it for review with the sample content
+   * (#6443). A change made elsewhere that rewrites it (a picture replaced everywhere, a field removed) adds how it reads
+   * then to the marks it has.
+   */
+  starterEntries?: Record<string, string[]>;
+  /**
    * The whole site as its starter (blank included) made it (see starterSiteMark): while the site is still exactly that,
    * the AI composer's first request with nothing selected reaches the whole site without asking first (#3842).
    */

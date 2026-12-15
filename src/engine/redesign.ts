@@ -14,6 +14,7 @@
 import type { AssetRecord, CollectionDoc, FormerPage, LinkValue, ProjectState, SiteDoc, SiteRedirect } from '@shared/types';
 import { clone } from './install';
 import { routeOwners } from '@shared/collections';
+import { handedStarterEntries } from '@shared/starter-entries';
 import { formerPage } from '@shared/former-pages';
 import { formerPageLinkUses } from './page-links';
 import { withoutAddress } from '@shared/redirects';
@@ -108,6 +109,10 @@ export function carryOver(
   }
   const pageAt = pagesByAddress(to);
   carryPageLinks(to, from, pageAt, sectionsOf);
+  // The old kit's entries are still its sample content here (#6443); the new kit's that a carried collection replaced are gone.
+  const samples = { ...handedStarterEntries(to, to), ...handedStarterEntries(from, to) };
+  if (Object.keys(samples).length) to.manifest.starterEntries = samples;
+  else delete to.manifest.starterEntries;
   site.redirects = carriedRedirects(to, from, pageAt);
   if (!(site.redirects as unknown[]).length) delete site.redirects;
   return { collections: collections.length, entries, assets, files: [...new Set(files)] };

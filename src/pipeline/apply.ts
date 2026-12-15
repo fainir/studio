@@ -39,6 +39,8 @@ import {
 } from '@engine/tree';
 import { refuseLocked, lockedViews, refuseLockedDrift, lockableOwner } from '@engine/locks';
 import { ordersPages } from '@shared/operation-policy';
+import { findEntry } from '@shared/collections';
+import { carriedStarterEntries, isStarterEntry, starterEntryMark } from '@shared/starter-entries';
 import { placedItemIndex, installedDefinition } from '@engine/install';
 import { refuseTopLevelGrowth, requireValue } from '@engine/values';
 import { itemStateProblems } from '@engine/schema';
@@ -806,7 +808,15 @@ export function applyOperations(
     archivesAtStart: ctx.archivesAtStart ?? archivesAtStartOf(state)
   };
   const span = ctx.span ?? (() => UNTIMED);
+  // The kit's entries the batch edits themselves, apart from those another change rewrites (#6443).
+  const editedEntries = new Set<string>();
+  const entryMark = (op: EditOperation): string | null => {
+    if ((op.type !== 'entry.update' && op.type !== 'entry.create') || !op.entryId || !isStarterEntry(state, op.entryId)) return null;
+    const entry = findEntry(working, op.entryId)?.entry;
+    return entry ? starterEntryMark(entry) : null;
+  };
   for (const [i, op] of ops.entries()) {
+    const wasMark = entryMark(op);
     // Any edit but a removal may move an asset's uses: the next removal counts them again.
     if (op.type !== 'asset.remove') assetUses.counts = undefined;
     try {
@@ -814,6 +824,7 @@ export function applyOperations(
       const itemStyles = span('apply.itemStyles');
       dropDepartedItemStyles(working);
       itemStyles();
+      if (entryMark(op) !== wasMark) editedEntries.add((op as { entryId: string }).entryId);
     } catch (e) {
       if (e instanceof EngineError) {
         e.message = ops.length > 1 ? `Operation ${i + 1} (${op.type}): ${e.message}` : e.message;
@@ -828,6 +839,9 @@ export function applyOperations(
   settleOldUrls(working);
   const draft = finished(working);
   recordCreator(state, draft, ctx.author ?? 'user');
+  // An entry of the kit's that the batch rewrote without editing it is still the kit's.
+  const starterEntries = carriedStarterEntries(state, draft, editedEntries);
+  if (starterEntries && starterEntries !== state.manifest.starterEntries) draft.manifest = { ...draft.manifest, starterEntries };
   // What the batch changed on a page linked to versions in other languages marks those for review (#2127).
   let step = span('apply.translationReview');
   // A theme update keeps what every page shows, though it may store on a page a value it showed from its definition.
