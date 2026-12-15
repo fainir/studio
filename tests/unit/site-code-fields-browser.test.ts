@@ -735,7 +735,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
       'TikTok Pixel',
       'LinkedIn Insight Tag'
     ]);
-    expect(await regions()).toEqual(['Added 2', 'Available to add 21']);
+    expect(await regions()).toEqual(['Added 2', 'Available to add 22']);
     expect(await headings()).toEqual(['Visit counts without cookies', 'Heatmaps and recordings', 'Advertising and Google']);
   });
 
