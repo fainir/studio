@@ -651,15 +651,17 @@ describe('unpacking a project into a new folder', () => {
     heard.length = 0;
     const other = temp();
     const late = new AbortController();
-    const refused = vi.spyOn(fsp, 'rename').mockImplementation(async () => {
+    const refused = vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
+      // Someone else's file arrives in the claimed folder as it is called off.
+      writeFileSync(join(String(to), 'theirs.txt'), 'mine');
       late.abort();
-      throw Object.assign(new Error('ENOTEMPTY'), { code: 'ENOTEMPTY' });
+      return rename(from, to);
     });
     const lost = unpackProject(zip, await project(zip), other, 'cafe', { signal: late.signal, onPlacing: (p) => heard.push(p) });
     await expect(lost).rejects.toMatchObject({ name: 'AbortError' });
     refused.mockRestore();
     expect(heard).toEqual([true, false]);
-    expect(readdirSync(other)).toEqual([]);
+    expect(tree(other)).toEqual(['cafe/theirs.txt']);
   });
 
   it('undoes what was done for a claimed folder the project never lands in, and only that (#6472)', async () => {
