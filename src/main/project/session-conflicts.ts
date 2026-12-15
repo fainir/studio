@@ -26,6 +26,7 @@ import { SITE_ICON_PATHS, type SiteIconMaker } from './site-icons';
 import { componentSources } from '../codecheck';
 import { checkSvelteSource, codeContractNames, inOrder } from '../codecheck-offload';
 import { isWebMcpForm } from '@shared/webmcp';
+import { AUTHORS_FILE, newAuthorReferencesProblem } from '@shared/authors';
 import {
   atomicWrite,
   FolderPass,
@@ -623,6 +624,18 @@ export function resolveConflict(
               .join(
                 ' '
               )} ${merging ? 'Choose differently for some of the differences, or use one version whole.' : "Restore SiteOrigin Studio's version instead, or fix the file."}`
+          };
+        // Nor the author directory kept deleted, or kept as changed outside, while posts or collections still credit
+        // authors it would take away (#6483): every other way the directory changes refuses that too (#4327). Nothing is
+        // edited while a file is held, so the credits change once it is put back.
+        const unnamed = path === AUTHORS_FILE ? newAuthorReferencesProblem(session.state, next) : null;
+        if (unnamed)
+          return {
+            ok: false,
+            message: `${merging ? 'Using the merged version of the author directory' : raw.has(path) ? 'Keeping the external version of the author directory' : 'Keeping the author directory deleted'} would leave posts crediting authors it no longer has. ${unnamed.replace(
+              'Credit those to someone else in the same change, then remove the author.',
+              'Put the author directory back, then credit those to someone else before you remove the authors.'
+            )}`
           };
         const packages = await session.declaredPackages();
         // Checked together in the compile workers (#4280), and read in turn: the first with a problem is the one said.
