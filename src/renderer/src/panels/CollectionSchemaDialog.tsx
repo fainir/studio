@@ -15,8 +15,8 @@
  * A field just added opens, and so does one a refusal is about; a refusal stays said in the footer until the settings
  * are reloaded.
  */
-import { useEffect, useId, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, ExternalLink, Info, Library, Plus, Trash2 } from 'lucide-react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, ExternalLink, Info, Library, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import {
   COLLECTION_FIELD_TYPES,
   MAX_LIST_FIELD_CELLS,
@@ -95,7 +95,14 @@ import {
   translationGroup
 } from '@shared/languages';
 import { hasArchivePages, hasDetailPages, isSyncedCollection } from '@shared/collections';
-import { COMMENT_PASTE_MAX, COMMENT_VALUE_MAX, checkCollectionComments, commentAdapter, commentAdapters } from '@shared/comments';
+import {
+  COMMENT_PASTE_MAX,
+  COMMENT_VALUE_MAX,
+  checkCollectionComments,
+  commentAdapter,
+  commentAdapters,
+  fillCommentSettings
+} from '@shared/comments';
 import { languageName } from './VisitorText';
 import './CollectionSchemaDialog.css';
 
@@ -1016,12 +1023,14 @@ function CommentSettings({
               )}
               {adapter.fields.map((f) => {
                 const error = fieldError(f.key);
-                return (
-                  <Field key={f.key} label={f.label} controlId={`${uid}-${f.key}`} hint={f.hint} error={error}>
+                const warning = f.options?.find((o) => o.value === c.settings[f.key])?.warning;
+                const control = (
+                  <Field label={f.label} controlId={`${uid}-${f.key}`} hint={f.hint} error={error}>
                     {f.options ? (
                       <select
                         id={`${uid}-${f.key}`}
                         className="select cs-half"
+                        aria-describedby={warning ? `${uid}-${f.key}-warning` : undefined}
                         aria-invalid={error ? true : undefined}
                         value={c.settings[f.key] || f.options[0].value}
                         onChange={(e) => patch({ settings: { ...c.settings, [f.key]: e.target.value } })}
@@ -1043,13 +1052,31 @@ function CommentSettings({
                         spellCheck={false}
                         autoCapitalize="off"
                         placeholder={f.placeholder}
-                        maxLength={f.paste ? COMMENT_PASTE_MAX : (f.max ?? COMMENT_VALUE_MAX)}
+                        maxLength={f.paste || adapter.fill ? COMMENT_PASTE_MAX : (f.max ?? COMMENT_VALUE_MAX)}
                         aria-invalid={error ? true : undefined}
                         value={c.settings[f.key] ?? ''}
-                        onChange={(e) => patch({ settings: { ...c.settings, [f.key]: f.paste?.(e.target.value) ?? e.target.value } })}
+                        onChange={(e) =>
+                          patch({
+                            settings: fillCommentSettings(adapter, {
+                              ...c.settings,
+                              [f.key]: f.paste?.(e.target.value) ?? e.target.value
+                            })
+                          })
+                        }
                       />
                     )}
                   </Field>
+                );
+                return (
+                  <Fragment key={f.key}>
+                    {control}
+                    {warning && (
+                      <div className="scope-note site" id={`${uid}-${f.key}-warning`} data-comments-warning={f.key}>
+                        <TriangleAlert aria-hidden="true" />
+                        <span>{warning}</span>
+                      </div>
+                    )}
+                  </Fragment>
                 );
               })}
               <SwitchRow
