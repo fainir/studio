@@ -794,9 +794,12 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
         expect(await page.locator('.gs-samples .gs-step-hint').textContent()).toBe('Optional. 1 sample item to replace or keep.');
         await send(page, found, { readOnly: { reason: 'Another copy has it open.' } });
         expect(await review(page).count()).toBe(0);
+        // Their checks turned off in this project: Project health lists none, so there is no way to them.
+        const off = Object.fromEntries(found.map((d) => [d.code, 'off']));
+        await send(page, found, { readOnly: null, state: { ...business, manifest: { ...business.manifest, healthRules: off } } });
+        expect(await review(page).count()).toBe(0);
         // The last one settled while the keyboard is on it: focus stays with the list.
-        await send(page, found, { readOnly: undefined });
-        await page.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: undefined } }))`);
+        await send(page, found, { state: business });
         await review(page).focus();
         await send(page, []);
         expect(await review(page).count()).toBe(0);
@@ -831,12 +834,16 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
       const focused = () => page.evaluate<string | null>(`document.activeElement?.closest('[data-sample]')?.dataset.sample ?? null`);
       try {
         await send(page, found);
-        await page.evaluate('window.showHealth()');
+        // With AI features off: the review is the author's own.
+        await page.evaluate(`window.store.setState({ settings: { ai: { enabled: false } } }); window.showHealth()`);
         await review(page).focus();
         await page.keyboard.press('Enter');
         await page.locator(`.modal ${sampled}`).waitFor();
         expect(await page.evaluate<string>('document.activeElement.textContent')).toBe(`Sample content ${found.length}`);
-        // Closed without going anywhere: back on the way to it.
+        // Closed without going anywhere: back on the way to it, not on the status bar's Project health count.
+        await page.evaluate(
+          `document.body.insertAdjacentHTML('beforeend', '<div class="status-bar"><button class="problems">No problems</button></div>')`
+        );
         await page.keyboard.press('Escape');
         await expect.poll(() => page.evaluate(`!!document.activeElement.closest('.gs-samples')`)).toBe(true);
         // A photo well down the home page's list, which draws 20 at first.
@@ -861,7 +868,16 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
         await page.evaluate(`window.store.setState({ leftTab: 'pages' })`);
         await review(page).click();
         await expect.poll(focused).toBe(key);
-        // Replaced meanwhile: on to another item, never back to the top.
+        await page.keyboard.press('Escape');
+        await page.locator('.modal').waitFor({ state: 'detached' });
+        // By a key held a moment: it opens the review there, and doesn't go on to the photo's field.
+        await review(page).focus();
+        await page.keyboard.down('Enter');
+        await expect.poll(focused).toBe(key);
+        await page.keyboard.down('Enter');
+        await page.keyboard.up('Enter');
+        expect(await focused()).toBe(key);
+        // Replaced meanwhile: on to the item that took its place, never back to the top.
         await page.keyboard.press('Escape');
         await page.locator('.modal').waitFor({ state: 'detached' });
         await send(
@@ -869,8 +885,8 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
           found.filter((d) => keptSampleKey(d) !== key)
         );
         await review(page).click();
-        await expect.poll(focused).not.toBe(null);
-        expect(await focused()).not.toBe(key);
+        const at = order.indexOf(key!);
+        await expect.poll(focused).toBe(order[at + 1] ?? order[at - 1]);
       } finally {
         await page.context().close();
       }

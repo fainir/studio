@@ -434,6 +434,8 @@ export function SampleContent({
                 className="btn btn-sm sample-go"
                 aria-label={`${go}, ${name}`}
                 onClick={() => (remember({ at }), dest ? openEditorDestination(dest) : target && showElement(target))}
+                // Opening the review lands here: the Enter that opened it, still held, doesn't leave it again.
+                {...ignoreHeldKey}
               >
                 {go}
               </button>
@@ -574,6 +576,7 @@ export function SampleContent({
                     aria-expanded={shown}
                     aria-controls={listId}
                     onClick={() => toggle(a.key)}
+                    {...ignoreHeldKey}
                   >
                     <DisclosureMark />
                     {AREA_ICONS[a.kind]}

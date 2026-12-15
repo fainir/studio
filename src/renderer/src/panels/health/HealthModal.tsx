@@ -544,12 +544,16 @@ export function HealthModal() {
     }
   );
   // Opened from a status-bar item that is gone by the time the dialog closes (a preview that recovered): carry on from
-  // the Project health count, which is always there.
+  // the Project health count, which is always there. One still there (Get started's way to the sample content) takes
+  // focus back itself (useDialogFocus).
+  const openedFrom = useRef(document.activeElement);
   useEffect(
     () => () => {
       // Not when it closed on the way to a fix, which takes focus there (claimDialogFocus): read as it closes.
       if (dialogFocusClaimed()) return;
       requestAnimationFrame(() => {
+        const from = openedFrom.current;
+        if (from && from !== document.body && from.isConnected && from.checkVisibility()) return;
         if (!document.activeElement || document.activeElement === document.body)
           document.querySelector<HTMLElement>('.status-bar .problems')?.focus();
       });
