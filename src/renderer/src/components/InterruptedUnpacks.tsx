@@ -88,6 +88,12 @@ export function InterruptedUnpacksModal({
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [problems, setProblems] = useState<Record<string, string>>({});
+  // Closing never waits for a clear: the disk it is on may have stopped answering. One that fails then is a notice.
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => void (shown.current = false);
+  }, []);
   // The last of them has gone (cleared, or cleared by hand while this was open): there is nothing more to say.
   const none = left.length === 0;
   useEffect(() => {
@@ -99,7 +105,8 @@ export function InterruptedUnpacksModal({
     setBusy(u.id);
     setProblems(({ [u.id]: _gone, ...rest }) => rest);
     const r = await work().catch((e: unknown) => ({ ok: false as const, message: errorText(e) }));
-    if (!r.ok) setProblems((p) => ({ ...p, [u.id]: r.message }));
+    if (!r.ok && !shown.current) toast(r.message, 'error');
+    else if (!r.ok) setProblems((p) => ({ ...p, [u.id]: r.message }));
     else if (done) toast(done);
     await reload();
     setBusy(null);
@@ -112,9 +119,8 @@ export function InterruptedUnpacksModal({
       describedBy="unpack-left-intro"
       icon={<CircleAlert />}
       onClose={onClose}
-      busy={busy !== null}
       footer={
-        <button type="button" className="btn" data-autofocus disabled={busy !== null} onClick={onClose}>
+        <button type="button" className="btn" data-autofocus onClick={onClose}>
           Close
         </button>
       }
