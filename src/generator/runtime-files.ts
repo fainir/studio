@@ -182,7 +182,28 @@ export function imageSvelte(entrances = false, parallax = false, zoom = false): 
 	// A picture's own words describe a picture. With none chosen, the slot is an empty box: only the caller's fallback
 	// (the name a link or control around it needs) is announced, never the sample description the slot came with.
 	const label = $derived(image?.decorative ? '' : image?.src ? String(image?.alt ?? '').trim() || fallback : fallback);
-	const url = (path) => (path.startsWith('/') && !path.startsWith('//') ? asset(path.slice(1)) : path);
+	// On the server asset() is relative to the page rendered ("./assets/logo.svg" on Home), and when the page starts
+	// Svelte keeps an <img>'s src and srcset as the server wrote them. A lazy picture resolves its address only once it
+	// is near the screen, and a picture in the layout (a shared header or footer) is never drawn again, so after the
+	// visitor moves to another page first ("/planning/fees/") that address would lead nowhere. Once the page has
+	// started, a site file's address is written again in full, which leads to the same file from every page. It has
+	// to differ from what the page started with, or Svelte would not write it: in the browser asset() already gives
+	// the address from the root.
+	let started = $state(false);
+	$effect(() => {
+		started = true;
+	});
+	const url = (path) => {
+		if (!path.startsWith('/') || path.startsWith('//')) return path;
+		const file = asset(path.slice(1));
+		if (!started) return file;
+		// A page with no address of its own (about:blank) has nothing to resolve it from.
+		try {
+			return new URL(file, location.href).href;
+		} catch {
+			return file;
+		}
+	};
 	const local = (set) =>
 		set
 			.split(', ')
