@@ -273,7 +273,8 @@ describe('clearing what a stopped unpacking left', () => {
     await unpack('claimed');
     change(hiddenPath());
     const { id } = await left();
-    expect(await nextRun().clear(id, trash)).toMatchObject({ ok: false, message: expect.stringContaining('nothing was cleared') });
+    // Told for what it is: a link is refused, never followed into what it leads to.
+    expect(await nextRun().clear(id, trash)).toMatchObject({ ok: false, message: expect.stringContaining('added or changed') });
     expect(trashed).toEqual([]);
     expect(readdirSync(parent)).toHaveLength(2);
     expect(await nextRun().list()).toHaveLength(1);
@@ -295,7 +296,10 @@ describe('clearing what a stopped unpacking left', () => {
     expect(readdirSync(join(parent, 'fynbos'))).toEqual(['._notes']);
   });
 
-  it('touches nothing when a file arrives while it checks', async () => {
+  it.each([
+    ['arrives', 'arrived.md'],
+    ['is changed', 'pages/home.json']
+  ])('touches nothing when a file %s while it checks', async (_what, name) => {
     await unpack('claimed');
     const { id } = await left();
     const files = hiddenPath();
@@ -303,7 +307,7 @@ describe('clearing what a stopped unpacking left', () => {
     let last = 0;
     vi.spyOn(fsp, 'lstat').mockImplementation((async (p: string, o: never) => {
       // Looked at once as the check begins and again as it goes through: it has been passed by then.
-      if (p === join(files, 'zz-brief.md') && ++last === 2) writeFileSync(join(files, 'siteorigin', 'arrived.md'), 'mine');
+      if (p === join(files, 'zz-brief.md') && ++last === 2) writeFileSync(join(files, 'siteorigin', name), 'mine');
       return lstat(p, o);
     }) as never);
     expect(await nextRun().clear(id, trash)).toMatchObject({ ok: false, message: expect.stringContaining('added or changed') });

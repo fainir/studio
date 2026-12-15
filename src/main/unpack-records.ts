@@ -127,10 +127,13 @@ async function crcOf(path: string): Promise<number> {
   return crc;
 }
 
-/** Everything in `dir`, with what changes when any of it does: two looks that differ had something change between them. */
+/**
+ * Everything in `dir`, with what changes when any of it does: two looks that differ had something change between them.
+ * Read with its types, so a link to a folder is never followed, and `dir` itself last, which changes as a file arrives.
+ */
 async function contents(dir: string): Promise<string> {
-  const names = (await fs.readdir(dir, { recursive: true })).sort();
-  return JSON.stringify(await Promise.all(names.map((n) => fs.lstat(join(dir, n)).then((s) => [n, s.ino, s.size, s.mtimeMs]))));
+  const paths = (await fs.readdir(dir, { recursive: true, withFileTypes: true })).map((e) => join(e.parentPath, e.name)).sort();
+  return JSON.stringify(await Promise.all([...paths, dir].map((p) => fs.lstat(p).then((s) => [p, s.ino, s.size, s.mtimeMs]))));
 }
 
 /**
@@ -297,7 +300,7 @@ export class UnpackRecords {
       await this.forget(id);
       return null;
     }
-    const copy = r.copy && (await folderAt(r.copy.dir).catch(() => undefined)) === r.copy.id ? r.copy.dir : null;
+    const copy = r.copy?.id && (await folderAt(r.copy.dir).catch(() => undefined)) === r.copy.id ? r.copy.dir : null;
     return {
       id,
       name: r.name,
