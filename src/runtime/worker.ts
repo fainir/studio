@@ -569,11 +569,12 @@ port.on(
           shopView = m.view;
           // The connection module is read again, as a file of a save is: through the gate when a batch is held, so the
           // revision the editor sends next is published once the pages have it.
-          if (editorPlugin?.setShopView(m.view) && server && serverDir)
-            (server as unknown as { watcher: { emit(event: string, path: string): boolean } }).watcher.emit(
-              'change',
-              join(serverDir, ...SHOP_CONNECTION_PATH.split('/'))
-            );
+          // Its bytes are unchanged, so a save that just published it must not take this report for a repeat.
+          if (editorPlugin?.setShopView(m.view) && server && serverDir) {
+            const file = join(serverDir, ...SHOP_CONNECTION_PATH.split('/'));
+            gate?.news(file);
+            (server as unknown as { watcher: { emit(event: string, path: string): boolean } }).watcher.emit('change', file);
+          }
         } else if (m.type === 'warmRoute') {
           if (server && serverDir && idle && typeof m.route === 'string') warmRoute(server, serverDir, m.route, idle);
         } else if (m.type === 'build') {

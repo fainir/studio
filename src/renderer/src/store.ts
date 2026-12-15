@@ -1026,12 +1026,8 @@ export interface State {
   conversationsOpening: readonly string[];
   /** A problem the preview page itself reported (a component that failed to render), in plain words. */
   previewIssue: string | null;
-  /**
-   * How the preview shows the shop of the opening `workspaceKey` (#6474, shared/shop-view.ts), once the preview shows it
-   * that way; `seq` counts the switches, and the canvas loads its page again on each. Another opening shows samples.
-   * `switching` is the view asked for and not yet shown.
-   */
-  shopView: { workspaceKey: string; view: ShopView; seq: number; switching: ShopView | null } | null;
+  /** The shop view asked of the preview in the opening `workspaceKey` and not shown yet (#6474, lib/shop-view.ts). */
+  shopViewSwitch: { workspaceKey: string; view: ShopView } | null;
   /** Whether the right dock (Inspector / Site styles) is shown. Never together with the AI column (oneRightPanel). */
   dockOpen: boolean;
   /**
@@ -1617,7 +1613,7 @@ const live = create<State>((set) => ({
   siteHeld: [],
   conversationsOpening: [],
   previewIssue: null,
-  shopView: null,
+  shopViewSwitch: null,
   dockOpen: true,
   dockAwaitsPick: false,
   aiOpen: false,

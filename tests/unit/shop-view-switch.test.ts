@@ -1,18 +1,17 @@
 /**
  * The canvas's switch between sample products and what visitors see on a site with no store (#6474,
- * src/renderer/src/lib/shop-view.ts): the view is the opening's once the preview shows it, each switch has the canvas
- * load its page again, one that fails keeps the view shown, and another opening shows samples.
+ * src/renderer/src/lib/shop-view.ts): the view shown is the one the project's snapshot says the preview serves, one
+ * switch runs at a time, one the preview refuses says so, and a store connected or another opening shows samples.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import type { ProjectSnapshot } from '@shared/api';
 import type { ShopView } from '@shared/shop-view';
 
-type Choice = { workspaceKey: string; view: ShopView; seq: number; switching: ShopView | null } | null;
-type Seen = { snapshot: ProjectSnapshot | null; shopView: Choice };
+type Seen = { snapshot: ProjectSnapshot | null; shopViewSwitch: { workspaceKey: string; view: ShopView } | null };
 
 describe('switching the shop the canvas shows', () => {
-  it('shows visitors’ view once the preview does, and the samples again, each switch loading the page again', async () => {
+  it('asks the preview once at a time, and shows the view its snapshot then says it serves', async () => {
     const asked: unknown[] = [];
     let answer: (view: unknown) => unknown = (view) => view;
     let release: () => void = () => {};
@@ -44,40 +43,44 @@ describe('switching the shop the canvas shows', () => {
         switchShopView: (view: ShopView) => Promise<void>;
       };
       const state = createStarterState('showcase', 'Bakery', false, 'foundation');
-      setState({ snapshot: { state, revision: 1, workspaceKey: 'w1' } as unknown as ProjectSnapshot, shopView: null });
+      const snapshot = (extra: Record<string, unknown> = {}, key = 'w1', site = state) =>
+        ({ state: site, revision: 1, workspaceKey: key, ...extra }) as unknown as ProjectSnapshot;
+      setState({ snapshot: snapshot(), shopViewSwitch: null });
       expect([shownShopView(getState()), showsVisitorShop(getState())]).toEqual(['samples', false]);
 
-      // Shown only once the preview says it serves it, and one switch at a time.
+      // One switch at a time, shown as under way until the preview answers.
       held = new Promise((done) => (release = done));
       const going = switchShopView('visitors');
       expect(switchingShopView(getState())).toBe('visitors');
-      expect(shownShopView(getState())).toBe('samples');
       await switchShopView('visitors');
       expect(asked).toEqual(['visitors']);
+      // Another opening has no switch of its own under way.
+      expect(switchingShopView({ ...getState(), snapshot: snapshot({}, 'w2') })).toBeNull();
       release();
       held = null;
       await going;
-      expect(getState().shopView).toEqual({ workspaceKey: 'w1', view: 'visitors', seq: 1, switching: null });
-      expect(showsVisitorShop(getState())).toBe(true);
+      expect(switchingShopView(getState())).toBeNull();
+      // The view is the preview's, as its snapshot says: until then the canvas still shows samples.
+      expect(shownShopView(getState())).toBe('samples');
+      setState({ snapshot: snapshot({ shopView: 'visitors' }) });
+      expect([shownShopView(getState()), showsVisitorShop(getState())]).toEqual(['visitors', true]);
+      // Already shown: nothing is asked.
+      await switchShopView('visitors');
+      expect(asked).toEqual(['visitors']);
 
-      // A preview that could not show the samples keeps visitors' view, says so, and loads nothing again.
+      // A switch the preview refuses says so.
       answer = () => null;
       const toasts = getState().toasts.length;
       await switchShopView('samples');
-      expect(getState().shopView).toEqual({ workspaceKey: 'w1', view: 'visitors', seq: 1, switching: null });
+      expect(asked).toEqual(['visitors', 'samples']);
       expect(getState().toasts.length).toBe(toasts + 1);
-      answer = (view) => view;
-      await switchShopView('samples');
-      expect(getState().shopView).toEqual({ workspaceKey: 'w1', view: 'samples', seq: 2, switching: null });
+      expect(switchingShopView(getState())).toBeNull();
 
-      // Connected to a store, the site has no visitors' view to show; another opening starts with samples.
-      await switchShopView('visitors');
+      // Connected to a store, the site has no visitors' view to show.
       const connected = structuredClone(state);
       connected.site.shopify = { connectionId: 'demo', provider: 'shopify', mode: 'mock', shopDomain: 'mock.shop', apiVersion: '2026-10' };
-      setState({ snapshot: { state: connected, revision: 2, workspaceKey: 'w1' } as unknown as ProjectSnapshot });
-      expect([shownShopView(getState()), showsVisitorShop(getState())]).toEqual(['visitors', false]);
-      setState({ snapshot: { state, revision: 1, workspaceKey: 'w2' } as unknown as ProjectSnapshot });
-      expect([shownShopView(getState()), showsVisitorShop(getState()), switchingShopView(getState())]).toEqual(['samples', false, null]);
+      setState({ snapshot: snapshot({ shopView: 'visitors' }, 'w1', connected) });
+      expect(showsVisitorShop(getState())).toBe(false);
     } finally {
       vi.unstubAllGlobals();
     }

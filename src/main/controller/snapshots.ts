@@ -227,6 +227,8 @@ export class SnapshotFeed {
       themeUpdates: s.readOnly ? undefined : frozen(s.themeUpdates()),
       localState: this.peers.lifecycle.localState,
       workspaceKey: this.peers.lifecycle.workspaceKey ?? '',
+      // How the preview shows the shop (#6474): said only for visitors' view, the default being samples.
+      ...(this.peers.lifecycle.shopView === 'visitors' ? { shopView: 'visitors' as const } : {}),
       recentExports: this.peers.exports.recentExports,
       ...(this.peers.exports.websiteBaseline ? { unexported: frozen(this.peers.exports.unexported(s)) } : {}),
       ...(this.peers.exports.websiteBaseline?.holding ? { heldExport: true as const } : {}),

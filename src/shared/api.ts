@@ -1136,6 +1136,8 @@ export interface CanvasBranch {
 
 export interface ProjectSnapshot {
   dir: string;
+  /** The running preview shows the shop as visitors see it without a store (#6474, shared/shop-view.ts); else samples. */
+  shopView?: 'visitors';
   state: ProjectState;
   revision: number;
   history: HistoryInfo;

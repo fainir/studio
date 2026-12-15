@@ -4326,6 +4326,8 @@ export class ProjectLifecycle {
         session.dir
       );
     this.context.dev = dev;
+    // A server started again for the same session shows the shop as its editor chose (setPreviewShopView).
+    dev.setShopView(this.visitorShop === session ? 'visitors' : 'samples');
     // A new preview server has published nothing yet.
     this.publishedRevision = null;
     this.noticeTicket = 0;
@@ -4661,24 +4663,38 @@ export class ProjectLifecycle {
     this.context.dev?.warmRoute(route);
   }
 
+  /** The project session whose preview shows the shop as visitors see it (setPreviewShopView); another shows samples. */
+  private visitorShop: ProjectSession | null = null;
+
+  /** How the open project's preview shows its shop (shared/shop-view.ts, #6474): what the editor's snapshot says. */
+  get shopView(): ShopView {
+    const session = this.context.session;
+    return !!session && this.visitorShop === session && offersVisitorShop(session.state) ? 'visitors' : 'samples';
+  }
+
   /**
-   * Show the open project's shop as `view` in its preview (shared/shop-view.ts, #6474): the editor's samples, or what
-   * visitors see while the site has a shop and no store to read. Resolves with the view once a page loaded from the
-   * preview shows it, or null when it cannot: no project or preview, a live session's guest, or a site that has no
-   * visitors' view to show (a store connected, no shop components).
+   * Show the open project's shop as `view` in its preview (#6474): the editor's samples, or what visitors see while the
+   * site has a shop and no store to read. Kept for this session's later preview servers, and said in its snapshot once
+   * a page loaded from the preview shows it (or the wait for that runs out: a held save shows it as it lands). Resolves
+   * with the view, or null when it cannot be shown: no project or preview, a live session's guest, or a site that has
+   * no visitors' view (a store connected, no shop components).
    */
   async setPreviewShopView(view: unknown): Promise<ShopView | null> {
     const session = this.context.session;
     const dev = this.context.dev;
     if (!isShopView(view) || !session || !dev || this.context.remote.active) return null;
     if (view === 'visitors' && !offersVisitorShop(session.state)) return null;
+    this.visitorShop = view === 'visitors' ? session : null;
     dev.setShopView(view);
-    if (dev.status.state !== 'ready') return view;
-    // The revision the preview already serves, told again so its publication says the connection module went with it.
-    const revision = this.publishedRevision ?? (this.stage ? Math.max(0, this.stagedRevision) : session.revision);
-    this.notifyPreview(revision);
-    const published = await this.previewPublished(revision, 10_000);
-    return published && this.context.dev === dev && this.context.session === session ? view : null;
+    if (dev.status.state === 'ready') {
+      // The revision the preview already serves, told again so its publication says the connection module went with it.
+      const revision = this.publishedRevision ?? (this.stage ? Math.max(0, this.stagedRevision) : session.revision);
+      this.notifyPreview(revision);
+      await this.previewPublished(revision, 10_000);
+    }
+    if (this.context.session !== session) return null;
+    this.peers.snapshots.broadcast();
+    return view;
   }
 
   /** Tell the running preview server of a revision, numbered so its publication can be told apart (previewPublished). */

@@ -1827,31 +1827,24 @@ export function Canvas() {
     reloadFrame();
   };
   // The shop shown another way (#6474, lib/shop-view.ts): the preview serves it so now, and the page is loaded again to
-  // show it, at the address it is at. A visitor previewing an address of their own is shown it again, in place.
-  const shopViewSeq = useStore((s) => (s.shopView?.workspaceKey === s.snapshot?.workspaceKey ? (s.shopView?.seq ?? 0) : 0));
-  const seenShopView = useRef(shopViewSeq);
+  // show it. In Preview, the visitor's own address is loaded again in place, its query kept and its Back and Forward
+  // with it; without its fragment, so it is loaded again rather than scrolled to (#4511 keeps the place).
+  const shopView = useStore((s) => s.snapshot?.shopView ?? 'samples');
+  const seenShopView = useRef({ key: workspaceKey, view: shopView });
   useEffect(() => {
-    if (seenShopView.current === shopViewSeq) return;
-    seenShopView.current = shopViewSeq;
-    if (!shopViewSeq) return;
+    const seen = seenShopView.current;
+    seenShopView.current = { key: workspaceKey, view: shopView };
+    if (seen.key !== workspaceKey || seen.view === shopView) return;
     const s = getState();
-    const shown = s.snapshot ? shownView(s.snapshot.state, s.pageId, s.templateMode)?.route : undefined;
-    const at = frameAt.current;
+    const at = journey.at?.address;
     const frame = frameRef.current;
-    if (
-      s.mode === 'preview' &&
-      frame &&
-      s.frameReady &&
-      s.runtime.state === 'ready' &&
-      at &&
-      !(shown && samePath(addressPath(at), shown))
-    ) {
+    if (s.mode === 'preview' && frame && s.frameReady && s.runtime.state === 'ready' && at) {
       reloadingFrame(scrollMemory.current, session);
       frame.src = s.runtime.url + at.split('#')[0];
       return;
     }
     reloadFrame();
-  }, [shopViewSeq]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [shopView, workspaceKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // The first frame already loads the current preview, including any reload sent before this view opened.
   const seenReload = useRef(remoteReloadSeq);
   useEffect(() => {
