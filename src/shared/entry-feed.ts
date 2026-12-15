@@ -34,6 +34,7 @@ import {
   termNameKey
 } from './collections';
 import { cardPicture, entryFieldPresent, entryFieldValue, type EntryReadContext } from './entry-fields';
+import { neverShows } from './layer-visibility';
 
 /** The properties a placement of an entry feed chooses its entries with. */
 export const ENTRY_QUERY_PROPS = ['collection', 'category', 'tag', 'entry', 'count', 'skipShown'] as const;
@@ -329,8 +330,8 @@ export function listedEntries(
 
 /**
  * The nodes of a tree in the order the page shows them, each before what it holds: with `state`, a placement's slots
- * where its design renders them. `sure` is false for what may not show: a loop's rows, a node with a condition, and all
- * they hold.
+ * where its design renders them. `sure` is false for what may not show (a loop's rows, a node with a condition) or
+ * never does (with `state`, a node its styles hide at every size, #6485), and for all they hold.
  */
 function* treeOrder(tree: NodeTree, state?: ProjectState): Generator<{ n: GraphNode; sure: boolean }> {
   const seen = new Set<string>();
@@ -340,7 +341,7 @@ function* treeOrder(tree: NodeTree, state?: ProjectState): Generator<{ n: GraphN
     const n = typeof id === 'string' && !seen.has(id) ? own(tree.nodes, id) : undefined;
     if (!n) continue;
     seen.add(id);
-    const sure = above && n.kind !== 'repeat' && n.when === undefined && n.unless === undefined;
+    const sure = above && n.kind !== 'repeat' && n.when === undefined && n.unless === undefined && !(state && neverShows(state, n));
     yield { n, sure };
     const inside: unknown[] = 'children' in n && Array.isArray(n.children) ? [...n.children] : [];
     if (state && n.kind === 'instance' && n.slots && typeof n.slots === 'object') {
@@ -357,14 +358,16 @@ function* treeOrder(tree: NodeTree, state?: ProjectState): Generator<{ n: GraphN
  * What the entry feeds placed in `tree` before `nodeId` show, in the order the page shows them (#5748): the entries (a
  * Featured post's lead, an earlier Posts section's cards), each as it lists them where the page is (`place`), itself
  * leaving out what is shown above it when it asks to; and how many rows they can hold between them on any page (each
- * its count and limit, Infinity for one with neither). Feeds inside a design are its own and are not counted. Nothing when `nodeId` is not in the tree.
+ * its count and limit, Infinity for one with neither). A feed that may not
+ * show, or that is hidden at every size, counts for neither. Feeds inside a design are its own and are not counted.
+ * Nothing when `nodeId` is not in the tree.
  */
 function feedsAbove(state: ProjectState, tree: NodeTree, nodeId: string, place: Pick<FeedPlace, 'entry'>) {
   const shown = new Set<string>();
   let rows = 0;
   for (const { n, sure } of treeOrder(tree, state)) {
     if (n.id === nodeId) return { ids: [...shown], rows };
-    // One that may not show leaves nothing out below it.
+    // One visitors may not see leaves nothing out below it.
     const def = n.kind === 'instance' && sure ? own(state.components, n.definitionId) : undefined;
     if (!def || n.kind !== 'instance') continue;
     // Every list of one placement reads what is above it, before any of its own is added.
