@@ -551,6 +551,15 @@ describe('the matching code', () => {
     expect(h.isActive({ ...none, query: '   ' })).toBe(false);
   });
 
+  it('tells a saved range view its filter is gone once no entry has the number (#6412)', async () => {
+    const h = await helper();
+    const s = homes({ filters: ['field.price'] });
+    for (const e of Object.values(s.collections.homes.entries)) delete e.values.price;
+    const controls = browseControls(s, 'homes');
+    expect(controls.filters).toEqual([]);
+    expect(h.sharedUnavailable(controls, '?browse.field.price.max=0')).toBe(true);
+  });
+
   it('sorts both ways, entries without a value last either way, ties in the index order', async () => {
     const h = await helper();
     expect(ids(h, { sort: 'field.price:asc' })).toEqual(['en_quay', 'en_harbour', 'en_cliff', 'en_cafe', 'en_dune', 'en_orchard']);
