@@ -596,7 +596,8 @@ let kept: KeptSearch | null = null;
 
 /** A search opened for one of the starter's sample contact details, and the words it was opened with. */
 interface SampleSearch {
-  kind: SampleContactKind;
+  /** The detail's group, by its key (SampleContactGroup.key): `email`, or `email:hello@harbourplumbing.example` for a kit's own. */
+  key: string;
   query: string;
 }
 
@@ -628,6 +629,19 @@ interface Finished {
 const SCOPE =
   'Search the words on every page, the shared header and footer, and each entry’s title, excerpt and text. Link addresses, the site’s name and description, the title and message of the holding or lock page while it is on, and search titles and descriptions are searched too.';
 
+/** What a search for one of the starter's contact details finds, by its group's key (SampleSearch.key). */
+function sampleNote(key: string): string {
+  const [kind, ...rest] = key.split(':');
+  // One the kit linked to itself is found only in the links that still send to it (#6416).
+  if (rest.length)
+    return kind === 'email'
+      ? 'Every email link on the published website that still sends to the starter’s address.'
+      : 'Every phone link on the published website that still dials the starter’s number.';
+  return `Every place the published website shows the starter’s sample ${
+    kind === 'email' ? 'email address' : kind === 'phone' ? 'phone number, as written and as its links dial it' : 'street address'
+  }.`;
+}
+
 /** A search as the dialog keys it: what it finds, and how. */
 const searchKey = (f: SiteFind) => JSON.stringify([f.sample, f.query, f.matchCase, f.wholeWord]);
 
@@ -645,7 +659,7 @@ export function FindReplaceModal({
   replace: forReplace
 }: {
   initial?: string;
-  sample?: SampleContactKind;
+  sample?: string;
   replace?: boolean;
 }) {
   const snap = useStore((s) => s.snapshot);
@@ -655,7 +669,7 @@ export function FindReplaceModal({
   // Back from looking at a match in the same project: the search, replacement and choices are as they were.
   const [resumed] = useState(() => (initial === undefined && kept?.workspaceKey === getState().snapshot?.workspaceKey ? kept : null));
   const [sample] = useState<SampleSearch | null>(() =>
-    forSample && initial !== undefined ? { kind: forSample, query: initial } : (resumed?.sample ?? null)
+    forSample && initial !== undefined ? { key: forSample, query: initial } : (resumed?.sample ?? null)
   );
   const [query, setQuery] = useState(initial ?? resumed?.query ?? '');
   const [matchCase, setMatchCase] = useState(resumed?.matchCase ?? false);
@@ -698,7 +712,7 @@ export function FindReplaceModal({
     query,
     matchCase,
     wholeWord,
-    sample: sample && query === sample.query ? sample.kind : null,
+    sample: sample && query === sample.query ? sample.key : null,
     role: role ?? null,
     grant
   };
@@ -1450,13 +1464,7 @@ export function FindReplaceModal({
           </div>
           {sampleShown && (
             <p className="find-hint" data-testid="find-sample-note">
-              Every place the published website shows the starter’s sample{' '}
-              {sample!.kind === 'email'
-                ? 'email address'
-                : sample!.kind === 'phone'
-                  ? 'phone number, as written and as its links dial it'
-                  : 'street address'}
-              . Change the search to find anything else.
+              {sampleNote(sample!.key)} Change the search to find anything else.
             </p>
           )}
           {replacing && (

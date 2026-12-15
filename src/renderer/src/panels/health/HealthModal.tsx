@@ -61,8 +61,7 @@ import { AltRowWriter, type RowAltWriter } from '../../components/AltRowWriter';
 import { Thumb } from '../../components/AssetPicture';
 import { altName } from '../../lib/alt-text-list';
 import { GO_TO_SITE_DETAILS, openEditorDestination, openPublisherField } from '../../lib/open-destination';
-import { healthDiagnostics, splitWarnings, sampleGroups, sampleKindOf, sampleWhere, visitorsWouldSee } from '../../lib/sample-review';
-import type { SampleContactKind } from '@shared/sample-contact';
+import { healthDiagnostics, splitWarnings, sampleGroups, sampleKeyOf, sampleWhere, visitorsWouldSee } from '../../lib/sample-review';
 import { diagnosticHandoff } from '@shared/seoHandoff';
 import { cloudCopiesHeading } from '../../lib/cloud-copies';
 import { AiHandoffButton } from '../../components/AiHandoff';
@@ -245,19 +244,20 @@ function showHeadings(of: string | { kind: 'template' | 'archive'; id: string },
  * the publisher, or keep it on purpose, which this project remembers and the Export dialog respects.
  */
 function SampleActions({
-  kind,
+  sampleKey,
   state,
   readOnly,
   onKept
 }: {
-  kind: SampleContactKind;
+  /** The detail's group, by its key (SampleContactGroup.key). */
+  sampleKey: string;
   state: ProjectState;
   readOnly: boolean;
   onKept: (value: string) => void;
 }) {
   // Keeping a sample on purpose is the host's to decide: a guest's keep would hide it from the guest alone.
   const role = useStore(viewRole);
-  const g = sampleGroups(state).find((x) => x.kind === kind);
+  const g = sampleGroups(state).find((x) => x.key === sampleKey);
   if (!g) return null;
   const identity = reachable({ kind: 'site', field: 'identity' } as const, role, state);
   // Keeping one detail hands focus to the next one's first choice: a key still held from Keep it never makes that choice.
@@ -272,7 +272,7 @@ function SampleActions({
       {g.matches.length > 0 && (
         <button
           className="btn btn-sm"
-          onClick={() => setState({ modal: { kind: 'find', query: g.value, sample: g.kind, ...(readOnly ? {} : { replace: true }) } })}
+          onClick={() => setState({ modal: { kind: 'find', query: g.value, sample: g.key, ...(readOnly ? {} : { replace: true }) } })}
           {...ignoreHeldKey}
         >
           {/* A project that can't be edited now (locked, or a guest's) finds it on the pages: Find and replace replaces nothing. */}
@@ -1118,7 +1118,7 @@ export function HealthModal() {
         ? d.codeLocation
         : null;
     // A sample contact detail from the starter: replaced everywhere at once, changed in Site settings, or kept.
-    const sample = sampleKindOf(d);
+    const sample = sampleKeyOf(d);
     // A form's settings or a site setting: opened where it is fixed, as an export's notes do.
     const dest =
       asset || outlinePage || code || line
@@ -1129,7 +1129,7 @@ export function HealthModal() {
     // A link to a section hidden where the link shows: the section too, as either one can be changed (#6028).
     const related = reachableTarget(relatedTarget(st, d), role, st);
     const open = sample ? (
-      <SampleActions kind={sample} state={st} readOnly={readOnly} onKept={keptContact} />
+      <SampleActions sampleKey={sample} state={st} readOnly={readOnly} onKept={keptContact} />
     ) : asset ? (
       // Assets is the host's in a live session.
       role ? undefined : (
@@ -1178,7 +1178,7 @@ export function HealthModal() {
           ? d.assetId
           : null;
     const fix = altField ? null : aiFix(d);
-    const contact = review && sample ? sampleGroups(st).find((g) => g.kind === sample) : undefined;
+    const contact = review && sample ? sampleGroups(st).find((g) => g.key === sample) : undefined;
     // A row describing its image is known by the field, not its place in the list: another row going leaves it running.
     const key = sample
       ? d.site
@@ -1423,7 +1423,7 @@ export function HealthModal() {
     }
     flush();
     const limit = batches.limit(keyPrefix);
-    const shown = units.flatMap((u, k) => (k < limit || u.items.some((e) => sampleKindOf(e.d)) ? [{ ...u, k }] : []));
+    const shown = units.flatMap((u, k) => (k < limit || u.items.some((e) => sampleKeyOf(e.d)) ? [{ ...u, k }] : []));
     const rendered: ReactNode[] = [];
     // A place listed again further down (a contact detail shown past the rows above) is keyed apart by how many times.
     const listedAt = new Map<string, number>();
@@ -1441,7 +1441,7 @@ export function HealthModal() {
     }
     if (units.length > shown.length) {
       const findings = (us: { count: number }[]) => us.reduce((n, u) => n + u.count, 0);
-      const next = units.findIndex((u, k) => k >= limit && !u.items.some((e) => sampleKindOf(e.d)));
+      const next = units.findIndex((u, k) => k >= limit && !u.items.some((e) => sampleKeyOf(e.d)));
       rendered.push(
         <ShowMore
           key={`${keyPrefix}:more`}
@@ -1854,7 +1854,7 @@ export function HealthModal() {
             anchor="review"
             // Why each starter contact detail is listed is said once, for all of them.
             note={
-              reviewItems.some((d) => sampleKindOf(d))
+              reviewItems.some((d) => sampleKeyOf(d))
                 ? reviewItems.length === 1
                   ? `This contact detail came with the starter and is still on the website, so visitors who use it reach no one. ${
                       readOnly

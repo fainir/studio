@@ -577,7 +577,7 @@ function VisitorReview({
             ),
             settle(
               () =>
-                usable(`.export-samples-list > [data-testid="export-sample-${kept[0].kind}"] .export-review-actions .btn`)[0] ??
+                usable(`.export-samples-list > [data-testid="export-sample-${kept[0].key}"] .export-review-actions .btn`)[0] ??
                 usable('.export-samples-list .btn')[0]
             )
           )}
@@ -757,14 +757,15 @@ function VisitorReview({
           </p>
           <ul className="export-samples-list">
             {groups.map((g, row) => {
-              const listId = `${baseId}-${g.kind}`;
+              // A kit's own detail is keyed by its address or number, which no element ID may hold: its row names it.
+              const listId = `${baseId}-s${row}`;
               const nameId = `${listId}-name`;
-              const shown = open === g.kind;
+              const shown = open === g.key;
               const places = samplePlaces(g);
-              const current = places.find((p) => p.key === at[g.kind]) ?? places[0];
+              const current = places.find((p) => p.key === at[g.key]) ?? places[0];
               const count = g.matches.length + (g.identity ? 1 : 0);
               return (
-                <li key={g.kind} data-testid={`export-sample-${g.kind}`}>
+                <li key={g.key} data-testid={`export-sample-${g.key}`}>
                   <div className="export-review-row">
                     <p className="export-review-what" id={nameId}>
                       <span className="export-sample-kind">{SAMPLE_KIND_NAMES[g.kind]}</span> <strong>{g.value}</strong>
@@ -776,7 +777,7 @@ function VisitorReview({
                           className="btn btn-sm"
                           disabled={disabled}
                           aria-label={`${g.identity ? 'Replace on pages…' : 'Replace everywhere…'}, ${g.value}`}
-                          onClick={() => setState({ modal: { kind: 'find', query: g.value, sample: g.kind, replace: true } })}
+                          onClick={() => setState({ modal: { kind: 'find', query: g.value, sample: g.key, replace: true } })}
                         >
                           {g.identity ? 'Replace on pages…' : 'Replace everywhere…'}
                         </button>
@@ -822,7 +823,7 @@ function VisitorReview({
                       aria-expanded={shown}
                       aria-controls={listId}
                       aria-label={`${sentenceStart(sampleWhere(g, true))}, ${g.value}`}
-                      onClick={() => setOpen(shown ? null : g.kind)}
+                      onClick={() => setOpen(shown ? null : g.key)}
                     >
                       <DisclosureMark />
                       {sentenceStart(sampleWhere(g, true))}
@@ -838,7 +839,7 @@ function VisitorReview({
                             className="export-place-chip"
                             aria-pressed={p.key === current?.key}
                             aria-label={`${p.name}, ${p.rows.length === 1 ? '1 place' : `${p.rows.length} places`}`}
-                            onClick={() => setAt({ ...at, [g.kind]: p.key })}
+                            onClick={() => setAt({ ...at, [g.key]: p.key })}
                           >
                             <span className="export-place-name">{p.name}</span>
                             <span className="export-place-count">{p.rows.length}</span>
