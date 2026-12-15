@@ -7317,8 +7317,10 @@ export class ProjectLifecycle {
     this.localWrites = this.localWrites
       .then(async () => {
         if (!(await s.stillOwner()) || this.context.session !== s) return;
-        await atomicWrite(s.local('workspace.json'), JSON.stringify(this.localState));
-        await clearSampleReviews(s.dir);
+        // The lock is read again just before each: another app may take the project over meanwhile.
+        const owned = () => s.stillOwner();
+        const saved = await atomicWrite(s.local('workspace.json'), JSON.stringify(this.localState), { beforeReplace: owned });
+        if (saved && (await owned())) await clearSampleReviews(s.dir);
       })
       .catch(() => undefined);
   }

@@ -20,7 +20,7 @@ vi.mock('electron', () => ({
 
 const { Controller } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
-const { copyProjectSource } = await import('../../src/main/export');
+const { copyProjectSource, projectInventory } = await import('../../src/main/export');
 const { heldSampleReviews, SAMPLE_REVIEWS_FILE } = await import('../../src/main/project/held-sample-reviews');
 const { readProjectZip, unpackProject } = await import('../../src/main/unzip');
 const { createStarterState } = await import('@catalogue/starters');
@@ -132,16 +132,43 @@ describe('sample content kept, in a project handed over (#6374)', () => {
     expect(added.filter((k) => before.has(/"nodeId":"(\w+)"/.exec(k)?.[1] ?? ''))).toEqual([]);
   });
 
+  it.each([false, true])('says nothing of a page that is a draft now [published content only: %s]', async (publishedOnly) => {
+    const c = await open(await project());
+    const home = { kind: 'page' as const, id: c.session!.state.site.homePageId };
+    const placed = Object.values(c.session!.state.pages[home.id].nodes).flatMap((n) => (n.kind === 'instance' ? [n.definitionId] : []));
+    const r = await c.apply({
+      operations: [
+        { type: 'page.create', pageId: 'pg_later', title: 'Later', route: '/later/' },
+        ...placed.map((definitionId, i) => ({
+          type: 'node.insert' as const,
+          newNodeId: `n_later${i}`,
+          owner: { kind: 'page' as const, id: 'pg_later' },
+          definitionId
+        }))
+      ]
+    });
+    expect(r).toMatchObject({ ok: true });
+    const all = named(c);
+    expect(all.some((k) => k.includes('pg_later'))).toBe(true);
+    keep(c, all);
+    expect(await c.apply({ operations: [{ type: 'page.update', pageId: 'pg_later', draft: true }] })).toMatchObject({ ok: true });
+    const out = join(temp('out'), 'handover');
+    expect(await c.exportSourceTo(out, 'folder', undefined, { publishedOnly })).toMatchObject({ ok: true });
+    expect(existsSync(join(out, 'siteorigin/pages/pg_later.json'))).toBe(!publishedOnly);
+    expect(JSON.parse(readFileSync(held(out), 'utf8')).kept).toEqual(all.filter((k) => !k.includes('pg_later')));
+  });
+
   it('keeps the file for the next opening while this one can’t save it', async () => {
     const { out, left, kept } = await handedOver();
     // A workspace file that is there but can't be read is never written over with the sender's.
-    mkdirSync(join(out, '.siteorigin', 'workspace.json'), { recursive: true });
+    mkdirSync(join(out, '.siteorigin'));
+    writeFileSync(join(out, '.siteorigin', 'workspace.json'), '{"rightTab":');
     const c = await open(out);
     expect(named(c)).toEqual([left]);
     await c.flushLocalState();
     expect(existsSync(held(out))).toBe(true);
+    expect(readFileSync(join(out, '.siteorigin', 'workspace.json'), 'utf8')).toBe('{"rightTab":');
     await c.close();
-    rmSync(join(out, '.siteorigin', 'workspace.json'), { recursive: true });
     // What this computer's author kept already stays kept.
     writeFileSync(join(out, '.siteorigin', 'workspace.json'), JSON.stringify({ keptSampleContent: [left] }));
     const again = await open(out);
@@ -172,7 +199,10 @@ describe('sample content kept, in a project handed over (#6374)', () => {
     const out = join(temp('out'), 'handover');
     expect(await c.exportSourceTo(out, 'folder')).toMatchObject({ ok: true });
     expect(existsSync(held(out))).toBe(false);
+    const { fingerprint } = await projectInventory(out);
     writeFileSync(held(out), '{}');
+    // Nor is it a change to the project, for an export under way as an opening removes it.
+    expect((await projectInventory(out)).fingerprint).toBe(fingerprint);
     const copy = temp('copy');
     await copyProjectSource(out, copy, { keepPrivate: true });
     expect(existsSync(join(copy, 'siteorigin.project.json'))).toBe(true);

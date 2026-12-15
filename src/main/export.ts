@@ -2688,7 +2688,9 @@ export async function projectInventory(
       : { hash: sha(await readExportFile(abs)), stamp: null, trusted: false };
   const files: Array<{ top: string; f: string }> = [];
   for (const top of ['src', 'static', 'siteorigin'])
-    for (const f of (await listFiles(join(dir, top))).filter((n) => !n.endsWith('.tmp')).sort()) files.push({ top, f });
+    for (const f of (await listFiles(join(dir, top))).filter((n) => !n.endsWith('.tmp')).sort())
+      // Never copied (sourcePathKept), and removed by an opening once it is taken in: no change to the project.
+      if (`${top}/${f.split(sep).join('/')}` !== SAMPLE_REVIEWS_FILE) files.push({ top, f });
   // A few files at a time, so the disk's waits overlap (one at a time when each is read whole); the fingerprint is put
   // together in the same order as ever.
   const found = await inBatches(files, ({ top, f }) => hashOf(join(dir, top, f)), opts.cache ? 16 : 1);
