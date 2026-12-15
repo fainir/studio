@@ -153,6 +153,9 @@ export function installEditMode() {
         // Shown for the selection without being opened (#4516): the press closes it, as it shows open, and so does a
         // press on one the inspector opened as well.
         if (declineHidden(details, 'details') && !details.open) {
+          // Closed for the inspector's reveal too, which would otherwise open it again.
+          bridge.revealDeclined.add(occurrence(details));
+          revealOpened.delete(details);
           scheduleRects();
           return;
         }

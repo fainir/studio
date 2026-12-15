@@ -23,6 +23,7 @@ import { scheduleRects } from './rects.js';
 import { stopKeeping } from './keep-in-view.js';
 import { endScrolling, stopShowing } from './scroll-to.js';
 import { restoreDraft } from './reveal.js';
+import { editOver, holdEdited } from './hidden-reveal.js';
 import { reportTextFocus } from './text-focus.js';
 import { coveredTop, heldInFrame } from './header.js';
 import { closeLinkEditor, openLinkEditor } from './link-editor.js';
@@ -260,6 +261,8 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
     return send('textCancel', { desc, editId, reason: 'seed' });
   }
   if (seeded) node = null;
+  // Kept shown where it is while it stays selected, through the save that renders it again (#6423).
+  holdEdited(el, desc);
   takeTyping(el);
   // Nothing asked for before the edit moves the page under it, a scroll still on its way included.
   stopKeeping();
@@ -758,6 +761,8 @@ function endEdit() {
     else el.style.removeProperty(p);
   el.style.cursor = '';
   bridge.editing = null;
+  // What is shown for the edited text is held for the selection from here, or let go (hidden-reveal.js).
+  editOver();
   getSelection()?.removeAllRanges();
   // The edited element no longer takes typing, but keeps focus without a focus event.
   reportTextFocus();
