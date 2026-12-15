@@ -19,7 +19,7 @@ import { ownerLabel, refLabel, treeFor } from '@shared/model';
 import type { InsertSpec, Primitive } from '@shared/insert-search';
 import { catalogueRole, definitionRole, themeCatalogueComponent, themeCatalogueDependencies, type InsertRole } from '@engine/insert-role';
 import { inlineHolder, insertsInline, placementInline } from '@engine/semantic-tags';
-import { slotLabel, slotTargetHolds, type SlotTarget } from '@shared/slot-target';
+import { shownSlots, slotLabel, slotTargetHolds, type SlotTarget } from '@shared/slot-target';
 
 import type { InsertAt } from './insert-ops';
 
@@ -409,6 +409,26 @@ export function nodeBefore(
 }
 
 export const nodeLabel = (st: ProjectState, owner: OwnerRef, nodeId: string) => refLabel(st, { owner, instancePath: [], nodeId });
+
+/**
+ * Why nothing new goes inside the top-level section `nodeId` of `owner`, or null where something can: a placed component
+ * that shows no slot (a theme's hero) keeps its own parts, so an element aimed at it lands outside it (#6365).
+ */
+export function closedSection(st: ProjectState, owner: OwnerRef, nodeId: string): string | null {
+  const tree = treeFor(st, owner);
+  const node = tree?.rootIds.includes(nodeId) ? own(tree.nodes, nodeId) : undefined;
+  if (node?.kind !== 'instance' || !own(st.components, node.definitionId) || shownSlots(st, node.definitionId).length) return null;
+  return `${nodeLabel(st, owner, nodeId)} has no place for extra content`;
+}
+
+/** Why an element placed at `at` for the selection `from` lands after the section that holds it rather than inside
+ *  (see closedSection), or null where it goes in, or somewhere the selection does not say. */
+export function besideClosed(st: ProjectState, at: InsertAt | null, role: InsertRole, from: ElementRef | null): string | null {
+  const placed = placementOf(from);
+  if (!at || !placed || role !== 'element' || at.parentId !== null) return null;
+  if (placed.owner.kind !== at.owner.kind || placed.owner.id !== at.owner.id) return null;
+  return nodeBefore(st, at.owner, null, undefined, at.index) === placed.nodeId ? closedSection(st, at.owner, placed.nodeId) : null;
+}
 
 /** Where an element inserted at `at` goes. On a page with nowhere to put it, insertOps wraps it in a new section. */
 export function elementWhere(st: ProjectState, at: InsertAt | null): Where {

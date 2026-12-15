@@ -1275,3 +1275,68 @@ describe('the place a drag over Layers points at, as the page draws it (#4655)',
     expect(gapLine([], 0)).toBeNull();
   });
 });
+
+describe('an element aimed inside a section that takes nothing new (#6365)', () => {
+  /** The page as in #52, its second section made into a component with no slot, between the first and an empty Section. */
+  function withBand(spec: InsertSpec = { primitive: 'paragraph' }) {
+    const p = page();
+    const out = applyOperations(p.state, [
+      { type: 'node.insert', owner: p.owner, parentId: p.second, slot: 'content', primitive: 'heading', text: 'See you there' },
+      { type: 'component.createFromNode', owner: p.owner, nodeId: p.second, name: 'Closing band' },
+      { type: 'node.insert', owner: p.owner, parentId: null, componentId: 'layout.section' }
+    ]);
+    const [band, last] = [out.results[1].nodeId as string, out.results[2].nodeId as string];
+    const role = insertRole(out.state, spec);
+    const dest = insertDestination(out.state, p.owner, role, incomingOrder(out.state, spec), (at) => insertOps(at, spec, role));
+    const measured = new Map(p.measured).set(band, box(0, 400, 1000, 300)).set(last, box(0, 700, 1000, 200));
+    const aim = (y: number, over: Array<[string, Measured | null]> = [], scale = 1) =>
+      dest.aim(measuredLists(dest.specs, new Map([...measured, ...over])), 500, y, scale)!;
+    return { ...p, band, last, aim };
+  }
+  const closed = { box: rect(0, 400, 1000, 300), why: 'Closing band has no place for extra content' };
+
+  it('says so on the section, whichever side of it the drop lands, and leaves the place as it was', () => {
+    const p = withBand();
+    expect(p.aim(650)).toMatchObject({
+      at: { parentId: null, index: 2 },
+      refused: null,
+      where: { lead: 'in a new section after', target: 'Closing band' },
+      closed
+    });
+    expect(p.aim(650).line).toMatchObject({ y: 699 });
+    // Its top half lands before it: the place names the section above, the reason still the one pointed at.
+    expect(p.aim(450)).toMatchObject({ at: { parentId: null, index: 1 }, where: { lead: 'in a new section after' }, closed });
+    expect(p.aim(450).where!.target).not.toBe('Closing band');
+    expect(p.aim(450).line).toMatchObject({ y: 399 });
+  });
+
+  it('says nothing where the element goes in, between sections, or for a whole section', () => {
+    const p = withBand();
+    // Inside the empty Section: into its Content.
+    expect(p.aim(800)).toMatchObject({ at: { parentId: p.last, slot: 'content' }, refused: null });
+    expect(p.aim(800).closed).toBeUndefined();
+    // At the section's edges, between it and the next one, as pointed at.
+    for (const y of [396, 404, 696]) {
+      expect(p.aim(y).at).toMatchObject({ parentId: null });
+      expect(p.aim(y).closed).toBeUndefined();
+    }
+    // The edge is the same on screen however small the page is drawn: 15 of its pixels are 7.5 at half size.
+    expect(p.aim(685).closed).toBeDefined();
+    expect(p.aim(685, [], 0.5).closed).toBeUndefined();
+    const section = withBand({ componentId: 'layout.section' }).aim(650);
+    expect(section).toMatchObject({ at: { parentId: null, index: 2 }, where: { lead: 'after' } });
+    expect(section.closed).toBeUndefined();
+  });
+
+  it('says nothing where the pointer is not plainly on one section', () => {
+    const p = withBand();
+    expect(p.aim(650, [[p.band, { ...box(0, 400, 1000, 300), many: true }]]).closed).toBeUndefined();
+    expect(p.aim(650, [[p.band, null]]).closed).toBeUndefined();
+    const under = p.aim(690, [[p.last, box(0, 600, 1000, 300)]]);
+    expect(under.closed).toBeUndefined();
+    // However little of the other section the pointer is on.
+    expect(p.aim(605, [[p.last, box(0, 600, 1000, 300)]]).closed).toBeUndefined();
+    // One beside it, which the pointer is not on, takes nothing away.
+    expect(p.aim(605, [[p.last, box(1000, 400, 200, 300)]]).closed).toEqual(closed);
+  });
+});

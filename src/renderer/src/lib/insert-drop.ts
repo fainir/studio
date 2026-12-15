@@ -13,7 +13,7 @@ import { childLists, findParent, subtreeIds } from '@engine/tree';
 import { blocksSaving, introducedDiagnostics, refusalText, validateState, type Diagnostic } from '@pipeline/validate';
 import type { InsertSpec } from '@shared/insert-search';
 import { dropAt, dropReaches, gapLine, moveIndex, shownOrder, type Box } from './reorder';
-import { whereFor, type InsertAt, type InsertRole, type Where } from '@shared/insert-at';
+import { closedSection, whereFor, type InsertAt, type InsertRole, type Where } from '@shared/insert-at';
 import { treeFor } from '@shared/model';
 import { shownSlots } from '@shared/slot-target';
 import { themeCatalogueComponent } from '@engine/insert-role';
@@ -450,6 +450,14 @@ export interface InsertAim {
   line: Box | null;
   outline: Box | null;
   where: Where;
+  /** The section under the pointer, and why the drop lands outside it: one with no place for anything new (#6365). */
+  closed?: Closed;
+}
+
+/** A section an element is aimed inside that takes nothing new, with its box in page pixels. */
+export interface Closed {
+  box: Box;
+  why: string;
 }
 
 /**
@@ -488,6 +496,14 @@ export function insertDestination(
       );
     return checked.get(key) ?? null;
   };
+  // Near a section's top or bottom edge the drop is aimed between sections, as it lands; and where two sections overlap,
+  // or one shows more than once, the pointer is not plainly on either.
+  const closedAt = (top: DropList, x: number, y: number, edge: number): Closed | null => {
+    const under = top.children.flatMap((c, i) => (c && c.width > 0 && c.height > 0 && within(c, x, y, 0) ? [i] : []));
+    const box = under.length === 1 ? top.children[under[0]]! : null;
+    const why = box && !box.many && within(box, x, y, edge) ? closedSection(state, owner, top.childIds[under[0]]) : null;
+    return why === null ? null : { box: { x: box!.x, y: box!.y, width: box!.width, height: box!.height }, why };
+  };
   const aim = (lists: DropList[], x: number, y: number, scale: number): InsertAim | null => {
     const t = dropTarget(lists, role, x, y, INSERT_EDGE / scale, own);
     if (!t) return null;
@@ -502,7 +518,8 @@ export function insertDestination(
     const box = t.list.box;
     const outline = box && box.height * scale < 4 ? { ...box, y: box.y - 2 / scale, height: 4 / scale } : box;
     if (refused || t.index === null) return { at: null, refused, line: null, outline, where: null };
-    return { at, refused: null, line: t.line, outline, where: whereFor(state, at, role) };
+    const closed = role === 'element' && at.parentId === null ? closedAt(t.list, x, y, INSERT_EDGE / scale) : null;
+    return { at, refused: null, line: t.line, outline, where: whereFor(state, at, role), ...(closed ? { closed } : {}) };
   };
   const surfaces = (lists: DropList[]): SlotSurface[] =>
     lists.flatMap((l) => {
