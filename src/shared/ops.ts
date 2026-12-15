@@ -1272,12 +1272,16 @@ export const REDIRECT_PATH_MAX = 2000;
 const REDIRECT_TARGET = {
   pageId: z.string().optional().describe('A page, by ID: the redirect follows it to wherever it moves.'),
   entryId: z.string().optional().describe('A collection entry (a post), by ID: the redirect follows it to wherever it moves.'),
+  assetId: z
+    .string()
+    .optional()
+    .describe('A document in Assets (a PDF, say), by ID: visitors get its file, whichever one it has then, and the website ships it.'),
   to: z
     .string()
     .max(REDIRECT_PATH_MAX)
     .optional()
     .describe(
-      'Another address of the site, as a route ("/services/", or "/" for Home): whatever has it then. Or "/rss.xml", the site\u2019s RSS feed, while the site has it (a public URL and a published post in its feed). It may end in a query and a section ("/pricing/?term=annual", "/docs/#sign-in"). Or another site\u2019s full https:// address ("https://shop.example.com/"), for a store or booking page that moved elsewhere.'
+      'Another address of the site, as a route ("/services/", or "/" for Home): whatever has it then. Or "/rss.xml", the site\u2019s RSS feed, while the site has it (a public URL and a published post in its feed). Or the address of a document in Assets now ("/assets/fees-1a2b3c4d.pdf"), kept as that document. It may end in a query and a section ("/pricing/?term=annual", "/docs/#sign-in"). Or another site\u2019s full https:// address ("https://shop.example.com/"), for a store or booking page that moved elsewhere.'
     )
 };
 
@@ -2850,7 +2854,7 @@ export const OPERATION_SCHEMAS = {
         .describe('Internal: the whole address an imported site had it at, which `from` follows when the Public URL changes.')
     })
     .describe(
-      'Keep an old address working: visitors and search engines are sent on with a permanent redirect (HTTP 301), or a temporary one (302). Give exactly one of pageId, entryId or to.'
+      'Keep an old address working: visitors and search engines are sent on with a permanent redirect (HTTP 301), or a temporary one (302). Give exactly one of pageId, entryId, assetId or to.'
     ),
   'redirect.update': z
     .object({
@@ -2859,7 +2863,7 @@ export const OPERATION_SCHEMAS = {
       ...REDIRECT_TARGET,
       temporary: z.boolean().optional().describe('true makes it temporary (HTTP 302), false permanent (301); omitted, it stays as it was.')
     })
-    .describe('Send an old address somewhere else. Give exactly one of pageId, entryId or to; it replaces where it went.'),
+    .describe('Send an old address somewhere else. Give exactly one of pageId, entryId, assetId or to; it replaces where it went.'),
   'shell.localize': z
     .object({
       type: z.literal('shell.localize'),

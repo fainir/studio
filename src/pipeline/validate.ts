@@ -76,6 +76,8 @@ import { siteMount } from '@shared/public-url';
 import {
   libraryFileAt,
   loopText,
+  documentSuffixProblem,
+  redirectDocument,
   redirectRecord,
   redirectSourceProblem,
   isParkedRedirect,
@@ -648,7 +650,7 @@ function siteDiagnostics(state: ProjectState): Diagnostic[] {
     });
   }
   // Old addresses kept working: each is a route of its own, so nothing else may use it, and it names exactly one page,
-  // collection entry or other address of the site.
+  // collection entry, document or other address of the site.
   const redirects: unknown = state.site.redirects;
   if (redirects !== undefined && !Array.isArray(redirects))
     out.push({ severity: 'error', code: 'REDIRECT_INVALID', message: 'The list of old page addresses is damaged.' });
@@ -659,7 +661,7 @@ function siteDiagnostics(state: ProjectState): Diagnostic[] {
       out.push({ severity: 'error', code: 'REDIRECT_INVALID', message: 'An old page address is damaged.' });
       continue;
     }
-    const { from, pageId, entryId, to } = record;
+    const { from, pageId, entryId, assetId, suffix, to } = record;
     if (record.oldUrl !== undefined && oldUrlPath(record.oldUrl) === null) {
       out.push({ severity: 'error', code: 'REDIRECT_INVALID', message: `The old address ${from} is damaged.` });
       continue;
@@ -684,6 +686,20 @@ function siteDiagnostics(state: ProjectState): Diagnostic[] {
         severity: 'error',
         code: 'REDIRECT_TARGET',
         message: `The old address ${from} goes to a collection entry that no longer exists.`
+      });
+    if (assetId !== undefined && !redirectDocument(state, assetId))
+      out.push({
+        severity: 'error',
+        code: 'REDIRECT_TARGET',
+        message: `The old address ${from} goes to a document that is no longer in Assets.`
+      });
+    const suffixErr = suffix === undefined ? null : documentSuffixProblem(suffix);
+    if (suffixErr)
+      out.push({
+        severity: 'error',
+        code: 'REDIRECT_PATH_INVALID',
+        message: `The old address ${from} sends visitors to a document with ${suffix} after its address, which can’t be there: ${suffixErr} The website leaves it out until it is corrected in Site settings, under Redirects.`,
+        site: redirectPlace(from)
       });
     const toErr = to === undefined ? null : redirectTargetProblem(to);
     if (toErr)

@@ -626,7 +626,7 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, day: string, 
     );
   }
   // Each old address goes straight to where it leads in the end, past any other old address on the way.
-  for (const { from, to, page, entry, query, hash, temporary } of redirectPages(state)) {
+  for (const { from, to, page, entry, asset, query, hash, temporary } of redirectPages(state)) {
     // What the redirect itself says goes into each key: the tracked state is not read for it.
     const rule = { query, hash, temporary };
     const said = redirectSaid({ query, hash, temporary });
@@ -646,12 +646,14 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, day: string, 
         )
       );
     }
-    // A page of a collection's archive, at an address that never moves: the address is in the key.
+    // A page of a collection's archive, at an address that never moves, or a document's file: the address is in the key.
     else
       routeModule(
         redirectFile(from),
         file(`redirect:to:${said}${from}:${to}`, (s) =>
-          isExternalRedirect(to) ? generateExternalRedirect(s, from, to) : generateRedirect(s, from, { route: to }, rule)
+          isExternalRedirect(to)
+            ? generateExternalRedirect(s, from, to)
+            : generateRedirect(s, from, { route: to, ...(asset ? { file: true as const } : {}) }, rule)
         )
       );
   }

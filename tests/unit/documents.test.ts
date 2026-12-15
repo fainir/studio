@@ -361,6 +361,25 @@ describe('linking to a document', () => {
     expect(unlinked.assets.assets.a_guide).toBeUndefined();
   });
 
+  it('counts a redirect to it as a use, moves it with the links, and keeps the document while one leads to it (#6465)', () => {
+    const { s, guide } = withGuide();
+    const next: AssetRecord = { ...guide, id: 'a_guide2', file: 'static/assets/exhibitor-guide-5e6f7a8b.pdf', hash: 'h2' };
+    const state = applyOperations(s, [
+      { type: 'asset.add', asset: next },
+      { type: 'redirect.add', from: '/assets/exhibitor-guide-00000000.pdf', assetId: 'a_guide' }
+    ]).state;
+    expect(assetUsages(state).a_guide).toBe(1);
+    expect(() => applyOperations(state, [{ type: 'asset.remove', assetId: 'a_guide' }])).toThrow(
+      /^This document is linked 1 time, counting a redirect in Site settings\. Point those somewhere else first/
+    );
+    const moved = applyOperations(state, [
+      { type: 'asset.replace', assetId: 'a_guide', withAssetId: 'a_guide2' },
+      { type: 'asset.remove', assetId: 'a_guide' }
+    ]).state;
+    expect(moved.site.redirects).toEqual([{ from: '/assets/exhibitor-guide-00000000.pdf', custom: true, assetId: 'a_guide2' }]);
+    expect(assetUsages(moved).a_guide2).toBe(1);
+  });
+
   it('moves every link to another document, and never mixes documents with images', () => {
     const { s, guide } = withGuide();
     const next: AssetRecord = {
@@ -733,6 +752,20 @@ describe('a website export with documents', () => {
     expect(existsSync(join(dir, guide.file))).toBe(true);
     expect(existsSync(join(dir, spare.file))).toBe(false);
     expect(existsSync(join(dir, offer.file))).toBe(false);
+  });
+
+  it('ships a document only a redirect leads to, and stops when its file is missing (#6465)', async () => {
+    const { s, guide } = withGuide();
+    const dir = staged(s);
+    expect((await pruneWebsiteAssets(dir, s)).map((a) => a.id)).toContain('a_guide');
+    const state = applyOperations(s, [{ type: 'redirect.add', from: '/fees.pdf', assetId: 'a_guide' }]).state;
+    const kept = staged(state);
+    expect((await pruneWebsiteAssets(kept, state)).map((a) => a.id)).not.toContain('a_guide');
+    expect(existsSync(join(kept, guide.file))).toBe(true);
+    rmSync(join(kept, guide.file));
+    expect((await missingWebsiteAssets(kept, state)).filter((m) => m.asset.kind === 'document')).toEqual([
+      { asset: guide, missing: { assetId: 'a_guide', original: true, variants: [], damaged: [] }, used: true }
+    ]);
   });
 
   it('stops for a linked document whose file is missing, naming it', async () => {

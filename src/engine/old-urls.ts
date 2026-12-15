@@ -22,6 +22,7 @@ import {
   oldUrlUnder,
   pastedDestination,
   redirectRecord,
+  redirectDocument,
   redirectSourceProblem,
   redirectTargetKey
 } from '@shared/redirects';
@@ -30,9 +31,13 @@ import { isDraftPage } from './published-state';
 
 const lower = addressKey;
 
-/** Whether the page or entry `r` leads to is gone, as a merge or a hand edit may leave it: it holds no address then. */
+/** Whether the page, entry or document `r` leads to is gone, as a merge or a hand edit may leave it: it holds no address then. */
 const leadsNowhere = (state: ProjectState, r: SiteRedirect): boolean =>
-  r.pageId !== undefined ? !Object.hasOwn(state.pages, r.pageId) : r.entryId !== undefined && !findEntry(state, r.entryId);
+  r.pageId !== undefined
+    ? !Object.hasOwn(state.pages, r.pageId)
+    : r.entryId !== undefined
+      ? !findEntry(state, r.entryId)
+      : r.assetId !== undefined && !redirectDocument(state, r.assetId);
 
 /** Whether the page or entry `r` leads to is at `at` itself: the commonest reason an address needs no redirect. */
 function leadsHome(state: ProjectState, r: SiteRedirect, at: string): boolean {

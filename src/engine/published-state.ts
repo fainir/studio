@@ -1,5 +1,12 @@
 import type { PageDoc, ProjectState, Collection, EntryDoc, SiteRedirect } from '@shared/types';
-import { isParkedRedirect, redirectRecords, redirectTargetKey, resolveRedirects, type OverruledRedirect } from '@shared/redirects';
+import {
+  isParkedRedirect,
+  redirectDocument,
+  redirectRecords,
+  redirectTargetKey,
+  resolveRedirects,
+  type OverruledRedirect
+} from '@shared/redirects';
 import { archivePages } from '@shared/archives';
 import { findEntry, isDraftEntry, siteEntries } from '@shared/collections';
 import { liveShell } from './tree';
@@ -43,6 +50,8 @@ export function publishedState(state: ProjectState): ProjectState {
     };
     if (!r.query && !r.hash && r.page) return [{ from: r.from, pageId: r.page.id, ...temporary }];
     if (!r.query && !r.hash && r.entry) return [{ from: r.from, entryId: r.entry.entry.id, ...temporary }];
+    // A document's keeps both: its address is its file's, which changes with the file (#6465).
+    if (r.asset) return [{ from: r.from, assetId: r.asset.id, ...(r.query || r.hash ? { suffix: r.query + r.hash } : {}), ...temporary }];
     return [
       {
         from: r.from,
@@ -70,7 +79,8 @@ export function publishedState(state: ProjectState): ProjectState {
     if (
       !(r.to !== undefined && draftAt.has(redirectTargetKey(r.to))) &&
       (r.pageId === undefined || (Object.hasOwn(state.pages, r.pageId) && !drafts.has(r.pageId))) &&
-      (r.entryId === undefined || !unpublished(findEntry(state, r.entryId)?.entry))
+      (r.entryId === undefined || !unpublished(findEntry(state, r.entryId)?.entry)) &&
+      (r.assetId === undefined || !!redirectDocument(state, r.assetId))
     )
       redirects.push(r);
   const site = { ...state.site, pageOrder: state.site.pageOrder.filter((id) => !drafts.has(id)), ...(shell ? { shell } : {}) };
