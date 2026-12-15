@@ -382,9 +382,19 @@ async function strayDocumentCopy(dir: string, rel: string): Promise<boolean> {
   }
 }
 
+/**
+ * The stop for a picture the website uses, or whose file is in `kept`, when its original is damaged or changed (#6386):
+ * its record would go out as whatever the file now holds (libraryAsShipped). Null when there is none.
+ */
+async function suspectOriginalsStop(dir: string, state: ProjectState, kept: ReadonlySet<string>) {
+  const found = (await missingWebsiteAssets(dir, state)).filter((m) => m.missing.originalProblem && (m.used || kept.has(m.asset.file)));
+  return found.length ? { ok: false as const, ...missingAssetsStop(found), assetId: found[0].asset.id } : null;
+}
+
 /** What `projectPublishedOnly` made of a staged editable project, or why it stopped. */
 export type PublishedOnlyProjection =
-  { ok: true; state: ProjectState; located: string[]; mediaLocated: string[] } | { ok: false; message: string; warnings: string[] };
+  | { ok: true; state: ProjectState; located: string[]; mediaLocated: string[] }
+  | { ok: false; message: string; warnings: string[]; assetId?: string };
 
 /**
  * Turn the staged editable project in `dir` (snapshotSource's, from `state`) into a published-only handoff (#2140):
@@ -443,6 +453,8 @@ export async function projectPublishedOnly(dir: string, state: ProjectState, day
       text.includes(JSON.stringify(a.id)) ? [a.file, ...(a.variants ?? []).map((v) => v.file)] : []
     )
   );
+  const suspect = await suspectOriginalsStop(dir, projected, keep);
+  if (suspect) return suspect;
   const credits = await variantCredits(dir, projected);
   await pruneWebsiteAssets(dir, projected, keep);
   // A cropped or rotated picture's original the website itself uses by its path is not left out, and the handoff never
@@ -817,6 +829,8 @@ export async function projectPublication(
   const used = approved ? new Set([...(await websiteUse(dir, projected)).used, ...portraits]) : new Set<string>();
   const waiting = approved ? waitingFiles(approved, used) : new Set<string>();
   const shown = approved ?? projected;
+  const suspect = await suspectOriginalsStop(dir, shown, new Set([...portraits, ...waiting]));
+  if (suspect) return suspect;
   const credits = await variantCredits(dir, shown);
   // The author directory goes with the site, as the published posts credit it (#4327), so their portraits do too,
   // though no page shows one yet (#4325); one only a pruned profile showed goes unless the site uses it elsewhere.

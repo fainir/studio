@@ -561,13 +561,35 @@ export type WebCopyPlan = { format: 'JPEG' | 'PNG'; width: number; height: numbe
 /**
  * A library image whose files are not in the project folder: its original, and which listed copies need making again,
  * whether gone or there but damaged (#1459); `damaged` names those of `variants` that are there but cannot be shown.
+ * `originalProblem` says an original that is there is not the picture the library recorded (#6386): `damaged` when its
+ * bytes are not a whole picture in its format (emptied, cut short, overwritten), `changed` when they are another
+ * picture, whose smaller copies still show the recorded one.
  */
 export interface MissingAssetFiles {
   assetId: string;
   original: boolean;
   variants: string[];
   damaged: string[];
+  originalProblem?: OriginalProblem;
 }
+
+/** How an original that is in the project folder differs from the picture its library record names (MissingAssetFiles). */
+export type OriginalProblem = 'damaged' | 'changed';
+
+/** Whether the original of a MissingAssetFiles can't be used as the picture recorded: gone, damaged, or changed. */
+export const originalUnusable = (m: Pick<MissingAssetFiles, 'original' | 'originalProblem'> | undefined): boolean =>
+  !!m && (m.original || !!m.originalProblem);
+
+/** What is wrong with an image's files, the worst first: its original gone, damaged or changed, or only smaller copies. */
+export const filesWrong = (m: Pick<MissingAssetFiles, 'original' | 'originalProblem'>): 'original' | OriginalProblem | 'copies' =>
+  m.original ? 'original' : (m.originalProblem ?? 'copies');
+
+/**
+ * Changes when a picture's files go missing, are damaged or changed, or come back, so a preview that gave up on a file
+ * tries it again: by the files themselves, since one copy repaired as another is damaged leaves the count the same.
+ */
+export const filesKey = (m: Pick<MissingAssetFiles, 'original' | 'originalProblem' | 'variants'> | undefined): string =>
+  m ? `missing-${m.original}-${m.originalProblem ?? ''}-${m.variants.join('|')}` : 'present';
 
 /** How the copies a MissingAssetFiles lists are wrong, for a short label: every one there but damaged, or some gone. */
 export const copiesWrong = (m: Pick<MissingAssetFiles, 'variants' | 'damaged'>): 'damaged' | 'missing' =>

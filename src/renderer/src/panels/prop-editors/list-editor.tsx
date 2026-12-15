@@ -1,5 +1,6 @@
 import { type CSSProperties, type ReactNode, useState, useEffect, useId, useRef, Fragment } from 'react';
 import { Images, TriangleAlert, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Plus, Trash2, Copy } from 'lucide-react';
+import { filesWrong } from '@shared/api';
 import type { ListItem, ListProp, ProjectState, ScalarPropSchema } from '@shared/types';
 import { refKey } from '@shared/types';
 import { isShopifyConnection } from '@shared/shopify/connection';
@@ -875,7 +876,7 @@ export function ListEditor({
                     asset: st.thumb ?? null,
                     name: st.untitled ? `Untitled ${schema.itemLabel.toLowerCase()}` : nameOf(it, i),
                     fresh: fresh.includes(it.id),
-                    missing: gone ? (gone.original ? 'original' : 'copies') : null,
+                    missing: gone ? filesWrong(gone) : null,
                     problem: st.says.map((x) => x.text).join(' ') || undefined,
                     // What its row says under its name (its own focus point), said on its picture as well.
                     note: st.notes?.meta

@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { Crosshair, ImageOff, TriangleAlert } from 'lucide-react';
+import type { filesWrong } from '@shared/api';
 import type { AssetRecord } from '@shared/types';
 import { useStore } from '../../store';
 import { AssetImage } from '../../components/AssetImage';
@@ -16,8 +17,8 @@ export interface SequenceTile {
   name: string;
   /** Joining the gallery: chosen in the picker and not added yet, or just added. */
   fresh?: boolean;
-  /** Its picture's file is gone (an empty frame), or some of its smaller copies. */
-  missing?: 'original' | 'copies' | null;
+  /** Its picture's file is gone (an empty frame), damaged or changed, or some of its smaller copies are gone. */
+  missing?: ReturnType<typeof filesWrong> | null;
   /** What is wrong with it, said in words in its description. */
   problem?: string;
   /**
@@ -218,7 +219,13 @@ export function GallerySequence({
         // What is wrong with it, in words: a field's problem, and a picture whose file is gone.
         const why = [
           t.problem,
-          t.missing === 'original' ? 'Its image file is missing.' : t.missing === 'copies' ? 'Some copies of its image are missing.' : ''
+          t.missing === 'original'
+            ? 'Its image file is missing.'
+            : t.missing === 'copies'
+              ? 'Some copies of its image are missing.'
+              : t.missing
+                ? `Its original image file is ${t.missing}.`
+                : ''
         ]
           .filter(Boolean)
           .join(' ');

@@ -24,8 +24,10 @@ import { createReadStream, promises as fs, type Stats } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { BACKUP_KEEP_MAX, isBackupKeep } from '@shared/backup';
+import { originalUnusable } from '@shared/api';
 import { slugify } from '@shared/routes';
 import type { ProjectState } from '@shared/types';
+import { missingWebsiteAssets } from '../export';
 import { zipDirectory } from '../zip';
 import { extractEntries, isLocalState, readProjectZip } from '../unzip';
 import { coreValidation } from '../../pipeline/validate';
@@ -242,7 +244,7 @@ async function checkOpens(dir: string): Promise<{ state: ProjectState; raw: Read
 /**
  * What the project unpacked at `dir` (read as `state`, its documents' text `raw`) is without and what it has, by path.
  * Without (BackupFile.lacking): each missing or damaged file of a library image, document, video, recording or font the
- * site uses, as Project health counts it as a problem, and each project code component's file. Has (BackupFile.held):
+ * site uses, in its documents or by address in its code, and each project code component's file. Has (BackupFile.held):
  * every library item's file that is there and whole, used or not, and every document and code component's file read.
  */
 async function backupContents(
@@ -255,14 +257,18 @@ async function backupContents(
   // Every library item's files are looked at, used or not, as Project health looks at those it uses: one used again
   // later is in this backup only if it was here and whole (#6530).
   const missing = await findMissingAssetFiles(dir, assets);
+  // One only the author's own code names by its address is used as well, though no document says so (#6386).
+  const named = new Set((await missingWebsiteAssets(dir, state)).filter((m) => m.used).map((m) => m.asset.id));
   const paths = new Set<string>();
   const unwhole = new Set<string>();
   const fileOf = new Map(Object.values(assets).map((a) => [a?.id, a?.file]));
   for (const m of missing) {
     const file = fileOf.get(m.assetId);
-    for (const f of [...(m.original && typeof file === 'string' ? [file] : []), ...m.variants]) {
+    // An original that is there but is not the picture recorded (#6386) is not whole either: an earlier backup may hold
+    // the one the site is of.
+    for (const f of [...(originalUnusable(m) && typeof file === 'string' ? [file] : []), ...m.variants]) {
       unwhole.add(f);
-      if (used[m.assetId]) paths.add(f);
+      if (used[m.assetId] || named.has(m.assetId)) paths.add(f);
     }
   }
   const gone = async (rel: string) => {

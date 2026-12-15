@@ -46,7 +46,7 @@ import type {
   RecheckExportResult
 } from '@shared/api';
 import type { ProjectState, PublishedDoc } from '@shared/types';
-import { EXPORT_CANCELLED } from '@shared/api';
+import { EXPORT_CANCELLED, originalUnusable } from '@shared/api';
 import { installedThemeNote, installedThemeRequirement } from '@catalogue/index';
 import { isFolderAddress, routeUrl, slugify } from '@shared/routes';
 import { PAGE_PASSWORD_MISSING, PAGE_PASSWORD_MISSING_PUBLISH, protectedRoutes } from '@shared/route-protection';
@@ -1301,7 +1301,8 @@ export class ExportCoordinator {
       const clean = options.publishedOnly
         ? await timed('export.publishedOnly', () => projectPublishedOnly(folder, snap.state, snap.day))()
         : null;
-      if (clean && !clean.ok) return { ok: false, message: clean.message, warnings: clean.warnings };
+      if (clean && !clean.ok)
+        return { ok: false, message: clean.message, warnings: clean.warnings, ...(clean.assetId ? { assetId: clean.assetId } : {}) };
       // The published-only copy rewrote the project's documents: where the site is published is said in its note again (#2655).
       if (clean) await writeHandoverPublication(folder, await this.hosting.handoverPublication(s));
       // The state the handed-over project's documents hold.
@@ -3052,7 +3053,7 @@ export class ExportCoordinator {
     );
     if (on('FORM_NAME_DUPLICATE')) notes.push(...formNameNotes(live));
     warn(...runtimeFontWarnings(live));
-    const absent = new Set(missingFiles.filter((m) => m.missing.original).map((m) => m.asset.id));
+    const absent = new Set(missingFiles.filter((m) => originalUnusable(m.missing)).map((m) => m.asset.id));
     warn(...assetSizeWarnings(website, omitted, absent));
     warn(...missingUnusedWarnings(missingFiles));
     const left = omittedAssetsWarning(omitted);
