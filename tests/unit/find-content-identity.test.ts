@@ -312,6 +312,11 @@ describe('Find and replace in a local business’s postal address and price rang
     expect(found('8001')).toEqual(['Postal code']);
     expect(found('ZA')).toEqual(['Country']);
     expect(found('26,500')).toEqual(['Price range']);
+    // Each row writes the value it shows.
+    const keys = ['Western Cape', '8001', 'ZA', '26,500'].flatMap((q) =>
+      publishedBy(findContent(s, q, { matchCase: true })).map((m) => m.field.setting)
+    );
+    expect(keys).toEqual(['addressRegion', 'postalCode', 'addressCountry', 'priceRange'].map((field) => ({ kind: 'identity', field })));
   });
 
   it('replaces the street in the address line and in the structured data’s street, each keeping its own form', () => {
@@ -358,6 +363,7 @@ describe('Find and replace in a local business’s postal address and price rang
   it('reads none of them for another kind of publisher, which does not publish them', () => {
     const s = moved();
     const org = { ...s, site: { ...s.site, identity: { ...s.site.identity!, kind: 'Organization' as const } } };
+    expect(publishedBy(findContent(org, OLD)).map((m) => m.field.label)).toEqual(['Address']);
     expect(publishedBy(findContent(org, 'Western Cape'))).toEqual([]);
     expect(publishedBy(findContent(org, '26,500'))).toEqual([]);
   });
