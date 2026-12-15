@@ -7,7 +7,7 @@
  *     [--key-id siteorigin-release-2026] [--out <file.sopack>]
  *   npm run pack:sopack -- --keygen <private key file>   (a new key pair; prints the public key)
  *
- * The release folder is one `npm run build` in builder-themes made (`dist/packs/<id>/`): it is loaded exactly as the
+ * The release folder is one `npm run build` in studio-themes made (`dist/packs/<id>/`): it is loaded exactly as the
  * app loads an installed theme before it is signed, so a release that would be refused is never published.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';

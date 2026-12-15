@@ -1,5 +1,5 @@
 /**
- * The theme catalogue in the main process (#4985): it fetches the signed catalogue index builder-themes publishes,
+ * The theme catalogue in the main process (#4985): it fetches the signed catalogue index studio-themes publishes,
  * checks it with the index's verifier (catalogue-index.ts), keeps the last one it accepted with the history the next
  * check is held to (theme-catalogue-cache.ts), and tells the editor which themes it could install or update now
  * (catalogue/theme-catalogue.ts).

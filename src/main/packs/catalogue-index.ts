@@ -1,6 +1,6 @@
 /**
  * Reading, verifying and signing the theme catalogue index (#4979; its types and the rules that read it are
- * catalogue/catalogue-index.ts). builder-themes' CI signs the index with signCatalogueIndex through its `builder/`
+ * catalogue/catalogue-index.ts). studio-themes' CI signs the index with signCatalogueIndex through its `studio/`
  * submodule, and the app checks what it fetched with verifyCatalogueIndex, so both sides run this one module. It
  * imports nothing of the main process's own state: no Electron, no network.
  *

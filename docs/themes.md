@@ -2,20 +2,20 @@
 
 A theme is a coherent set of starting points: its components, and the content built from them. The app ships with no
 theme. Every first-party theme SiteOrigin offers, Foundation included, is authored in the public
-[`siteorigin/builder-themes`](https://github.com/siteorigin/builder-themes) repository, which publishes it to the signed
+[`siteorigin/studio-themes`](https://github.com/siteorigin/studio-themes) repository, which publishes it to the signed
 theme catalogue (#4976, "The theme catalogue index" below), and the app downloads it from there when someone chooses
 it ("Installed themes"). A `.sopack` file can also be installed by hand.
 
-The two repositories pin in one direction only. builder-themes pins this repository as its `builder/` submodule and
+The two repositories pin in one direction only. studio-themes pins this repository as its `studio/` submodule and
 builds, checks and signs its releases and the catalogue index with this repository's code, so a change to this repository that a theme
-needs lands here first. This repository never pins builder-themes, so neither pin waits on the other, and nothing here
-needs builder-themes to build, test or ship (CONTRIBUTING.md, "Theme releases", says why).
+needs lands here first. This repository never pins studio-themes, so neither pin waits on the other, and nothing here
+needs studio-themes to build, test or ship (CONTRIBUTING.md, "Theme releases", says why).
 
 The releases committed here, those `BUNDLED_PACKS` in `src/catalogue/pack.ts` declares, are for development and tests
-only, and never packaged: Foundation in `resources/packs/`, the release builder-themes published, signed, and its
+only, and never packaged: Foundation in `resources/packs/`, the release studio-themes published, signed, and its
 development fixture `foundation-alt` in `resources/packs-dev/`, built here. `npm run build:packs -- --release-dir=<dir>`
 puts them in place, `npm run build:packs` checks them, and `resources/packs.lock.json` pins them; the lock's
-`builderThemesCommit` records the builder-themes commit they were taken from, and is not a pin.
+`builderThemesCommit` records the studio-themes commit they were taken from, and is not a pin.
 
 ## What a theme ships
 
@@ -60,7 +60,7 @@ label is the editor message `welcome.siteType.<id>` (`src/shared/i18n/catalogs/`
 language, and the English catalog fails the type check while any ID lacks one. The pack format refuses an ID outside
 the list, an empty list, and an ID named twice. A theme SiteOrigin Studio offers names at least one for every kit:
 `packKitProblems` in `src/main/packs/build.ts`, which `npm run build:packs` refuses a release on, and which
-builder-themes' release checks read through its `builder/` submodule. `startersFor` (`src/catalogue/starter-options.ts`) carries each kit's
+studio-themes' release checks read through its `studio/` submodule. `startersFor` (`src/catalogue/starter-options.ts`) carries each kit's
 site types and tags to New project. A kind of site is added to the list here, with its label in every language,
 before any theme names it.
 
@@ -84,7 +84,7 @@ Every theme defines the core tokens (`CORE_TOKEN_IDS` in `src/catalogue/pack.ts`
 (`so-btn*`, `so-section`, `so-surface`, `so-rich*`, `so-link`, `so-form*`, `so-visually-hidden`, …), so a theme's
 component may sit on a site of any theme. How it reads CSS variables is one rule, `tokenReadProblems` in
 `src/catalogue/token-reads.ts`, held the same way by `npm run build:packs` (and its `--committed` check), by placing a
-theme's component on any site, and by builder-themes through its pinned `builder/` submodule:
+theme's component on any site, and by studio-themes through its pinned `studio/` submodule:
 
 - A core token, a variable the component sets itself (`--so-gap: 1rem`, `style:--so-gap`) and one the generated site
   sets (a button's colours, the header offset: `RUNTIME_VARS`) are read without a fallback.
@@ -123,7 +123,7 @@ words: pass what the component's props give it, never the default from its manif
 
 A theme's sections are Svelte code, so nothing in a definition shows what the code does with a property: a heading
 may be shown as words, or used as an accessible name, an ID or a test. Where a SiteOrigin Studio feature needs to know, the
-section declares it in its manifest (`component.json`, authored in builder-themes), and SiteOrigin Studio reads it in three
+section declares it in its manifest (`component.json`, authored in studio-themes), and SiteOrigin Studio reads it in three
 steps, the same for every first-party theme (a release committed here, or one installed with SiteOrigin's signature,
 #4984):
 
@@ -679,10 +679,10 @@ theme it uses is an installed one, and the catalogue is how themes arrive.
 
 ## The theme catalogue index
 
-The published releases are listed in one signed catalogue index (#4979), which builder-themes' Catalogue workflow writes
+The published releases are listed in one signed catalogue index (#4979), which studio-themes' Catalogue workflow writes
 and signs and the app fetches and checks. Its types and the rules that read it are `src/catalogue/catalogue-index.ts`;
-reading, verifying and signing the file are `src/main/packs/catalogue-index.ts`, which builder-themes runs through its
-`builder/` submodule, so both sides use one format and one check. Fetching and caching it (#4985, below), installing
+reading, verifying and signing the file are `src/main/packs/catalogue-index.ts`, which studio-themes runs through its
+`studio/` submodule, so both sides use one format and one check. Fetching and caching it (#4985, below), installing
 from it (#4987) and repairing a project's missing theme (#4993) build on these; the rules below are what they apply.
 
 - **One signed object.** The file holds the index as canonical JSON (RFC 8785), base64, beside the ID of the key that
@@ -710,9 +710,9 @@ from it (#4987) and repairing a project's missing theme (#4993) build on these; 
   clock reads more than five minutes before the index was issued, since it can't then tell whether it has expired
   (`discoveryProblem`). Either way the index is still accepted, for its revocations.
 
-### What builder-themes publishes
+### What studio-themes publishes
 
-The format takes more than builder-themes publishes today. This is what the app can count on from the production
+The format takes more than studio-themes publishes today. This is what the app can count on from the production
 catalogue at `https://themes.siteorigin.com/`:
 
 - **One address changes.** `index.json` is the only file that is ever replaced, and it is cached for 60 seconds. It is
@@ -726,8 +726,8 @@ catalogue at `https://themes.siteorigin.com/`:
   index can still fetch it.
 - **A release can gain pictures and counts but never lose them.** Publishing the same release again may add counts and
   captures it lacked. It never changes the archive or the covers, and never replaces a capture already listed.
-- **Withdrawals** come only from builder-themes' reviewed `catalogue/revoked.json`, and a revocation is never dropped.
-- **Releases** are built and signed by `/release` in builder-themes, on GitHub Actions from its `develop`: each theme is
+- **Withdrawals** come only from studio-themes' reviewed `catalogue/revoked.json`, and a revocation is never dropped.
+- **Releases** are built and signed by `/release` in studio-themes, on GitHub Actions from its `develop`: each theme is
   built twice, the two builds must come out byte for byte the same, and the release key signs the result. The Catalogue
   workflow then publishes exactly what was signed, without building it again.
 
@@ -746,7 +746,7 @@ optional, and an index with none of them verifies as before:
   naming a theme in the index and a kit one of its releases offers (listed, archived, or one that doesn't run in this
   app). SiteOrigin reorders it by publishing a new index, with no new release of any theme. A picker matches it against
   the designs it shows and passes over the rest.
-- **Rating**: the theme's `rating`, a number from 0 to 10, higher first (#5566): editorial priority from builder-themes'
+- **Rating**: the theme's `rating`, a number from 0 to 10, higher first (#5566): editorial priority from studio-themes'
   `catalogue/ratings.json`, the one place the values are kept, never a review score and never shown. Any finite decimal
   in that range, kept at full precision, so 8.91 and 8.92 stay apart; it is canonical JSON like the rest of the
   payload, so `8.90` or `-0` is refused, as is a value out of range or not a number. Like `featured`, it changes with
@@ -782,7 +782,7 @@ the hottest first, then the index's order, installed or not), Newest (a kit's `k
 rated themes by rating alone, the highest first, then the index's order, with no featured designs leading and no lift
 for a new theme) and Name, with Newest offered only while some design has a date and Top picks only while some theme
 has a rating. A theme's heat (`src/catalogue/design-hot.ts`, a pure function of its rating, its `firstPublishedAt` and
-the clock, which builder-themes' web gallery can import) is its rating plus a lift of 1.5 on the day it launches,
+the clock, which studio-themes' web gallery can import) is its rating plus a lift of 1.5 on the day it launches,
 easing to nothing over 28 days: a new theme rated a little below the established ones leads them for its first weeks,
 then settles where its rating puts it. A launch date ahead of the clock counts as launching now; a theme with no date
 takes no lift. Hot is the order every surface that offers designs shares
@@ -961,10 +961,10 @@ and `captures.json`, which names the release they show (theme, version and manif
 with its kit, page, screen, style (`variation`, absent for the kit's own), size in pixels, whether it was cut, its alt
 text, its size in bytes, its SHA-256 and its smaller `sizes` (above). A capture's cache key names its style, so one drawn in one style is never
 found for another, and the catalogue index takes a render in any of the release's styles (`variation`, up to 4,096 a
-release, as covers). builder-themes needs no tooling of its own for them: through its
-`builder/` submodule, its release build passes `captures: true` to the `renderPreviews` call it already makes and
+release, as covers). studio-themes needs no tooling of its own for them: through its
+`studio/` submodule, its release build passes `captures: true` to the `renderPreviews` call it already makes and
 writes them with `writeCaptures` beside each archive, as it writes the covers with `writeCovers`, and its catalogue
-publishes both by digest (#5139, siteorigin/builder-themes#118). This repository's own `npm run build:packs` draws neither,
+publishes both by digest (#5139, siteorigin/studio-themes#118). This repository's own `npm run build:packs` draws neither,
 since nothing it builds is published.
 
 - **Limits.** `CAPTURE_VIEWPORTS` (`src/catalogue/content.ts`) lays each page out on its cover's screen (1280 × 800 at
@@ -993,7 +993,7 @@ since nothing it builds is published.
 
 ## Development themes
 
-Theme authors see a theme they are making in the editor by naming builder-themes' build output at launch (#3781):
+Theme authors see a theme they are making in the editor by naming studio-themes' build output at launch (#3781):
 `SITEORIGIN_DEV_PACKS` lists folders, separated as `PATH` is, each holding release folders as `resources/packs/` does
 (`dist/packs/` and `dist/packs-dev/`). CONTRIBUTING.md ("Theme releases") has the command.
 

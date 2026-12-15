@@ -2722,7 +2722,7 @@ export const INTERACTIONS: Interaction[] = [
     id: 'styles.dev-themes',
     area: 'styles',
     intent: 'Try a theme I am making, from its build folder, before it is released',
-    start: 'A theme built in builder-themes, its folder named in SITEORIGIN_DEV_PACKS at launch',
+    start: 'A theme built in studio-themes, its folder named in SITEORIGIN_DEV_PACKS at launch',
     routes: ['status:Development themes', 'dialog:New project', 'panel:App settings › Themes › Reload development themes'],
     outcome:
       'The theme loads from the folder as a development theme (unsigned, its own code trusted for that launch); a project made from each of its site kits in the kit’s own style, and from its default kit in each style variation, shows in the preview, exports as a website, and the exported pages (up to 40 a website) load at desktop and phone widths with no page error or failed request for the export’s own files (#3781)',

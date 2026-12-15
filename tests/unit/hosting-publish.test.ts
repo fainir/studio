@@ -263,7 +263,7 @@ async function siteState(opts: SiteOptions) {
     contact.nodes[node.id] = node;
     contact.rootIds.push(node.id);
   }
-  // A contact form that sends with the site's built-in form handler (#5503), as builder-themes will write it.
+  // A contact form that sends with the site's built-in form handler (#5503), as studio-themes will write it.
   if (opts.builtinForm) {
     const contact = Object.values(state.pages).find((p) => p.route === '/contact/')!;
     const id = installComponent(state, 'contact.form');

@@ -1,15 +1,15 @@
 /**
- * The theme releases from siteorigin/builder-themes committed here for development and tests, so this repository
+ * The theme releases from siteorigin/studio-themes committed here for development and tests, so this repository
  * builds, tests and packages without it: one for each pack BUNDLED_PACKS declares (src/catalogue/pack.ts), in
  * `resources/packs/<id>/` for a published theme and `resources/packs-dev/<id>/` for a development fixture. A published
- * theme's release is the one builder-themes published, signed (scripts/packs/published-release.ts): its archive's files
+ * theme's release is the one studio-themes published, signed (scripts/packs/published-release.ts): its archive's files
  * exactly, `pack.sig` included, so the tests run against the bytes people download. A development fixture is built from
- * the same builder-themes commit against this checkout's code, and never published.
+ * the same studio-themes commit against this checkout's code, and never published.
  *
  * `resources/packs.lock.json` pins each release by version and digest (the SHA-256 of its `pack.json`, which lists the
  * hash of every other file in it and records its components checked to render the same without JavaScript) and names
- * the builder-themes commit they come from; a published release's pin also names SiteOrigin Studio commit it was built
- * against, the key that signed it and its archive's SHA-256. `npm run build:packs` refreshes them from a builder-themes
+ * the studio-themes commit they come from; a published release's pin also names SiteOrigin Studio commit it was built
+ * against, the key that signed it and its archive's SHA-256. `npm run build:packs` refreshes them from a studio-themes
  * checkout and the release build's output, or checks them against the lock.
  */
 import { execFileSync } from 'node:child_process';
@@ -104,7 +104,7 @@ export const STATIC_HTML_CHECKS: Readonly<Record<string, Readonly<Record<string,
 /**
  * A committed release: its pack ID, whether it is a development fixture, the folder it is committed in, and its
  * components checked to render the same without JavaScript (by component ID; its `pack.json` records their code). A
- * shipped theme's release is the one builder-themes published, signed; a development fixture's is built here.
+ * shipped theme's release is the one studio-themes published, signed; a development fixture's is built here.
  */
 export interface LockedRelease {
   id: string;
@@ -133,12 +133,12 @@ export const LOCKED_RELEASES = lockedReleases(BUNDLED_PACKS);
 
 export const LOCK_FILE = 'resources/packs.lock.json';
 
-/** The environment variable naming a builder-themes checkout to build the locked releases from. */
+/** The environment variable naming a studio-themes checkout to build the locked releases from. */
 export const CHECKOUT_ENV = 'SITEORIGIN_BUILDER_THEMES';
 
 /** Where a published release came from: what its pin records beside its version and digest. */
 export interface PublishedPin {
-  /** SiteOrigin Studio commit builder-themes built it against (its pinned `builder/` submodule). */
+  /** SiteOrigin Studio commit studio-themes built it against (its pinned `studio/` submodule). */
   builderCommit: string;
   /** The ID of the trusted key that signed it (TRUSTED_PACK_KEYS). */
   keyId: string;
@@ -147,9 +147,9 @@ export interface PublishedPin {
 }
 
 export interface PackLock {
-  /** The builder-themes commit the releases come from. */
+  /** The studio-themes commit the releases come from. */
   builderThemesCommit: string;
-  /** Each release by pack ID; a shipped theme's, which builder-themes published, with where it came from. */
+  /** Each release by pack ID; a shipped theme's, which studio-themes published, with where it came from. */
   packs: Record<string, { version: string; digest: string; release?: PublishedPin }>;
 }
 
@@ -162,7 +162,7 @@ export function readLock(root: string, releases: readonly LockedRelease[] = LOCK
   if (!existsSync(file)) throw new Error(`${LOCK_FILE} is missing.`);
   const lock = JSON.parse(readFileSync(file, 'utf8')) as PackLock;
   if (typeof lock?.builderThemesCommit !== 'string' || !COMMIT.test(lock.builderThemesCommit))
-    throw new Error(`${LOCK_FILE} names no builder-themes commit.`);
+    throw new Error(`${LOCK_FILE} names no studio-themes commit.`);
   const ids = Object.keys(lock.packs ?? {}).sort();
   const expected = releases.map((r) => r.id).sort();
   if (ids.length !== expected.length || ids.some((id, i) => id !== expected[i]))
@@ -176,7 +176,7 @@ export function readLock(root: string, releases: readonly LockedRelease[] = LOCK
       throw new Error(`${LOCK_FILE}: ${id} is a development fixture, built here and never published, so it names no published release.`);
     if (!devOnly && !isPublishedPin(p.release))
       throw new Error(
-        `${LOCK_FILE}: ${id} must name the published release it is (SiteOrigin Studio commit it was built against, the key that signed it and its archive's SHA-256). Refresh it from builder-themes' release build (CONTRIBUTING.md, "Theme releases").`
+        `${LOCK_FILE}: ${id} must name the published release it is (SiteOrigin Studio commit it was built against, the key that signed it and its archive's SHA-256). Refresh it from studio-themes' release build (CONTRIBUTING.md, "Theme releases").`
       );
   }
   return lock;
@@ -456,7 +456,7 @@ export interface StagedRelease {
 }
 
 /**
- * Stage every locked release from builder-themes' bundled themes, then replace the committed releases and the lock.
+ * Stage every locked release from studio-themes' bundled themes, then replace the committed releases and the lock.
  * `themes` must be exactly the packs BUNDLED_PACKS declares, each a development fixture or not as declared. `stage`
  * puts one in `<dir>/STAGING/<id>`, where `dir` is the absolute folder it goes in: a shipped theme's published release,
  * unpacked as it was signed and with its provenance (published-release.ts), or a development fixture built from the
@@ -491,7 +491,7 @@ export async function refreshReleases(
   }
   if ([...ids].sort().join() !== [...expected].sort().join())
     throw new Error(
-      `builder-themes bundles ${ids.join(', ') || 'nothing'}; this repository locks ${expected.join(', ')}. Declare each bundled theme in BUNDLED_PACKS (src/catalogue/pack.ts), and build from a builder-themes commit whose BUNDLED_THEMES lists exactly those.`
+      `studio-themes bundles ${ids.join(', ') || 'nothing'}; this repository locks ${expected.join(', ')}. Declare each bundled theme in BUNDLED_PACKS (src/catalogue/pack.ts), and build from a studio-themes commit whose BUNDLED_THEMES lists exactly those.`
     );
   // What the releases committed before this refresh record as checked, read before anything is staged or replaced.
   const previous = committedStaticHtml(root, releases);
@@ -504,16 +504,16 @@ export async function refreshReleases(
       const authored = themes.find((t) => t.id === r.id)!;
       if (Boolean(authored.devOnly) !== r.devOnly)
         throw new Error(
-          `builder-themes' ${r.id} ${r.devOnly ? 'must' : 'must not'} be a development fixture, as BUNDLED_PACKS declares it.`
+          `studio-themes' ${r.id} ${r.devOnly ? 'must' : 'must not'} be a development fixture, as BUNDLED_PACKS declares it.`
         );
       const dir = join(root, r.dir);
       const s = await stage(authored, dir, r.staticHtml);
       staged.push({ ...s, dir });
-      if (s.pack.id !== r.id) throw new Error(`builder-themes' ${r.id} built a release of ${s.pack.id}.`);
+      if (s.pack.id !== r.id) throw new Error(`studio-themes' ${r.id} built a release of ${s.pack.id}.`);
       if (r.devOnly && s.release)
         throw new Error(`${r.id} is a development fixture: it is built here, never taken from a published release.`);
       if (!r.devOnly && !isPublishedPin(s.release))
-        throw new Error(`${r.id} ships, so its committed release must be the one builder-themes published, signed.`);
+        throw new Error(`${r.id} ships, so its committed release must be the one studio-themes published, signed.`);
       const missing = missingPreviews(s.pack);
       if (missing.length) throw new Error(`The ${r.id} release has no thumbnail for ${missing.join(', ')}.`);
       // The release records exactly the checks declared for it, of the code it ships.
@@ -773,8 +773,8 @@ function mainWorktree(root: string): string | null {
 }
 
 /**
- * The builder-themes checkout to build the locked releases from: the one the environment names, else a
- * `builder-themes` (or `BuilderThemes`) folder beside this checkout, or beside the main checkout when this is one of its worktrees.
+ * The studio-themes checkout to build the locked releases from: the one the environment names, else a
+ * `studio-themes` (or `StudioThemes`) folder beside this checkout, or beside the main checkout when this is one of its worktrees.
  * Null when there is none. A checkout the environment names that is not one is an error, never a silent fallback.
  */
 export function findCheckout(root: string, env: NodeJS.ProcessEnv = process.env): string | null {
@@ -782,11 +782,11 @@ export function findCheckout(root: string, env: NodeJS.ProcessEnv = process.env)
   if (named) {
     const dir = isAbsolute(named) ? named : resolve(root, named);
     if (!isCheckout(dir))
-      throw new Error(`${CHECKOUT_ENV} names ${dir}, which is not a builder-themes checkout (it has no themes/bundled.ts).`);
+      throw new Error(`${CHECKOUT_ENV} names ${dir}, which is not a studio-themes checkout (it has no themes/bundled.ts).`);
     return dir;
   }
   const main = mainWorktree(root);
-  for (const dir of ['builder-themes', 'BuilderThemes'].flatMap((name) => [
+  for (const dir of ['studio-themes', 'StudioThemes'].flatMap((name) => [
     join(root, '..', name),
     ...(main ? [join(dirname(main), name)] : [])
   ])) {
