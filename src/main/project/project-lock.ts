@@ -202,7 +202,7 @@ export async function removeIfUnchanged(path: string, seen: LockSeen): Promise<b
  * win, and each claimant only ever removes its own file. `holder` is the claimant's own lock token. Waits up to
  * `waitMs` for a live claim. A claim is dead once its process is provably gone, once it has not changed for the stale
  * period, or once one that names no one, or (`ownerGone`, an unlock) one the owner of that generation left, has sat
- * unchanged for longer than any command takes. A claimant checks the claims around its own once it has made it.
+ * unchanged for longer than any command takes.
  */
 export async function claimLock(
   lockPath: string,
@@ -213,42 +213,49 @@ export async function claimLock(
   const prefix = `${basename(lockPath)}.${generation}.claim.`;
   const body = toJson({ pid: process.pid, host: hostname(), holder: opts.holder, started: new Date().toISOString() });
   const until = performance.now() + (opts.waitMs ?? 0);
-  const numbers = async () =>
-    (await fs.readdir(dir).catch(() => [] as string[]))
+  const dead = (path: string, seen: LockSeen) => {
+    const l = parseLock(seen.text) as (LockFile & { holder?: unknown }) | null;
+    const quiet = unchangedFor(path, seen);
+    return (
+      (l?.host === hostname() && !processAlive(l.pid)) ||
+      ((!l || (opts.ownerGone && l.holder === generation)) && quiet > OWNER_CLAIM_GRACE_MS) ||
+      quiet > LOCK_STALE_MS
+    );
+  };
+  for (;;) {
+    const taken = (await fs.readdir(dir).catch(() => [] as string[]))
       .filter((f) => f.startsWith(prefix))
       .map((f) => Number(f.slice(prefix.length)))
       .filter((n) => Number.isInteger(n) && n > 0);
-  /** Whether claim `n` is gone or dead; one that cannot be read is neither. */
-  const passable = async (n: number): Promise<'gone' | 'dead' | false> => {
-    const path = join(dir, `${prefix}${n}`);
-    const seen = await readLock(path).catch(() => undefined);
-    if (seen === null) return 'gone';
-    if (!seen) return false;
-    const l = parseLock(seen.text) as (LockFile & { holder?: unknown }) | null;
-    const quiet = unchangedFor(path, seen);
-    // One that names no one (empty or torn) has a maker that stopped between creating and writing it, or is only slow,
-    // which the checks after making a claim catch (#6473): it is passed over as an unlock passes over the owner's own.
-    const dead =
-      (l?.host === hostname() && !processAlive(l.pid)) ||
-      ((!l || (opts.ownerGone && l.holder === generation)) && quiet > OWNER_CLAIM_GRACE_MS) ||
-      quiet > LOCK_STALE_MS;
-    return dead ? 'dead' : false;
-  };
-  for (;;) {
-    const taken = await numbers();
     const top = taken.length ? Math.max(...taken) : 0;
-    const verdict = top ? await passable(top) : 'gone';
-    // A top claim just released frees its number again.
-    const next = !verdict ? 0 : verdict === 'gone' ? Math.max(top, 1) : top + 1;
+    let next = top + 1;
+    if (top) {
+      const path = join(dir, `${prefix}${top}`);
+      const seen = await readLock(path).catch(() => null);
+      if (!seen)
+        next = top; // released just now: that number is free again
+      else {
+        // A claim that says nothing (empty or torn) names no one: its maker stopped between creating and writing it,
+        // or is only slow, which the checks after making a claim catch. It is passed over as an unlock passes over the
+        // owner's own (#6473).
+        if (!dead(path, seen)) next = 0;
+      }
+    }
     const mine = join(dir, `${prefix}${next}`);
     if (next && (await createExclusive(mine, body))) {
-      // Checked both ways, so a claim passed over that was only slow and its successor never both go on (#6473): a
-      // claimant gives its claim up when one has been made after it, or when one before it is not (still) gone or dead,
-      // as a slow claim written since is not. Each claimant checks after writing its own, so one of the two sees the other.
-      const now = await numbers();
-      let first = !now.some((n) => n > next);
-      for (const n of now) if (first && n < next) first = !!(await passable(n));
-      if (first) return mine;
+      // Checked both ways, so a claim judged dead that was only slow (stopped between creating and writing it) and its
+      // successor never both go on (#6473): a claimant whose claim has been passed over since gives it up, and so does
+      // one with a claim before it that is no longer judged dead, as a slow claim written since is not.
+      const names = await fs.readdir(dir).catch(() => [] as string[]);
+      const higher = names.some((f) => f.startsWith(prefix) && Number(f.slice(prefix.length)) > next);
+      // Every claim before it must still be gone or dead: one that cannot be read is not known to be.
+      let moved = false;
+      for (const n of names.map((f) => f.startsWith(prefix) && Number(f.slice(prefix.length))))
+        if (!moved && typeof n === 'number' && Number.isInteger(n) && n < next) {
+          const seen = await readLock(join(dir, `${prefix}${n}`)).catch(() => undefined);
+          moved = seen === undefined || (seen !== null && !dead(join(dir, `${prefix}${n}`), seen));
+        }
+      if (!higher && !moved) return mine;
       await fs.rm(mine, { force: true }).catch(() => undefined);
     }
     if (performance.now() >= until) return null;
