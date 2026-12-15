@@ -12,6 +12,7 @@ import {
   Check,
   ClipboardCopy,
   Component,
+  Eye,
   FolderOpen,
   LockOpen,
   MessageCircleQuestion,
@@ -102,7 +103,7 @@ import { doneEditing } from './panels/inspector/reveal';
 import { Inspector } from './panels/Inspector';
 import { SiteStyles } from './panels/SiteStyles';
 import { HandoverCard, useHandoverWelcome } from './components/HandoverCard';
-import { dismissTooltip, Tooltip } from './components/Tooltip';
+import { dismissTooltip, quietFocus, Tooltip } from './components/Tooltip';
 import { usePublishingRecovery } from './lib/publishing-recovery';
 import { Chat } from './panels/Chat';
 import { ChatGuide } from './panels/chat/ChatGuide';
@@ -249,7 +250,7 @@ import {
   showsRemote,
   viewRole
 } from './lib/remote-session';
-import { backToAuthor, viewAsRefusal, viewAsRole } from './lib/view-as';
+import { backToAuthor, viewAsLabel, viewAsRefusal, viewAsRole } from './lib/view-as';
 import { RemoteChat } from './panels/RemoteChat';
 import { timedPanel } from './lib/perf-panels';
 import { perfMark } from './lib/perf';
@@ -339,6 +340,25 @@ export function stepOutOfArtboard(): void {
   if (f instanceof HTMLIFrameElement) f.closest<HTMLElement>('.variations-frame')?.focus();
 }
 
+/**
+ * Back to Author view from a View as preview (#5206), by the preview band's button or ⇧⌘B. The band goes with the
+ * preview, so focus left on its button goes on to the project's name, the menu the preview was chosen from (the App
+ * menu's mark when a narrow window lets the name go), never to nothing. Focus anywhere else stays where it is.
+ */
+function leavePreview() {
+  void backToAuthor().then(() =>
+    requestAnimationFrame(() => {
+      const at = document.activeElement;
+      if (at && at !== document.body && at.isConnected) return;
+      const drawn = (el: HTMLElement | null) => (el && el.getClientRects().length > 0 ? el : null);
+      const to =
+        drawn(document.querySelector<HTMLElement>('.toolbar button.toolbar-project')) ??
+        drawn(document.querySelector<HTMLElement>('.toolbar .toolbar-mark'));
+      if (to) quietFocus(to);
+    })
+  );
+}
+
 export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi = false, repeat = false): boolean {
   const s = getState();
   // While the project is being left, nothing may change it any more (the editor itself is inert then).
@@ -387,7 +407,7 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
   // Back to Author view from a View as preview (#5206), from anywhere in the editor. Never over another dialog or an open
   // menu, which keeps the keyboard; with no preview the key is not the editor's.
   if (mod && shift && key.toLowerCase() === 'b' && viewAsRole(s)) {
-    if (!repeat && !s.modal && !openDialogs.length && !openMenus.count) void backToAuthor();
+    if (!repeat && !s.modal && !openDialogs.length && !openMenus.count) leavePreview();
     return true;
   }
   // Find and replace in the site's content, as Edit → Find and Replace… opens it.
@@ -996,7 +1016,7 @@ export function Editor() {
   const contentOn = useStore((s) => contentMode(s.snapshot));
   // A project open read-only, or held by the AI, can't save the change: Unlock waits rather than asking for nothing.
   const contentHeld = useStore((s) => !!s.snapshot?.readOnly || !!s.snapshot?.aiBusy);
-  // `viewing`, above, has the band offer the way back in Unlock's place.
+  // `viewing`, above, puts the preview's own band in the lock band's place.
   const leftTabs = offeredTabs(guestRules ? remoteLeft : null, contentOn);
   const rightTabs = guestRules
     ? RIGHT_TABS.filter((t) => remoteTabs.has(t))
@@ -1945,23 +1965,33 @@ export function Editor() {
           {studio && studied && <StudioControls def={studied} />}
         </div>
       )}
-      {contentOn && !defining && (
-        <div className="mode-band content-mode" role="region" aria-label="Content mode">
+      {viewing && !defining ? (
+        // Viewing the editor as another role (#5206, #6138): the preview's one bar, for every role, saying what it is
+        // and what it changes, beside the one way back. The project's own lock is not this bar's to turn off.
+        <div key="view-as" className="mode-band view-as" role="region" aria-label={`Viewing as ${viewAsLabel(viewing)}`}>
           <p className="mode-band-text">
-            <ShieldCheck aria-hidden="true" />
-            <strong>Content mode</strong>
-            <span>The site’s design is protected. Edit its words, pictures, SEO and posts.</span>
+            <Eye aria-hidden="true" />
+            <strong>Viewing as {viewAsLabel(viewing)}</strong>
+            <span>Only your view changes. Edits you make are saved to this project.</span>
           </p>
-          {viewing ? (
-            // Viewing the editor as Content mode (#5206): the project's own lock is not this band's to turn off, and the
-            // way out is the author's own editor.
-            <Tooltip shortcut="backToAuthor" state="Your own editor, with everything">
-              <button className="btn btn-sm mode-band-studio" onClick={() => void backToAuthor()}>
-                <Undo2 aria-hidden="true" />
-                Back to Author
-              </button>
-            </Tooltip>
-          ) : (
+          <Tooltip shortcut="backToAuthor" state="Return to your own editor">
+            <button className="btn btn-sm mode-band-studio" onClick={leavePreview}>
+              <Undo2 aria-hidden="true" />
+              Back to Author
+            </button>
+          </Tooltip>
+        </div>
+      ) : (
+        contentOn &&
+        !defining && (
+          // Keyed apart from the preview's band, so leaving a preview of a locked project never hands the preview's focused
+          // Back to Author on to Unlock: the button goes, and leavePreview finds focus a place.
+          <div key="content-mode" className="mode-band content-mode" role="region" aria-label="Design locked">
+            <p className="mode-band-text">
+              <ShieldCheck aria-hidden="true" />
+              <strong>Design locked</strong>
+              <span>The site’s design is protected. Edit its words, pictures, SEO and posts.</span>
+            </p>
             <Tooltip
               state={
                 contentHeld
@@ -1979,8 +2009,8 @@ export function Editor() {
                 Unlock design editing
               </button>
             </Tooltip>
-          )}
-        </div>
+          </div>
+        )
       )}
       <span className="sr-only" role="status">
         {modeAnnouncement}

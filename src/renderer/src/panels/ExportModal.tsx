@@ -3058,12 +3058,12 @@ export function ExportModal() {
               is switched, exported or not (#5249): set apart under a divider, in Project settings' words. */}
           <div className="export-content-mode" role="group" aria-labelledby="export-content-mode-title">
             <h4 id="export-content-mode-title" className="sr-only">
-              Content mode for this project
+              Design lock for this project
             </h4>
             <ContentModeSetting
               disabled={!!busy || sideBusy}
-              label="Lock design (Content mode)"
-              hint="Locks this project’s design now, not only the export. Words, pictures, SEO and posts stay editable."
+              label="Lock design"
+              hint="Locks this project’s design now, not only the export. People can still change words, pictures, SEO and posts, but not the layout or styles."
             />
           </div>
         </div>
