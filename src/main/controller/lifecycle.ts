@@ -91,7 +91,13 @@ import {
   writeExportedSources
 } from '../export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type AiTurnCommitted } from '../project/session';
-import { otherProjectIn, replacedInfo, replacedReopenMessage } from '../project/replaced-project';
+import {
+  DUPLICATE_FOLDER_REPLACED,
+  otherProjectIn,
+  replacedDuplicateMessage,
+  replacedInfo,
+  replacedReopenMessage
+} from '../project/replaced-project';
 import type { DesignPin } from '../project/session-branches';
 import { KeptScan } from '../project/settled-scan';
 import { cliChangeCutShort } from '../project-cli/transaction';
@@ -115,6 +121,7 @@ import { GENERATED_MANIFEST } from '../project/snapshot-inventory';
 import { trustSummary } from '../project/trust-summary';
 import { repairVersions, restoreForRepair } from '../project/repair';
 import { readSourceSyncStatus, SOURCE_SYNC_FILE } from '../sources/sync-status';
+import { readFileAt } from '../project/stable-read';
 import { atomicWrite, readIfExists, safeJoin, safeJoinLooking, sha, stageWrites, syncStaged } from '../project/fsutil';
 import { PUBLISHED_FILE } from '@shared/published';
 import type { FolderWatch } from '../folder-watch';
@@ -865,6 +872,84 @@ function createOptions(opts: unknown): opts is CreateProjectOptions {
     (o.wordpressStart === undefined ||
       (typeof o.wordpressStart === 'string' && isAbsolute(o.wordpressStart) && o.wordpressStart.length <= 4096))
   );
+}
+
+/**
+ * The folder at `dir` as it stands (#6454): its identity on its disk ('' when the disk gives none), and its status and
+ * modified times. Null when it isn't a folder, or can't be looked at.
+ */
+async function folderStamp(dir: string): Promise<{ id: string; ctime: bigint; mtime: bigint } | null> {
+  const st = await fs.stat(dir, { bigint: true }).catch(() => null);
+  if (!st?.isDirectory()) return null;
+  const known = st.ino !== 0n && st.ino !== 0xffffffffffffffffn;
+  return { id: known ? `${st.dev}:${st.ino}` : '', ctime: st.ctimeNs, mtime: st.mtimeNs };
+}
+
+type FolderStamps = Array<{ dir: string; stamp: NonNullable<Awaited<ReturnType<typeof folderStamp>>> }>;
+
+/**
+ * The project folder at `dir` and every folder above it that can be looked at, stamped (folderStamp): a folder above
+ * moved aside, with another project put where this one was, and back again, leaves this one's own stamp as it was.
+ * Null when the project folder itself isn't a folder.
+ */
+async function folderStamps(dir: string): Promise<FolderStamps | null> {
+  const stamps: FolderStamps = [];
+  for (let at = dir; ; at = dirname(at)) {
+    const stamp = await folderStamp(at);
+    if (stamp) stamps.push({ dir: at, stamp });
+    else if (at === dir) return null;
+    if (dirname(at) === at) return stamps;
+  }
+}
+
+/**
+ * Whether any folder stamped in `was` is no longer the one it was: another in its place, or that one moved, away and
+ * back again included, which changes its status time alone. A file or folder added or removed in it (the preview's
+ * output folder, the website tools' link, a copy made beside the project) changes both times at once, and is not a move.
+ */
+async function foldersMoved(was: FolderStamps): Promise<boolean> {
+  for (const { dir, stamp } of was) {
+    const now = await folderStamp(dir);
+    if (!now || now.id !== stamp.id || (now.ctime !== stamp.ctime && now.ctime !== now.mtime)) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether the project's documents and manifest in the copy at `copy` are, byte for byte, those the folder at `dir`
+ * holds now (#6454): another project's posts and drafts, read while it stood in this one's place, are told even when
+ * nothing about the folders says so. The copy only leaves files out, so each one it has is the folder's.
+ */
+async function copiedAsHeld(copy: string, dir: string): Promise<boolean> {
+  // Read as regular files alone, so a pipe put in the folder's place never holds the copy (and the saves behind it).
+  const same = async (rel: string) => {
+    const [a, b] = await Promise.all([readFileAt(join(copy, rel)), readFileAt(join(dir, rel))]);
+    return typeof a !== 'string' && typeof b !== 'string' && a.bytes.equals(b.bytes);
+  };
+  // A file another app keeps beside the documents (Finder's .DS_Store, a sync tool's) is no document of either project.
+  const walk = async (rel: string): Promise<boolean> => {
+    for (const e of await fs.readdir(join(copy, rel), { withFileTypes: true })) {
+      const inner = join(rel, e.name);
+      if (e.name.startsWith('.')) continue;
+      if (!(await (e.isDirectory() ? walk(inner) : same(inner)))) return false;
+    }
+    return true;
+  };
+  try {
+    return (await same(MANIFEST_FILE)) && (await walk(DOC_DIR));
+  } catch {
+    return false;
+  }
+}
+
+/** Whether the manifest in `dir` names the project `projectId`: a copy that can't be read as this project's isn't one. */
+async function namesProject(dir: string, projectId: string): Promise<boolean> {
+  try {
+    const manifest: unknown = JSON.parse(await fs.readFile(join(dir, MANIFEST_FILE), 'utf8'));
+    return !!manifest && typeof manifest === 'object' && (manifest as { projectId?: unknown }).projectId === projectId;
+  } catch {
+    return false;
+  }
 }
 
 /** A folder's identity on its disk (device and inode), or null when it isn't a folder or its disk gives none. */
@@ -6751,11 +6836,25 @@ export class ProjectLifecycle {
         // brief and to-do list, and rewrites the documents its client's details were in.
         const sources = await this.peers.sources.sourcesCopyProblem(s);
         if (sources) throw Object.assign(new Error(sources), { code: 'SOURCES' });
+        // Before the manifest says whose it is: a folder put in its place from here on is told once the files are copied.
+        const folder = await folderStamps(s.dir);
         // Never another project put in its folder (#6368), which a project open read-only here can't tell from its own.
-        const other = await otherProjectIn(s.dir, s.state.manifest.projectId);
-        if (other) throw Object.assign(new Error(replacedInfo(other.name, projectDisplayName(s.state)).reason), { code: 'REPLACED' });
+        const id = s.state.manifest.projectId;
+        const own = projectDisplayName(s.state);
+        const other = await otherProjectIn(s.dir, id);
+        if (other) throw Object.assign(new Error(replacedInfo(other.name, own).reason), { code: 'REPLACED' });
         const freshSite = opts.mode === 'fresh';
         await copyProjectSource(s.dir, tmp, { keepPrivate: !freshSite });
+        // Nor one put there as the files were copied (#6454), which would be offered under the new name as this one's
+        // copy: told by the copy's project (one there only while it was made), the folder's own, and the folder itself
+        // (an older copy of this project under its ID, or one moved in and out again while the files were read). Both
+        // projects are left as they are.
+        for (const dir of [tmp, s.dir]) {
+          const put = await otherProjectIn(dir, id);
+          if (put) throw Object.assign(new Error(replacedDuplicateMessage(put.name, own)), { code: 'REPLACED' });
+        }
+        if (!folder || (await foldersMoved(folder)) || !(await namesProject(tmp, id)) || !(await copiedAsHeld(tmp, s.dir)))
+          throw Object.assign(new Error(DUPLICATE_FOLDER_REPLACED), { code: 'REPLACED' });
         copiedPin = lockPins(s.state);
         await writeExportedSources(tmp, s.state, { keep: true });
         let kept = s.state;
