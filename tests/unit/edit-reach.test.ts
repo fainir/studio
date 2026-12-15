@@ -17,6 +17,7 @@ describe('the reach of a text edit', () => {
     const s = business();
     expect(editReach(s, { ref: placed(s, 'header') })).toEqual({
       short: 'on 3 pages',
+      compact: 'on 3 pages',
       full: 'Shared header. Changes will show on Home, About and Contact.'
     });
   });
@@ -27,6 +28,7 @@ describe('the reach of a text edit', () => {
     s = applyOperations(s, [{ type: 'page.update', pageId: contact, showHeader: false }]).state;
     expect(editReach(s, { ref: placed(s, 'header') })).toEqual({
       short: 'on 2 pages',
+      compact: 'on 2 pages',
       full: 'Shared header. Changes will show on Home and About.'
     });
     expect(editReach(s, { ref: placed(s, 'footer') })?.short).toBe('on 3 pages');
@@ -45,8 +47,26 @@ describe('the reach of a text edit', () => {
     ]).state;
     expect(editReach(s, { ref: placed(s, 'footer') })).toEqual({
       short: 'on 3 pages and the Events pages',
+      compact: 'on 3 pages and more',
       full: 'Shared footer. Changes will show on Home, About and Contact, and on the Events index and its 1 entry.'
     });
+  });
+
+  it("names a collection's category and tag pages once it has them", () => {
+    const posts = { type: 'collection.create', collectionId: 'posts', name: 'Posts', kind: 'editorial' } as const;
+    const taxonomies = { tags: { label: 'Tags', terms: { plans: { label: 'Plans' } } } };
+    const entry = { type: 'entry.create', collectionId: 'posts', entryId: 'en_1', title: 'One', draft: false } as const;
+    const s = applyOperations(business(), [
+      { ...posts, taxonomies },
+      { ...entry, publishedAt: '2026-04-01', body: ['One.'], terms: { tags: ['plans'] } }
+    ]).state;
+    expect(editReach(s, { ref: placed(s, 'footer') })?.full).toContain('and on the Posts archive pages.');
+  });
+
+  it('says no published page shows a part only a draft would', () => {
+    let s = business();
+    for (const pageId of s.site.pageOrder) s = applyOperations(s, [{ type: 'page.update', pageId, showHeader: false }]).state;
+    expect(editReach(s, { ref: placed(s, 'header') })?.short).toBe('on no published page');
   });
 
   it('follows the marked text of a code section to where it is saved', () => {

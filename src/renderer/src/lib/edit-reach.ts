@@ -5,11 +5,14 @@
 import type { CodeTextTarget } from '@shared/model';
 import { collectionReachText, shellCollections, shellPageNames, shellReach } from '@shared/model';
 import { isShellPart, shellReachWords } from '@shared/page-shell';
+import { archivePages } from '@shared/archives';
 import type { ElementRef, ProjectState } from '@shared/types';
 
 export interface EditReach {
   /** Beside the edit's name: "on 3 pages", "on 2 pages and the Journal pages". */
   short: string;
+  /** The same where `short` has no room: it is never cut off. */
+  compact: string;
   /** For the tooltip, the toolbar's description and the announcement: which part, and every place by name. */
   full: string;
 }
@@ -27,11 +30,16 @@ export function editReach(state: ProjectState, edit: { ref: ElementRef; code?: C
   const { pages } = shellReach(state, owner.id, null, nodeId);
   const collections = shellCollections(state, owner.id, nodeId);
   const part = `Shared ${owner.id}.`;
-  if (!pages && !collections.length) return { short: 'on no page', full: `${part} No page shows it.` };
-  const places = [...(pages ? [shellPageNames(state, owner.id, 5, nodeId).all] : []), ...collections.map((c) => collectionReachText(c))];
+  if (!pages && !collections.length)
+    return { short: 'on no published page', compact: 'on no published page', full: `${part} No published page shows it.` };
+  const places = [...(pages ? [shellPageNames(state, owner.id, 12, nodeId).text] : []), ...collections.map((c) => collectionReachText(c))];
+  // Category, tag and author pages show it too.
+  const filtered = archivePages(state).filter((a) => a.term || a.authorId);
+  places.push(...collections.filter((c) => filtered.some((a) => a.collectionId === c.id)).map((c) => `the ${c.name} archive pages`));
   const names = collections.map((c) => c.name);
   return {
     short: `on ${shellReachWords(pages, names)}`,
+    compact: !names.length ? `on ${shellReachWords(pages)}` : pages ? `on ${shellReachWords(pages)} and more` : 'on collection pages',
     full: `${part} Changes will show on ${places.join(', and on ')}.`
   };
 }

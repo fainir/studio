@@ -1703,10 +1703,8 @@
   }
   .ov-chip .name .of.scope {
     display: inline-flex;
-    flex: 0 1 auto;
     align-items: center;
     gap: 4px;
-    min-width: 0;
   }
   .ov-chip .name .of.scope svg {
     width: 14px;

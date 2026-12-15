@@ -1305,9 +1305,8 @@ export function Canvas() {
   );
 
   // Typing in shared text says where it shows, in the edit's toolbar and once aloud: focus is in the page by then.
-  const editScope = editing && openEdit && state ? editReach(state, openEdit) : null;
-  const scopeToSay = startedEdit === openEdit ? (editScope?.full ?? null) : null;
-  const editScopeSaid = useTransitionAnnouncement(scopeToSay, (_, next) => next);
+  // Memoised: it walks the project's archives, and the canvas draws on every scroll.
+  const editScope = useMemo(() => (editing && openEdit && state ? editReach(state, openEdit) : null), [editing, openEdit, state]);
 
   // While editing, a page that never says it has opened (no reply, no error) is reported as a problem after a while,
   // so the canvas offers Try again instead of saying "Opening…" for ever with the page closed to picks. A restart
@@ -6799,7 +6798,7 @@ export function Canvas() {
         {announcement}
       </p>
       <p className="sr-only" role="status">
-        {scopeToSay ? editScopeSaid : ''}
+        {startedEdit === openEdit ? editScope?.full : null}
       </p>
       {/* The canvas's foot: one column of bars, bottom-up from its floor (Canvas.css). In tab order the Previewing bar
           comes first, then a page problem (recovery close at hand), Form practice and the AI's notice. */}

@@ -594,7 +594,10 @@ export function SelectionChip({
     // cancel is left to the chip's description and Done's ⌘↩ to its key shortcut, rather than squeezing "Editing
     // text" to a letter.
     // Where the change shows takes its room first.
-    const hint = room >= 300 + (editScope ? Math.ceil(scopeWidth(editScope.short)) + SCOPE_EXTRA : 0);
+    // The long form while it fits beside the element's name and Done (their icons, gaps and padding take about 140).
+    const scope =
+      editScope && (room >= scopeWidth(editScope.short) + labelWidth(`Editing ${what}`) + 140 ? editScope.short : editScope.compact);
+    const hint = room >= 300 + (scope ? Math.ceil(scopeWidth(scope)) + SCOPE_EXTRA : 0);
     const description = [editScope?.full, hint ? '' : 'Esc to cancel'].filter(Boolean).join(' ');
     return (
       <div
@@ -617,7 +620,7 @@ export function SelectionChip({
             <Tooltip label={editScope.full}>
               <span className="of scope">
                 <Users />
-                <span className="ellipsis">{editScope.short}</span>
+                {scope}
               </span>
             </Tooltip>
           )}
