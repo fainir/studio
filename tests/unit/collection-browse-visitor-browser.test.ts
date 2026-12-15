@@ -686,6 +686,25 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
     }
   });
 
+  it('keeps saying a link it follows while it stays named options no longer offered, until the visitor changes the view (#6418)', async () => {
+    const { page, problems } = await open();
+    try {
+      const notice = page.locator('.so-browse__unavailable');
+      await page.evaluate(
+        `history.replaceState(null, '', '/homes/?browse.terms.region=nowhere&browse.sort=field.price%3Aasc'); window.navigated.forEach((fn) => fn({ shallow: false }))`
+      );
+      await expect.poll(() => notice.count()).toBe(1);
+      // The address comes to name the view it shows, and the page still says what the link asked for that it lacks.
+      await expect.poll(() => address(page)).toBe('/homes/?browse.sort=field.price%3Aasc');
+      await expect(notice.innerText()).resolves.toBe('This link includes options that are no longer available.');
+      await page.getByRole('checkbox', { name: 'North Coast' }).check();
+      await expect.poll(() => notice.count()).toBe(0);
+      expect(problems).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
   it('keeps the view on Back and Forward to and from a part of the page, the address following it (#1895)', async () => {
     const { page, problems } = await open({ search: '?browse.terms.region=north' });
     try {

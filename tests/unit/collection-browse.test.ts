@@ -694,6 +694,40 @@ describe('the matching code', () => {
     expect(h.sharedUnavailable(controls, '?browse.sort=field.motive%3Aasc')).toBe(true);
     expect(h.sharedUnavailable(controls, '?ref=a&browse.q=&browse.sort=')).toBe(false);
     expect(h.sharedUnavailable(controls, '?browse.field.price.min=lots&browse.field.garden=maybe')).toBe(false);
+    expect(h.sharedUnavailable(controls, '?browse.terms.region=&browse.terms.region=%20&browse.field.motive.min=lots')).toBe(false);
+    expect(h.sharedUnavailable(controls, '?browse.field.motive.min=3')).toBe(true);
+    // A term that takes an old ID takes it from the term that had it: deleted later, its links name no other term.
+    const retaken = run(reused, {
+      type: 'collection.removeTerm',
+      collectionId: 'homes',
+      taxonomyId: 'region',
+      termId: 'north'
+    } as EditOperation);
+    expect(retaken.collections.homes.settings.taxonomies.region.terms['northern-shore']).toEqual({ label: 'Northern Shore' });
+    expect(matching(retaken)).toMatchObject({
+      view: { ...none, choices: { 'field.status': ['sale'] }, sort: 'field.price:asc' },
+      unavailable: true
+    });
+    // An old ID two terms claim (a file edited by hand) names neither, and one that is no term ID is none.
+    const claimed = structuredClone(once);
+    const region = claimed.collections.homes.settings.taxonomies.region.terms;
+    region.south.formerIds = ['north', 'Not_An_ID', '__proto__'];
+    expect(browseControls(claimed, 'homes').filters.find((f) => f.key === 'terms.region')).not.toHaveProperty('renamed');
+    region.south.formerIds = ['Not_An_ID', 'coast'];
+    expect(browseControls(claimed, 'homes').filters.find((f) => f.key === 'terms.region')).toMatchObject({
+      renamed: { north: 'northern-shore', coast: 'south' }
+    });
+    // A history stored as something else is none: a rename still works.
+    (region.south as { formerIds: unknown }).formerIds = 'coast';
+    expect(
+      run(claimed, {
+        type: 'collection.renameTerm',
+        collectionId: 'homes',
+        taxonomyId: 'region',
+        termId: 'south',
+        label: 'Bay'
+      } as EditOperation).collections.homes.settings.taxonomies.region.terms.bay
+    ).toEqual({ label: 'Bay', formerIds: ['south'] });
   });
 
   it('names each sort with the field and its direction', async () => {

@@ -15,7 +15,7 @@ import type { Collection, EntryDoc, NodeTree, ProjectState } from '@shared/types
 import { isCollectionLoop } from '@shared/types';
 import { archiveTerms, hasArchiveLayout } from '@shared/archives';
 import { browseFilterKind, browseSortKind, collectionBrowse, type BrowseFilterKind, type BrowseSortKind } from '@shared/collection-browse';
-import { collectionKind, hasArchivePages, isDraftEntry } from '@shared/collections';
+import { collectionKind, hasArchivePages, isDraftEntry, isTermId } from '@shared/collections';
 import { collectionLanguage } from '@shared/languages';
 import { normalizeConnection } from '@shared/collection-rows';
 import { CURRENT_COLLECTION, normalizeCollectionQuery } from '@shared/collection-query';
@@ -291,7 +291,7 @@ function formerTermIds(
   const owners = new Map<string, Set<string>>();
   for (const [id, term] of Object.entries(terms)) {
     for (const was of Array.isArray(term?.formerIds) ? term.formerIds : []) {
-      if (typeof was !== 'string' || Object.hasOwn(terms, was)) continue;
+      if (typeof was !== 'string' || !isTermId(was) || Object.hasOwn(terms, was)) continue;
       owners.set(was, (owners.get(was) ?? new Set()).add(id));
     }
   }
@@ -553,8 +553,10 @@ function readShared(controls, search) {
 			offered.add(f.key);
 			const has = (v) => f.options.some((o) => o.value === v);
 			const now = (v) => (has(v) ? v : f.renamed && Object.prototype.hasOwnProperty.call(f.renamed, v) && has(f.renamed[v]) ? f.renamed[v] : null);
-			const picked = params.getAll(SHARED + f.key).map(now);
-			if (picked.includes(null)) unavailable = true;
+			const asked = params.getAll(SHARED + f.key);
+			const picked = asked.map(now);
+			// A blank one asks for nothing, unless it is an option (an empty one a choice field offers).
+			if (asked.some((v, i) => picked[i] === null && v.trim())) unavailable = true;
 			const values = f.options.map((o) => o.value).filter((v) => picked.includes(v));
 			if (values.length) criteria.choices[f.key] = values;
 		} else if (f.kind === 'yesno') {
@@ -576,7 +578,10 @@ function readShared(controls, search) {
 	else if (String(sort ?? '').trim()) unavailable = true;
 	offered.add('sort');
 	for (const [name, value] of params) {
-		if (name.startsWith(SHARED) && !offered.has(name.slice(SHARED.length)) && value.trim()) unavailable = true;
+		const key = name.slice(SHARED.length);
+		// A number that is none asks for nothing, as it would not if the range were still offered.
+		const number = key.endsWith('.min') || key.endsWith('.max');
+		if (name.startsWith(SHARED) && !offered.has(key) && value.trim() && !(number && bound(value) === null)) unavailable = true;
 	}
 	return { criteria, unavailable };
 }
@@ -805,13 +810,16 @@ export const BROWSE_SVELTE = String.raw`<script>
 
 	/** The view the page's address names, in place of the controls' own when it differs. */
 	function arrive() {
-		unavailable = sharedUnavailable(controls, location.search);
+		const missing = sharedUnavailable(controls, location.search);
 		const named = sharedCriteria(controls, location.search);
-		if (shareSearch(controls, named, '') === shareSearch(controls, $state.snapshot(criteria), '')) return;
-		clearTimeout(soon);
-		({ query, choices, yesno, min, max, sort } = named);
-		settle();
-		changed();
+		if (shareSearch(controls, named, '') !== shareSearch(controls, $state.snapshot(criteria), '')) {
+			clearTimeout(soon);
+			({ query, choices, yesno, min, max, sort } = named);
+			settle();
+			changed();
+		}
+		// Said whatever the address comes to name once the view it shows is written there.
+		unavailable = missing;
 	}
 
 	// The address names the view, so copying it shares it: in place of the page's own, so Back still leaves the page;
@@ -842,8 +850,6 @@ export const BROWSE_SVELTE = String.raw`<script>
 		const url = new URL(location.href);
 		url.search = shareSearch(controls, $state.snapshot(criteria), url.search);
 		if (url.href === location.href) return;
-		// The address names the view the controls show now, and nothing they don't offer.
-		unavailable = false;
 		// One the browser refuses leaves the view as it is.
 		Promise.resolve()
 			.then(() => address.replace(url))
@@ -857,6 +863,7 @@ export const BROWSE_SVELTE = String.raw`<script>
 			({ query, choices, yesno, min, max, sort } = saved.criteria);
 			settle();
 			more_pages = saved.morePages;
+			unavailable = false;
 		}
 	}));
 
@@ -907,9 +914,13 @@ export const BROWSE_SVELTE = String.raw`<script>
 		changed();
 	}
 
-	/** Any change of what is asked for lists the matches from the first again. */
+	/**
+	 * Any change of what is asked for lists the matches from the first again. One the visitor makes is the view they
+	 * want: what a link asked for that the controls no longer offer is no longer said (an arrival says it again after).
+	 */
 	function changed() {
 		more_pages = 0;
+		unavailable = false;
 	}
 
 	function pick(key, value, on) {
@@ -919,6 +930,7 @@ export const BROWSE_SVELTE = String.raw`<script>
 	}
 
 	async function clear() {
+		const named = unavailable;
 		query = '';
 		choices = {};
 		yesno = {};
@@ -928,11 +940,10 @@ export const BROWSE_SVELTE = String.raw`<script>
 		settle();
 		changed();
 		// An address naming only what the controls no longer offer changes no control: it goes all the same.
-		if (unavailable && address) {
+		if (named && address) {
 			clearTimeout(soon);
 			share();
 		}
-		unavailable = false;
 		await tick();
 		form?.querySelector('input, select')?.focus();
 	}

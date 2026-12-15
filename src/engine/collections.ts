@@ -976,7 +976,10 @@ function normalizeTaxonomies(
       // The WordPress term an import made it of (#6282): kept while a change leaves it out.
       const slug = term.wordpressSlug ?? keptTerm?.wordpressSlug;
       // The IDs its renames left behind (#6418) are the engine's record, never given by a change: kept as they were.
-      const formerIds = keptTerm?.formerIds?.filter((f) => typeof f === 'string' && f !== termId && isTermId(f));
+      // One another term has now is that term's (#6418).
+      const formerIds = (Array.isArray(keptTerm?.formerIds) ? keptTerm.formerIds : []).filter(
+        (f) => typeof f === 'string' && isTermId(f) && !Object.hasOwn(t.terms ?? {}, f)
+      );
       out[id].terms[termId] = {
         label,
         ...(seoTitle ? { seoTitle } : {}),

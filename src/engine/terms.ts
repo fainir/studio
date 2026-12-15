@@ -478,6 +478,7 @@ export function termCreate(state: ProjectState, op: Op<'collection.createTerm'>)
   const target = { collectionId: c.settings.id, taxonomyId: op.taxonomyId };
   const planned = plan(state, feedUses(state), target.collectionId, target.taxonomyId, (id) => id);
   t.terms[termId] = { label };
+  releaseFormerId(t, termId);
   keepLists(
     state,
     planned,
@@ -486,6 +487,22 @@ export function termCreate(state: ProjectState, op: Op<'collection.createTerm'>)
     { capture: true, unread: false }
   );
   return { collectionId: c.settings.id, taxonomyId: op.taxonomyId, termId };
+}
+
+/**
+ * A term has ID `id` now, so a link naming it means that term (#6418): no other term of the grouping keeps it among
+ * its former IDs, or it would take the link over again once that term went.
+ */
+function releaseFormerId(t: CollectionTaxonomy, id: string): void {
+  for (const [termId, term] of Object.entries(t.terms)) {
+    if (termId === id || !Array.isArray(term.formerIds) || !term.formerIds.includes(id)) continue;
+    const formerIds = term.formerIds.filter((f) => f !== id);
+    if (formerIds.length) t.terms[termId] = { ...term, formerIds };
+    else {
+      const { formerIds: _gone, ...rest } = term;
+      t.terms[termId] = rest;
+    }
+  }
 }
 
 export function termRename(state: ProjectState, op: Op<'collection.renameTerm'>): OpResult {
@@ -510,10 +527,11 @@ export function termRename(state: ProjectState, op: Op<'collection.renameTerm'>)
   // ID it has again is no former one.
   const renamed = (x: CollectionTerm): CollectionTerm => {
     if (termId === op.termId) return { ...x, label };
-    const formerIds = [...(x.formerIds ?? []).filter((f) => f !== op.termId && f !== termId), op.termId].slice(-MAX_FORMER_TERM_IDS);
-    return { ...x, label, formerIds };
+    const kept = Array.isArray(x.formerIds) ? x.formerIds.filter((f) => typeof f === 'string' && f !== op.termId && f !== termId) : [];
+    return { ...x, label, formerIds: [...kept, op.termId].slice(-MAX_FORMER_TERM_IDS) };
   };
   t.terms = Object.fromEntries(Object.entries(t.terms).map(([id, x]) => (id === op.termId ? [termId, renamed(x)] : [id, x])));
+  if (termId !== op.termId) releaseFormerId(t, termId);
   if (termId !== op.termId) {
     // Text linking to its archive follows it to its new address.
     settleTermLinks(state, c.settings.id, { taxonomy: op.taxonomyId, from: op.termId, to: termId });
