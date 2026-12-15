@@ -764,7 +764,7 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
       const page = await open(business, 280, 820);
       try {
         await page.evaluate(`document.documentElement.dataset.appearance = ${JSON.stringify(appearance)}`);
-        const meter = await page.evaluate<{ height: number; ring: string; fill: number; contrast: number }>(`(() => {
+        const meter = await page.evaluate<{ height: number; ring: string; spread: number; fill: number; contrast: number }>(`(() => {
           const rgba = (s) => { const [r, g, b, a = 1] = s.match(/[\\d.]+/g).map(Number); return { r, g, b, a }; };
           const lum = ({ r, g, b }) => [r, g, b].map((c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }).reduce((s, c, i) => s + c * [0.2126, 0.7152, 0.0722][i], 0);
           const el = document.querySelector('.get-started-meter');
@@ -775,12 +775,15 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
           return {
             height: el.getBoundingClientRect().height,
             ring: getComputedStyle(el).boxShadow,
+            // The ring's width: the fourth length of the one inset shadow, its colour taken out first.
+            spread: Number(getComputedStyle(el).boxShadow.replace(/rgba?\\([^)]*\\)/g, '').match(/-?[\\d.]+px/g)?.[3]?.slice(0, -2) ?? NaN),
             fill: el.querySelector('span').getBoundingClientRect().width,
             contrast: (hi + 0.05) / (lo + 0.05)
           };
         })()`);
-        // A 1px ring top and bottom leaves an inside at least 4px tall, as the SEO and startup meters have.
-        expect(meter.height - 2).toBeGreaterThanOrEqual(4);
+        // The ring top and bottom leaves an inside at least 4px tall, as the SEO and startup meters have.
+        expect(meter.spread).toBeGreaterThan(0);
+        expect(meter.height - 2 * meter.spread).toBeGreaterThanOrEqual(4);
         expect(meter.ring).toContain('inset');
         // The inside stands off the card, where --panel on --raised in light was all but the card itself.
         expect(meter.contrast).toBeGreaterThanOrEqual(1.12);
