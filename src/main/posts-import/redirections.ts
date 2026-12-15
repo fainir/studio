@@ -11,7 +11,7 @@ import type { MigrationUrlTarget, WordpressMigrationUrl } from '@shared/wordpres
 import { validateOperation, type Op } from '@shared/ops';
 import { addressKey } from '@shared/routes';
 import { createTracer, type RedirectTrace } from '@shared/redirects';
-import { entryRoute, findEntry, isDraftEntry } from '@shared/collections';
+import { collectionRouteOwner, entryRoute, findEntry, isDraftEntry } from '@shared/collections';
 import { isDraftPage } from '@engine/published-state';
 import { redirectAdd } from '@engine/apply-redirects';
 import { MAX_IMPORT_REDIRECTS, homeOf, keptAddress, oldUrlsOf, outside, type PostImportPlan } from './plan';
@@ -62,10 +62,11 @@ export function redirectionOffers(
   const home = (plan.source.siteKey && homeOf(plan.source.siteKey)) || '';
   const trace = createTracer(after);
   const brought = new Set([...old.values()].flatMap((x) => (!x ? [] : 'pageId' in x ? [x.pageId] : [x.entryId])));
-  /** Where the collections it brought posts to are: no other's archives stand for the old site's. */
-  const blogs = Object.values(after.collections)
-    .filter((c) => Object.keys(c.entries).some((id) => brought.has(id)))
-    .map((c) => addressKey(c.settings.route));
+  /** Whether the archive at `to` is of a collection it brought posts to: no other's stands for the old site's. */
+  const ours = (to: string) => {
+    const id = collectionRouteOwner(after, to)?.collectionId;
+    return !!id && Object.keys(after.collections[id].entries).some((entry) => brought.has(entry));
+  };
   const count = (s: ProjectState) => s.site.redirects?.length ?? 0;
   let room = MAX_IMPORT_REDIRECTS - Math.max(0, count(after) - count(before));
   // Each rule sees those before it added, and nothing else of the project is ever changed.
@@ -100,7 +101,6 @@ export function redirectionOffers(
     const at = keptAddress(mount, path);
     const t = at === null ? null : trace(at);
     const end = t && endOf(t);
-    const ours = (to: string) => blogs.some((route) => addressKey(to).startsWith(route));
     if (end && ('to' in end ? ours(end.to) : brought.has('pageId' in end ? end.pageId : end.entryId))) return end;
     return { reason: `It leads to ${shownAddress(path)}, which is not a page or post of this import.` };
   };

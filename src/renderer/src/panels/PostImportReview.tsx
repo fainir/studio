@@ -2411,7 +2411,7 @@ export function PostImportReviewModal({
                 {addressesDone || toStarter || cannot || unverified || guessedCount ? '. ' : ''}
                 {redirectCount > 0
                   ? redirectsOnly
-                    ? `Visitors to each go on to where it leads here${toRedirect.some((r) => r.pending) ? ', once that is published' : ''}.`
+                    ? `Visitors to each go on to where it leads here${toRedirect.some((r) => r.pending) ? ', or will once that is published' : ''}.`
                     : `Added ${plural(redirectCount, 'redirect', 'redirects')} for those that moved${guessedCount ? ' and those unverified' : ''}${toRedirect.length ? `, with the old site’s own` : ''}.`
                   : ''}
               </span>

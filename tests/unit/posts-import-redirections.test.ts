@@ -270,7 +270,7 @@ describe('the Redirection rules of a WordPress database (#6157)', () => {
     expect((await sourceOf(again)).redirections).toEqual(site.redirections);
   });
 
-  it('follows a long chain past many patterns without asking each again', () => {
+  it('follows a long chain past many patterns, before or after them', () => {
     const rows = Array.from({ length: MAX_REDIRECTIONS }, (_, i) => ({
       id: String(i + 1),
       url: i % 2 ? `/r${i}/` : `^/p${i}/`,
@@ -282,18 +282,27 @@ describe('the Redirection rules of a WordPress database (#6157)', () => {
       matchType: 'url'
     }));
     expect(sourceRedirections(rows, ['https://quay.example'])[1].end).toBe('/book/');
+    const after = rows.map((r) => ({ ...r, position: r.regex ? r.position + MAX_REDIRECTIONS : r.position }));
+    expect(sourceRedirections(after, ['https://quay.example'])[0].end).toBe('/book/');
   }, 30_000);
 
   it('never takes another collection’s archive for what the old site had, and says which sample page is in the way', async () => {
     const state = starter();
     const site = await siteOf([
       { url: '/old-index/', to: '/works/' },
+      { url: '/nested-index/', to: '/blog/works/' },
+      { url: '/news/', to: '/blog/' },
       { url: '/sample/', to: '/book/' }
     ]);
     const home = state.pages[state.site.homePageId];
     state.pages.pg_sample = { ...home, id: 'pg_sample', title: 'Sample', route: '/sample/' };
     const [posts] = Object.values((await imported(site)).after.collections);
     state.collections.works = { ...posts, settings: { ...posts.settings, id: 'works', name: 'Works', route: '/works/' }, entries: {} };
+    state.collections.nested = {
+      ...posts,
+      settings: { ...posts.settings, id: 'nested', name: 'Nested', route: '/blog/works/' },
+      entries: {}
+    };
     const plan = planPostImport(state, await sourceOf(site), '2026-12-14');
     const said = (leaving?: string[]) => {
       let offers: RedirectionOffer[] = [];
@@ -306,6 +315,9 @@ describe('the Redirection rules of a WordPress database (#6157)', () => {
     };
     expect(said()).toEqual({
       '/old-index/': 'It leads to /works/, which is not a page or post of this import.',
+      '/nested-index/': 'It leads to /blog/works/, which is not a page or post of this import.',
+      // The blog's own index, with the post the import brought.
+      '/news/': undefined,
       '/sample/': 'The page “Sample” has this address.'
     });
     expect(said(['pg_sample'])['/sample/']).toBe('The sample page “Sample” has this address until it is removed.');
@@ -379,7 +391,10 @@ describe('the order the plugin asks its rules in', () => {
     ['^\\/shop\\/', '/shop/x/', true],
     ['^/(en|fr)/', '/de/', true],
     ['^/caf%C3%A9/', '/café/', true],
-    ['^/caf%C3%A9/', '/cafe/', false],
+    ['^/caf%C3%A9/', '/care/', false],
+    ['^/j\u00f3.*', '/jo\u0327\u0301/', true],
+    ['^/offers/100%-off/', '/old/', false],
+    ['^/offers/100%-off/', '/offers/100%-off/', true],
     ['^/cafe.*', '/cafe\u0301/', true],
     ['^/old%3F/', '/ol/', true],
     ['^/%E9/', '/zzz/', true],
