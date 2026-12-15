@@ -114,6 +114,22 @@ export function forgetPressOnHeading(opening: string) {
 }
 
 /**
+ * How far an opening has come in learning how text is typed into on the page (#6366). The heading's first edit begins
+ * from one press (or from Get started), which no other text does once it ends: from then a press that only
+ * selects text says how to type in it, until the author has begun an edit the way every text takes (`learnt`).
+ */
+let typing: { opening: string; learnt: boolean } | null = null;
+
+/** The page has begun an edit in `opening`: the new site's heading, begun for the author, or one they asked for. */
+export function noteTypingBegun(opening: string, how: 'begun-for-them' | 'asked') {
+  if (how === 'asked') typing = { opening, learnt: true };
+  else if (typing?.opening !== opening) typing = { opening, learnt: false };
+}
+
+/** Whether text selected in `opening` says how to type in it. */
+export const teachesTyping = (opening: string): boolean => typing?.opening === opening && !typing.learnt;
+
+/**
  * Get started's request for an edit of the heading on the canvas: the opening it was made in, the heading's section or
  * element (selected as it is made), its marked text when a code section shows it, and what to do instead (its field
  * in the Inspector) when the canvas cannot begin one.
