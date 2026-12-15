@@ -116,7 +116,7 @@ import { libraryVideos, videoFacts, videoName, type VideoSize } from '../lib/vid
 import { audioFacts, audioName, libraryAudio } from '../lib/audio';
 import { assetUrl } from '@shared/model';
 import { altNotes } from '../lib/alt-review';
-import { downloadLinksNow, mediaUsesPhrase, type MediaUses } from '@shared/media-uses';
+import { linksNow, mediaUsesPhrase, type MediaUses } from '@shared/media-uses';
 import { imageUseRows, type ImageUseRow, type PlaceLabel, type UseField } from '../lib/asset-uses';
 import { reviewAltField, reviewAltHeld } from '../lib/alt-targets';
 import { AltRowWriter, type RowAltWriter } from '../components/AltRowWriter';
@@ -385,15 +385,15 @@ const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** "1 time", "2 times". */
 const timesUsed = (n: number) => `${n} time${n === 1 ? '' : 's'}`;
 
-/** A video's or a recording's uses as its own: "its player", "its players and download link" (#5986). */
+/** A video's or a recording's uses as its own: "its player", "its players and link" (#5986). */
 function itsUses({ players, links }: MediaUses): string {
   const played = players ? `player${players === 1 ? '' : 's'}` : '';
-  const linked = links ? `download link${links === 1 ? '' : 's'}` : '';
+  const linked = links ? `link${links === 1 ? '' : 's'}` : '';
   return `its ${played && linked ? `${played} and ${linked}` : played || linked}`;
 }
 
 /**
- * What a video's or a recording's row says once a link downloads it (#5986): its players and its links are named for
+ * What a video's or a recording's row says once a link goes to it (#5986): its players and its links are named for
  * what they are, and replacing the file changes both. With players only, each kind keeps its own words.
  */
 function linkedMediaWords(noun: 'video' | 'recording', uses: MediaUses) {
@@ -404,11 +404,10 @@ function linkedMediaWords(noun: 'video' | 'recording', uses: MediaUses) {
     replaced: players
       ? `${mediaUsesPhrase(uses)} use the new file.`
       : links === 1
-        ? 'Its download link downloads the new file.'
-        : `All ${links} download links download the new file.`,
-    moveTo: `Use another ${noun} in ${players ? mediaUsesPhrase(uses) : links === 1 ? 'its download link' : `all ${links} download links`}`,
-    moved: (from: string, to: string) =>
-      players ? `${to} replaced ${from} in ${mediaUsesPhrase(uses)}.` : downloadLinksNow(links, from, to),
+        ? 'Its link goes to the new file.'
+        : `All ${links} links go to the new file.`,
+    moveTo: `Use another ${noun} in ${players ? mediaUsesPhrase(uses) : links === 1 ? 'its link' : `all ${links} links`}`,
+    moved: (from: string, to: string) => (players ? `${to} replaced ${from} in ${mediaUsesPhrase(uses)}.` : linksNow(links, from, to)),
     noMove: (name: string) => `${name} has a missing file, so it can’t be used there instead.`,
     keep: (others: boolean, editable: boolean) => {
       if (others) return `To remove this ${noun}, replace it in ${itsUses(uses)}${editable ? `, or change ${it} above` : ''} first.`;
@@ -438,7 +437,7 @@ export const FILE_WORDS = {
     howOften: ({ links }: MediaUses) => timesUsed(links),
     inPlace: ({ links }: MediaUses, _file: MediaUses) => (links > 1 ? `${links} links` : ''),
     restore: ({ links }: MediaUses) => (links === 1 ? 'restore its link' : 'restore its links'),
-    replaced: ({ links }: MediaUses) => (links === 1 ? 'Its link downloads the new file.' : `All ${links} links download the new file.`),
+    replaced: ({ links }: MediaUses) => (links === 1 ? 'Its link goes to the new file.' : `All ${links} links go to the new file.`),
     moveTo: ({ links }: MediaUses) => (links === 1 ? 'Move its link to' : `Move all ${links} links to`),
     move: 'Move',
     moveStep: (name: string) => `Move links from ${name}`,
@@ -545,12 +544,12 @@ export const FILE_WORDS = {
 } as const;
 
 /**
- * What one row of a video's or a recording's places says it holds: once a link downloads the file, each row says
- * whether it is a player or a download link; while only players use it, how many times when more than one.
+ * What one row of a video's or a recording's places says it holds: once a link goes to the file, each row says
+ * whether it is a player or a link; while only players use it, how many times when more than one.
  */
 function placeUses(place: MediaUses, file: MediaUses): string {
   if (!file.links) return place.players > 1 ? timesUsed(place.players) : '';
-  if (place.players + place.links === 1) return place.links ? 'Download link' : 'Player';
+  if (place.players + place.links === 1) return place.links ? 'Link' : 'Player';
   return mediaUsesPhrase(place);
 }
 
@@ -618,7 +617,7 @@ function FileList({
   const EmptyIcon = video ? FileVideo : kind === 'audio' ? AudioLines : FileText;
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // Which of a video's or a recording's uses are players and which download links: a document is only ever linked.
+  // Which of a video's or a recording's uses are players and which links: a document is only ever linked.
   const counts = useMemo(() => (kind === 'document' ? null : mediaUseCounts(state)), [kind, state]);
   const usesOf = (id: string): MediaUses => (counts ? (counts.get(id) ?? { players: 0, links: 0 }) : { players: 0, links: usage[id] ?? 0 });
   // Where each document's links would move to, chosen before Move links.
@@ -868,7 +867,7 @@ function FileList({
                           {/* Keeping one download while changing what plays is done place by place (#5986). */}
                           {uses.players > 0 && uses.links > 0 && editable && (
                             <p className="asset-why">
-                              This changes what plays and what downloads. To change only one of them, open it from the list above.
+                              This changes what plays and where its links go. To change only one of them, open it from the list above.
                             </p>
                           )}
                         </div>
