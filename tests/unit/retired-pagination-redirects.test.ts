@@ -187,4 +187,12 @@ describe('a later page the archive no longer has', () => {
     const gone = run(s, perPage(12), add('/journal/author/ana/page/2/', '/journal/author/sam/'));
     expect(traceRedirect(gone, '/journal/page/9/')?.end.kind).toBe('missing');
   });
+
+  it('stays the collection’s when sent elsewhere in its archive after a move, so the collection can move back', () => {
+    const moved = run(journal(), perPage(12), add('/journal/page/2/', '/journal/'), move('/notes/'));
+    const retargeted = run(moved, { type: 'redirect.update', from: '/journal/page/2/', to: '/notes/author/ana/' } as EditOperation);
+    expect(retargeted.site.redirects).toEqual([{ from: '/journal/page/2/', custom: true, to: '/notes/author/ana/', archiveOf: 'posts' }]);
+    const back = run(retargeted, move('/journal/'));
+    expect(sent(back)).toMatchObject({ '/journal/page/2/': '/journal/author/ana/' });
+  });
 });

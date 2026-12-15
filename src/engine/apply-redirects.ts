@@ -15,7 +15,6 @@ import {
   destinationPath,
   destinationProblem,
   oldUrlOnSite,
-  isParkedRedirect,
   libraryFileAt,
   oldAddressNamed,
   redirectRecord,
@@ -428,8 +427,9 @@ export function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>, e
   if (ownFolder && target.to !== undefined && (was.to === undefined || redirectTargetKey(target.to) !== redirectTargetKey(was.to)))
     refuseAuthorPage(state, state.collections[owner.collectionId], was.from, target.to);
   const sameArchivePage = target.to !== undefined && was.to !== undefined && redirectTargetKey(target.to) === redirectTargetKey(was.to);
-  // One set aside is in no folder now: it stays the collection's while it leads to that collection's archive.
-  const asideIn = isParkedRedirect(was) && was.archiveOf !== undefined ? own(state.collections, was.archiveOf) : undefined;
+  // One set aside, or left outside the collection's folders by a move (#6384), stays the collection's while it leads to
+  // that collection's archive, so a move back takes it along.
+  const asideIn = was.archiveOf !== undefined ? own(state.collections, was.archiveOf) : undefined;
   const ownAside = !!asideIn && target.to !== undefined && isArchiveAddressOf(asideIn, splitRedirectTarget(target.to).path);
   const archiveOf =
     was.archiveOf !== undefined && target.to !== undefined && (sameArchivePage || ownFolder || ownAside)
