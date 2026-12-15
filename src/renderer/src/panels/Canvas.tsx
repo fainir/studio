@@ -21,6 +21,7 @@ import {
   ExternalLink,
   GripVertical,
   Image,
+  Info,
   Pencil,
   Plus,
   Sparkles,
@@ -115,6 +116,7 @@ import {
   savingProblems,
   slotOfKey,
   treeListSpec,
+  type Closed,
   type DropList,
   type ListSpec,
   type Measured,
@@ -874,6 +876,7 @@ export function Canvas() {
     outline: Rect | null;
     label: string;
     refused: string | null;
+    closed?: Closed;
     surfaces: SlotSurface[];
     clip?: EdgeView | null;
   } | null>(null);
@@ -973,6 +976,7 @@ export function Canvas() {
     list: Rect | null;
     label: string;
     refused: string | null;
+    closed?: Closed;
     surfaces: SlotSurface[];
     clip: EdgeView | null;
   } | null>(null);
@@ -4063,6 +4067,7 @@ export function Canvas() {
               refused: t.refused,
               line: t.line,
               outline: t.outline,
+              closed: t.closed,
               label: t.refused ? `Can’t place ${drag.name} here` : t.where ? `${drag.name} ${whereText(t.where)}` : null
             }
           );
@@ -4107,7 +4112,7 @@ export function Canvas() {
         y: number,
         scale: number,
         point: { x: number; y: number }
-      ) => { at: A | null; refused: string | null; line: Rect | null; outline: Rect | null; label: string | null } | null;
+      ) => { at: A | null; refused: string | null; line: Rect | null; outline: Rect | null; closed?: Closed; label: string | null } | null;
       drop: (at: A) => void;
       refuse: (why: string) => void;
       unanswered: () => void;
@@ -4153,6 +4158,7 @@ export function Canvas() {
       aim = { at: null, refused: null, over };
       let line: Rect | null = null;
       let outline: Rect | null = null;
+      let closed: Closed | undefined;
       let label = d.idle(over);
       // Off the page, a row of Layers' tree under the pointer names the place; anywhere else, it lets go of its rows.
       const inTree = !over && tree ? (insertTreeTarget()?.aim(point, tree) ?? null) : null;
@@ -4174,6 +4180,7 @@ export function Canvas() {
           aim = { at: t.at, refused: t.refused, over };
           outline = t.outline;
           line = t.line;
+          closed = t.closed;
           label = t.label ?? label;
         }
       }
@@ -4193,6 +4200,7 @@ export function Canvas() {
         outline,
         label,
         refused: aim.refused,
+        ...(closed ? { closed } : {}),
         surfaces: lists && !pageGone ? surfaces : [],
         clip
       };
@@ -4736,6 +4744,7 @@ export function Canvas() {
         list: ins?.outline ?? null,
         label,
         refused,
+        closed: ins?.closed,
         surfaces,
         clip
       });
@@ -5469,6 +5478,7 @@ export function Canvas() {
       outline: imageDrop.list,
       line: imageDrop.line,
       refused: imageDrop.refused,
+      closed: imageDrop.closed,
       surfaces: imageDrop.surfaces,
       clip: imageDrop.clip
     });
@@ -6407,6 +6417,21 @@ export function Canvas() {
                       <Ban aria-hidden="true" />
                       <span>{between.refused}</span>
                     </div>
+                  );
+                })()}
+              {between?.closed &&
+                (() => {
+                  // Aimed inside a section that takes nothing new: the section, and why the line is outside it (#6365).
+                  const { box, why } = between.closed;
+                  const r = reasonAt(toBox(box), why, between.clip);
+                  return (
+                    <>
+                      <div className="ov-box ov-drop-closed" style={toBox(box)} />
+                      <div className={`ov-drop-reason closed ${r.edge}`} style={r.style} data-testid="insert-drop-closed">
+                        <Info aria-hidden="true" />
+                        <span>{why}</span>
+                      </div>
+                    </>
                   );
                 })()}
               {imageDrop?.outline && (

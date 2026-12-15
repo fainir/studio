@@ -68,6 +68,7 @@ import {
 import { patternsOffered } from '../lib/theme-content';
 import { canDuplicate } from '../lib/duplicate-component';
 import {
+  besideClosed,
   elementWhere,
   nodeLabel,
   placeRefusal,
@@ -1050,9 +1051,13 @@ const afterComma = (t: string) => (/^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + 
 /** The name an inserted item is called by in history and the confirmation: "Centered hero (Dark)". */
 const fullName = (it: Item) => (it.variant ? `${it.name} (${it.variant.option})` : it.name);
 
-/** One line of the destination strip: an item in bold, what happens, and the place in bold. */
-type Line = { name?: string; verb: string; target?: string; full?: string };
-const lineText = (l: Line) => l.full ?? [l.name, l.verb, l.target].filter(Boolean).join(' ');
+/** One line of the destination strip: an item in bold, what happens, and the place in bold. `why`: why it goes beside
+ *  the selected section rather than inside it (see besideClosed), which the row itself says short of its name, since the
+ *  place above it names the section. */
+type Line = { name?: string; verb: string; target?: string; full?: string; why?: string | null };
+const lineText = (l: Line) => withWhy(l.full ?? [l.name, l.verb, l.target].filter(Boolean).join(' '), l.why);
+/** A place in words, then why it is there, as sentences of their own. */
+const withWhy = (text: string, why: string | null | undefined) => (why ? `${text}. ${why}.` : text);
 /** A placement on a row of its own, compact: "New section after", "After", "Inside", "At the end of". */
 const placeLead = (lead: string) => {
   const short = lead.replace(/^in a new section /, 'new section ');
@@ -1079,11 +1084,13 @@ function LineText({ line, row }: { line: Line; row?: boolean }) {
           <b>{line.name}</b>
         </span>
         <Placement verb={line.verb} target={line.target} />
+        {line.why && <span className="why">No place for it inside</span>}
       </>
     );
   return (
     <>
       {line.verb} {line.target && <b>{line.target}</b>}
+      {line.why && <span className="why">No place for them inside</span>}
     </>
   );
 }
@@ -1936,6 +1943,8 @@ export function InsertPanel() {
     return p;
   };
   const whereOf = (it: Item): Where => planOf(it).where;
+  /** Why an item goes after the selected section rather than inside it: one with no place for anything new (#6365). */
+  const whyOf = (it: Item) => besideClosed(st, planOf(it).at, planOf(it).role, slotTarget ? null : selection);
   /** Whether an element or block goes somewhere other than its group's line says (see specPlace). */
   const ownPlace = (it: Item) =>
     (it.kind === 'element' || it.kind === 'block') && it.spec.primitive !== 'slot' && planOf(it).at !== elementAt;
@@ -1966,6 +1975,18 @@ export function InsertPanel() {
   const blocksShown = sections.filter((it) => it.kind === 'block');
   const blockTo = blocksShown.length ? groupWhere(blocksShown.map(whereOf)) : elementTo;
   const where: Record<Kind, Where> = { section: sectionTo, block: blockTo, element: elementTo, component: componentTo, saved: savedTo };
+  const groupWhy = (items: Item[]) => {
+    const first = items.length ? whyOf(items[0]) : null;
+    return items.every((it) => whyOf(it) === first) ? first : null;
+  };
+  const elementWhy = besideClosed(st, elementAt, 'element', slotTarget ? null : selection);
+  const why: Record<Kind, string | null> = {
+    section: null,
+    block: blocksShown.length ? groupWhy(blocksShown) : elementWhy,
+    element: elementWhy,
+    component: groupWhy(mine),
+    saved: groupWhy(savedItems)
+  };
   /** Whether an element or block says where it goes itself: its place moved, or its group has no one place to say. */
   const ownLine = (it: Item) =>
     ownPlace(it) || ((it.kind === 'element' || it.kind === 'block') && it.spec.primitive !== 'slot' && !where[it.kind]);
@@ -2708,7 +2729,8 @@ export function InsertPanel() {
                       name: fullName(aimItem),
                       verb: placeLead(aimTo.lead),
                       target: placeText(aimTo),
-                      full: `${fullName(aimItem)} goes ${aimTo.lead} ${placeText(aimTo)}`
+                      full: `${fullName(aimItem)} goes ${aimTo.lead} ${placeText(aimTo)}`,
+                      why: whyOf(aimItem)
                     }
                   : aimItem?.spec.primitive === 'slot'
                     ? { verb: SLOT_NO_PLACE }
@@ -2718,7 +2740,11 @@ export function InsertPanel() {
                         ? { verb: `Slots go ${slotsTo.lead}`, target: placeText(slotsTo) }
                         : { verb: SLOT_NO_PLACE }
                       : where[fallback]
-                        ? { verb: `${KIND_SUBJECT[fallback]} ${where[fallback]!.lead}`, target: placeText(where[fallback]!) }
+                        ? {
+                            verb: `${KIND_SUBJECT[fallback]} ${where[fallback]!.lead}`,
+                            target: placeText(where[fallback]!),
+                            why: why[fallback]
+                          }
                         : (fallback === 'component' && mine.length > 0) || (fallback === 'saved' && savedItems.length > 0)
                           ? // A library whose components go to different places has no one answer: each says its own.
                             { verb: 'Point to a component to see where it goes' }
@@ -3273,7 +3299,7 @@ export function InsertPanel() {
                 'aria-label':
                   codeActive || !aimItem || !aimTo
                     ? 'Open the code editor for a new component'
-                    : `Add ${fullName(aimItem)} ${aimTo.lead} ${placeText(aimTo)}`,
+                    : withWhy(`Add ${fullName(aimItem)} ${aimTo.lead} ${placeText(aimTo)}`, whyOf(aimItem)),
                 onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
                 // As Enter does: a result scrolled out of view is shown first, and the next click adds it.
                 onClick: () => revealAimed() || addAimed()
@@ -3282,7 +3308,7 @@ export function InsertPanel() {
         >
           {line.verb === REFUSED_LINE ? <Ban aria-hidden="true" /> : (line.verb || line.name) && <CornerDownRight aria-hidden="true" />}
           <Tooltip side="right" label={lineText(line) || undefined} clipped>
-            <span className={`txt${next || line.name ? ' split' : ''}`}>
+            <span className={`txt${next || line.name ? ' split' : ''}${line.why && !next ? ' reasoned' : ''}`}>
               <LineText line={line} row={next} />
             </span>
           </Tooltip>
@@ -3303,14 +3329,14 @@ export function InsertPanel() {
       </p>
       {(['section', 'block', 'element'] as const).map((k) => (
         <span key={k} id={`${id}-to-${k}`} hidden>
-          {where[k] ? `${KIND_SUBJECT[k]} ${where[k]!.lead} ${placeText(where[k]!)}` : ''}
+          {where[k] ? withWhy(`${KIND_SUBJECT[k]} ${where[k]!.lead} ${placeText(where[k]!)}`, why[k]) : ''}
         </span>
       ))}
       {[...mine, ...savedItems, ...slotItems, ...elements.filter(ownLine), ...allSections.filter(ownLine)].map((it) => {
         const w = whereOf(it);
         return (
           <span key={it.key} id={`${id}-to-${it.key}`} hidden>
-            {w ? `Goes ${w.lead} ${placeText(w)}` : it.spec.primitive === 'slot' ? SLOT_NO_PLACE : ''}
+            {w ? withWhy(`Goes ${w.lead} ${placeText(w)}`, whyOf(it)) : it.spec.primitive === 'slot' ? SLOT_NO_PLACE : ''}
           </span>
         );
       })}
