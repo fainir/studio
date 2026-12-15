@@ -89,6 +89,15 @@
  *   that measurement on. Each form the website sends is a SubmitForm event named by the form. On a site that asks for
  *   consent, the visitor's yes is granted to it once it loads, and a withdrawal revokes it (`revokeConsent`) before the
  *   page reloads.
+ * - LinkedIn Insight Tag (#5788): LinkedIn's base code (lintrk) with the partner ID, loading
+ *   https://snap.licdn.com/li.lms-analytics/insight.min.js, as https://www.linkedin.com/help/lms/answer/a418880
+ *   describes, without its <noscript> image, which would report a visit before any consent. It is advertising. Its code
+ *   follows page changes made without a reload itself (traced in a browser, December 2026: one PAGE_VISIT for each new
+ *   address, by push, Back or anchor, none for the same address replaced; LinkedIn calls it Website Actions,
+ *   https://www.linkedin.com/help/lms/answer/a1377941), so a lintrk call for each page would report it twice. It records
+ *   clicks itself too, by the words on what was clicked, never what is typed. Each form the website sends is the
+ *   conversion its conversion ID names, when it has one. LinkedIn has no call to take consent back: a withdrawal quiets
+ *   the tag, clears what it kept on the site, and reloads the page without it.
  *
  * While the site asks visitors for consent, every integration waits for theirs, cookieless ones included.
  *
@@ -96,7 +105,7 @@
  * GoatCounter follows that itself; one that counts only the page a visitor first opens asks to hear of each page after it
  * (Integration.pageChanges), and the website's layout then tells it (PAGE_CHANGE_EVENT).
  *
- * Every one but Cloudflare's (and Google Ads' without a conversion label) also counts the forms the website sends (#3613): `formEvent` is its call for one, which
+ * Every one but Cloudflare's (and Google Ads' without a conversion label, or LinkedIn's without a conversion ID) also counts the forms the website sends (#3613): `formEvent` is its call for one, which
  * the published head's listener makes (generator/form-events.ts). Every one but Cloudflare's and Google Ads' counts
  * clicks on the links an author chose too (#3614): `event` is its call for one, which the published head's click
  * listener makes (generator/link-events.ts). Google Ads records only its conversion, so it has none.
@@ -125,7 +134,8 @@ export const INTEGRATION_IDS = [
   'datafast',
   'cabin',
   'pinterestTag',
-  'tiktokPixel'
+  'tiktokPixel',
+  'linkedinInsight'
 ] as const;
 export type IntegrationId = (typeof INTEGRATION_IDS)[number];
 
@@ -766,6 +776,68 @@ const TIKTOK_QUEUE = `const w = window, t = 'ttq';
  * session and its count): a withdrawal clears them.
  */
 const TIKTOK_STORAGE = ['tt_appInfo', 'tt_sessionId', 'tt_pixel_session_index'];
+/** Where the LinkedIn Insight Tag's code is served from. */
+export const LINKEDIN_SCRIPT = 'https://snap.licdn.com/li.lms-analytics/insight.min.js';
+/** Where the LinkedIn Insight Tag reports: page loads and conversions (/collect), page visits and clicks (/wa/). */
+const LINKEDIN_REPORTS = ['https://px.ads.linkedin.com'];
+/** A LinkedIn partner ID: a number, which its code reads as one. */
+const LINKEDIN_PARTNER_ID = /^[1-9][0-9]{1,11}$/;
+/** A LinkedIn conversion ID: a number, short enough that a script holds it exactly. */
+const LINKEDIN_CONVERSION_ID = /^[1-9][0-9]{0,14}$/;
+/** Room for the tag's whole base code and a conversion's event code pasted for an ID, which is kept as the ID alone. */
+const LINKEDIN_PASTE_MAX = 4000;
+/** An escape that could spell a digit of an ID no candidate shows: a paste holding one is kept as typed. */
+const LINKEDIN_ESCAPES = /%[0-9a-f]{2}|&#|\\[xu0-9]/i;
+/**
+ * An ID given by anything but a number right there (a tag manager's {{variable}}, a script's own, a comment before it),
+ * where a partner ID is set, added to the page's IDs or in the <noscript> image's address, or where a conversion is named:
+ * the live ID may not be one the paste shows, so none is taken. The base code's own push(_linkedin_partner_id) names the
+ * ID set above it.
+ */
+const LINKEDIN_UNNAMED = [
+  /_linkedin_partner_id\b(?!\s*=\s*(['"]?)[0-9]+\1[^\S\r\n]*(?:[;,<\r\n]|\/[/*]|$))(?!\s*\))/,
+  /_linkedin_data_partner_ids\s*\.\s*push\b(?!\s*\(\s*(?:(?:window\s*\.\s*)?_linkedin_partner_id|(['"]?)[0-9]+\1)\s*\))/,
+  /[?&](?:amp;)?pid=(?![0-9]+(?![\w{]))/,
+  /\bconversion_id\b(?!['"]?\s*:\s*(['"]?)[0-9]+\1\s*[,}])/
+];
+/** Every partner ID a paste names: set, added to the page's IDs, or in the <noscript> image's address. */
+const LINKEDIN_PARTNERS =
+  /_linkedin_partner_id\s*=\s*['"]?([0-9]+)|_linkedin_data_partner_ids\s*\.\s*push\s*\(\s*['"]?([0-9]+)|[?&](?:amp;)?pid=([0-9]+)/g;
+/** Every conversion ID a paste names, in a lintrk('track', { conversion_id: … }) call. */
+const LINKEDIN_CONVERSIONS = /\bconversion_id['"]?\s*:\s*['"]?([0-9]+)/g;
+/**
+ * The IDs in LinkedIn's code pasted whole: its base code's partner ID, a conversion's event code's, or both from the two
+ * together; null when it names none. No other number stands in that code, so one that stands anywhere else (an ID left in
+ * a comment, or behind one) leaves it unclear which is meant. That is never guessed, and neither is which of two IDs of a
+ * kind: such a paste gives nothing, not even the ID of the other kind.
+ */
+function linkedinCode(v: unknown): { partnerId?: string; conversionId?: string } | null {
+  const t = trimmed(v);
+  if (t.length > LINKEDIN_PASTE_MAX || LINKEDIN_ESCAPES.test(t) || LINKEDIN_UNNAMED.some((r) => r.test(t))) return null;
+  const partners = new Set([...t.matchAll(LINKEDIN_PARTNERS)].map((m) => m[1] ?? m[2] ?? m[3]));
+  const conversions = new Set([...t.matchAll(LINKEDIN_CONVERSIONS)].map((m) => m[1]));
+  const numbers = t.match(/(?<![\w.])[0-9]{2,}(?![\w.])/g) ?? [];
+  if (partners.size > 1 || conversions.size > 1 || numbers.some((n) => !partners.has(n) && !conversions.has(n))) return null;
+  const [partnerId] = partners;
+  const [conversionId] = conversions;
+  return partnerId || conversionId ? { ...(partnerId && { partnerId }), ...(conversionId && { conversionId }) } : null;
+}
+/** What LinkedIn's code pasted for one of its settings gives the other, when it names both. */
+const linkedinFills =
+  (key: 'partnerId' | 'conversionId') =>
+  (v: unknown): Record<string, string> | null => {
+    const { partnerId, conversionId } = linkedinCode(v) ?? {};
+    return partnerId && conversionId ? (key === 'partnerId' ? { conversionId } : { partnerId }) : null;
+  };
+/**
+ * LinkedIn's queue, as its base code makes it (https://www.linkedin.com/help/lms/answer/a418880): the page's partner IDs
+ * where its code reads them, and each lintrk call waiting on `q` until that code has loaded, which then takes them in
+ * order and puts its own lintrk in its place.
+ */
+const linkedinQueue = (partnerId: string): string =>
+  `window._linkedin_partner_id = '${partnerId}';\nwindow._linkedin_data_partner_ids = window._linkedin_data_partner_ids || [];\nwindow._linkedin_data_partner_ids.push(window._linkedin_partner_id);\nif (!window.lintrk) {\n\twindow.lintrk = function (a, b) { window.lintrk.q.push([a, b]); };\n\twindow.lintrk.q = [];\n}`;
+/** What the LinkedIn Insight Tag's code keeps in local storage: the browser's ID, and an email address hashed if a script gave it one. */
+const LINKEDIN_STORAGE = ['li_adsId', 'li_hem'];
 /** gtag.js, and where Google Analytics reports visits. */
 export const GTAG_SCRIPT = 'https://www.googletagmanager.com/gtag/js';
 /** Google's Consent Mode v2 signals: what a visitor's choice says about Google's storage and its use for advertising. */
@@ -2108,6 +2180,96 @@ export const INTEGRATIONS: readonly Integration[] = [
       ready: 'window.ttq?.track',
       send: "(form) => window.ttq.track('SubmitForm', { description: form })"
     })
+  },
+  {
+    id: 'linkedinInsight',
+    name: 'LinkedIn Insight Tag',
+    category: 'advertising',
+    rank: 5,
+    terms: ['LinkedIn', 'lintrk', 'B2B', 'ads', 'advertising', 'conversion tracking', 'conversions', 'retargeting', 'pixel', 'cookies'],
+    summary:
+      'Records the pages visitors see, what they click and, if you choose, the forms they send for your LinkedIn ads, so LinkedIn can measure and optimize them. Sets cookies for advertising.',
+    links: {
+      service: 'https://www.linkedin.com/campaignmanager/',
+      setting: 'https://www.linkedin.com/help/lms/answer/a418880'
+    },
+    setup:
+      'To count the forms visitors send as a conversion, set up an event-specific Insight Tag conversion in LinkedIn Campaign Manager and copy the conversion ID from its code (conversion_id).',
+    // Those LinkedIn's cookie table (https://www.linkedin.com/legal/l/cookie-table) lists on the site's own domain by a
+    // name of its own, and li_adsId, which its code sets where local storage is refused. The rest are on linkedin.com,
+    // out of the page's reach.
+    cookies: /^(?:li_fat_id|li_giant|li_adsId|ln_or|oribi_cookie_test|oribili_user_guid)$/,
+    advertising: true,
+    handover:
+      'it records the pages visitors see and what they click, and can count each form sent as a conversion, for the site’s LinkedIn ads',
+    fields: [
+      {
+        key: 'partnerId',
+        label: 'Partner ID',
+        info: 'The number of your Insight Tag, in LinkedIn Campaign Manager under Measure > Signals manager > Insight Tag: in its code it is _linkedin_partner_id. You can paste the tag’s whole code here.',
+        placeholder: '1234567',
+        max: LINKEDIN_PASTE_MAX,
+        missing: 'Enter the partner ID from your Insight Tag in LinkedIn Campaign Manager.',
+        takesAddress: true,
+        // A conversion is another account's once the partner ID changes.
+        resets: ['conversionId'],
+        // The tag's code pasted with a conversion's event code after it names both.
+        fills: linkedinFills('partnerId'),
+        text: (v) => linkedinCode(v)?.partnerId ?? trimmed(v),
+        problem: (v) =>
+          LINKEDIN_PARTNER_ID.test(v)
+            ? null
+            : 'A LinkedIn partner ID is a number, such as 1234567, from your Insight Tag in LinkedIn Campaign Manager.'
+      },
+      {
+        key: 'conversionId',
+        label: 'Conversion ID',
+        info: 'The number of the conversion each form sent counts as: in its event-specific code it is conversion_id. You can paste that whole code here. Leave it empty to add the tag alone, recording no conversion.',
+        placeholder: '12345678',
+        max: LINKEDIN_PASTE_MAX,
+        optional: true,
+        takesAddress: true,
+        hint: 'Leave it empty to add the tag without sending form conversions.',
+        fills: linkedinFills('conversionId'),
+        text: (v) => linkedinCode(v)?.conversionId ?? trimmed(v),
+        problem: (v) =>
+          LINKEDIN_CONVERSION_ID.test(v)
+            ? null
+            : 'A LinkedIn conversion ID is a number, such as 12345678, from the conversion’s event-specific code (conversion_id).'
+      }
+    ],
+    fillsUpdates: true,
+    facts: (s) => [
+      { value: s.partnerId, name: 'Partner ID' },
+      s.conversionId ? { text: 'Form conversion', value: s.conversionId } : { text: 'Tag only, no form conversions' }
+    ],
+    // The ID is digits alone, so it needs no escaping. LinkedIn's queue first, then its code, as its base code has them,
+    // without its <noscript> image. Its code counts the page it starts on and each page after it by itself.
+    tags: (s) => `<script>${linkedinQueue(s.partnerId)}</script>\n<script async src="${LINKEDIN_SCRIPT}"></script>`,
+    // LinkedIn has no call that takes a yes back, so none is made: the reload is what stops the tag. Until the page has
+    // gone, or where it stays (a reload the page holds up), it is kept from sending more: what waits on the queue is
+    // dropped; its code, if still loading, is moved to a document that runs no scripts; and, as far as its code allows
+    // (settings of its own, which LinkedIn does not document), its reports of pages, clicks and time on the page are off,
+    // the last of which it would send as the page is left. What it kept in local storage is cleared.
+    consent: () => ({
+      denied: `if (Array.isArray(window.lintrk?.q)) window.lintrk.q.length = 0;
+			const inert = document.implementation.createHTMLDocument('');
+			for (const s of document.querySelectorAll('script[src="${LINKEDIN_SCRIPT}"]')) inert.adoptNode(s);
+			const actions = (window.ORIBILI ??= {});
+			actions.scriptInitialized = true;
+			actions.enableDwellTracking = false;
+			try { actions._DEBUG?.disableScript?.(); } catch {}
+			try { for (const key of ${JSON.stringify(LINKEDIN_STORAGE)}) localStorage.removeItem(key); } catch {}`
+    }),
+    origins: [new URL(LINKEDIN_SCRIPT).origin, ...LINKEDIN_REPORTS],
+    // The conversion alone, never the form's name or what was typed, with the tag's callback once it has been sent.
+    formEvent: (s) =>
+      s.conversionId
+        ? {
+            ready: 'window.lintrk',
+            send: `() => new Promise((done) => { const timer = setTimeout(done, 1000); window.lintrk('track', { conversion_id: ${Number(s.conversionId)}, commandCallback: () => (clearTimeout(timer), done()) }); })`
+          }
+        : null
   }
 ];
 

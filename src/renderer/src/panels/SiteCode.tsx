@@ -450,7 +450,8 @@ const MARKS: Readonly<Record<IntegrationId, string>> = {
   datafast: 'DF',
   cabin: 'CB',
   pinterestTag: 'PT',
-  tiktokPixel: 'TT'
+  tiktokPixel: 'TT',
+  linkedinInsight: 'LI'
 };
 
 /**

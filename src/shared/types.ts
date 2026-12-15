@@ -2354,6 +2354,8 @@ export interface SiteIntegrations {
   pinterestTag?: { tagId: string };
   /** The TikTok Pixel, by its 20-character pixel ID, for TikTok ads. */
   tiktokPixel?: { pixelId: string };
+  /** The LinkedIn Insight Tag, by its numeric partner ID, for LinkedIn ads, and the conversion each form sent counts as. */
+  linkedinInsight?: { partnerId: string; conversionId?: string };
 }
 
 /**
