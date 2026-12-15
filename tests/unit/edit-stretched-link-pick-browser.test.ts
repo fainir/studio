@@ -1,0 +1,143 @@
+/**
+ * A card whose title link is stretched over the whole card (`a::after { position: absolute; inset: 0 }`, as a team
+ * grid's profile link and a shop's product title are, #6448) runs the real preview bridge in a real browser frame: the
+ * browser reports the link wherever the card is pressed, picture included. In Edit, a press on the picture picks the
+ * picture, and a double-click there edits no text, while a press on the title's own words still reaches the title.
+ */
+import { existsSync } from 'node:fs';
+import { chromium, type Browser, type Frame, type Page } from 'playwright';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { bridge } from './bridge-script';
+import { inputReachesFrame } from './frame-input';
+
+const browserInstalled = existsSync(chromium.executablePath());
+
+const HOST = 'http://host.test';
+const SITE = 'http://bridge.test';
+const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==';
+/** A code placement's wrapper, as the generator writes it: no box of its own. */
+const code = (node: string, inner: string) =>
+  `<div style="display: contents" data-so-ctx="page:p" data-so-node="${node}" data-so-code="true">${inner}</div>`;
+const FRAME = `<!doctype html><html><head><style>
+body{margin:0}section{padding:10px}
+.card{position:relative;width:300px;padding:10px}
+.card img{display:block;width:300px;height:200px}
+.card h3{margin:10px 0;font:16px/20px sans-serif}
+.stretched::after{content:'';position:absolute;inset:0}
+.cover{position:relative;width:300px;height:200px}
+.cover img{display:block;width:100%;height:100%}
+.cover::after{content:'';position:absolute;inset:0;background:rgb(0 0 0 / 0.2)}
+</style></head><body>
+<main data-so-node="s" data-so-ctx="page:p">
+  <section data-so-node="t" data-so-ctx="page:p">${code(
+    'k',
+    `<article class="card" data-so-part="card"><img data-so-part="photo" src="${PIXEL}" alt="" /><h3 data-so-part="title"><a class="stretched" href="/people/james" data-so-text="name">James Whitlow</a></h3></article>`
+  )}</section>
+  <section data-so-node="c" data-so-ctx="page:p">${code(
+    'q',
+    `<div class="cover" data-so-part="cover"><img data-so-part="image" src="${PIXEL}" alt="" /></div>`
+  )}</section>
+</main><script type="module" src="/bridge.js"></script></body></html>`;
+
+interface Message {
+  type: string;
+  payload: { chain?: { node: string; part?: string }[]; bind?: { node: string; bind: string } };
+}
+
+let browser: Browser;
+let page: Page;
+let frame: Frame;
+
+const messages = () => page.evaluate<Message[]>(`window.seen`);
+/** Everything the bridge has sent so far, once it has all arrived: messages from one frame arrive in order. */
+async function flushed(): Promise<Message[]> {
+  await frame.evaluate(`parent.postMessage({ sessionId: 'so-test', type: 'flushed' }, '*')`);
+  await expect.poll(async () => (await messages()).some((m) => m.type === 'flushed')).toBe(true);
+  return messages();
+}
+/** The middle of the first element matching `selector` in the canvas, in page coordinates. */
+const centreOf = (selector: string) =>
+  frame.evaluate<{ x: number; y: number }>(`(() => {
+    const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  })()`);
+/** Press at the middle of `selector` (a click, a right-click or a double-click): the messages of that type sent. */
+async function pressAt(selector: string, type: 'select' | 'contextmenu' | 'dblclick'): Promise<Message[]> {
+  const at = await centreOf(selector);
+  await page.evaluate(`window.seen = []`);
+  if (type === 'dblclick') await page.mouse.dblclick(at.x, at.y);
+  else await page.mouse.click(at.x, at.y, { button: type === 'contextmenu' ? 'right' : 'left' });
+  return (await flushed()).filter((m) => m.type === type);
+}
+/** What the browser itself finds at the middle of `selector`. */
+const hitAt = (selector: string) =>
+  frame.evaluate<string>(`(() => {
+    const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+    return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.tagName.toLowerCase() ?? '';
+  })()`);
+
+describe.skipIf(!browserInstalled)('picking a picture under a stretched link', () => {
+  beforeAll(async () => {
+    browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
+    page = await browser.newPage({ viewport: { width: 800, height: 900 } });
+    await page.route('**/*', (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin === SITE && url.pathname === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
+      if (url.origin === SITE && url.pathname === '/frame') return route.fulfill({ contentType: 'text/html', body: FRAME });
+      if (url.origin === HOST)
+        return route.fulfill({
+          contentType: 'text/html',
+          body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:700px;height:800px"></iframe></body>`
+        });
+      return route.abort();
+    });
+    await page.addInitScript(
+      `if (location.origin === '${HOST}') { window.seen = []; window.addEventListener('message', (e) => { if (e.data && e.data.sessionId === 'so-test') window.seen.push({ type: e.data.type, payload: e.data.payload }); }); }`
+    );
+    await page.goto(`${HOST}/`);
+    frame = page.frames().find((f) => f.name() === 'so-test')!;
+    await frame.waitForSelector('html[data-so-editing]', { state: 'attached' });
+    await inputReachesFrame(page, frame);
+  }, 30000);
+  afterAll(async () => {
+    await browser?.close();
+  });
+
+  it('is a page where the browser finds the link over the picture', async () => {
+    expect(await hitAt('[data-so-part="photo"]')).toBe('a');
+  });
+
+  it('double-clicking the picture picks the picture and edits no text', async () => {
+    const [dbl] = await pressAt('[data-so-part="photo"]', 'dblclick');
+    expect(dbl?.payload.chain?.[0]).toMatchObject({ node: 'k', part: 'photo' });
+    expect(dbl?.payload.bind).toBeUndefined();
+  });
+
+  it('clicking, hovering and right-clicking the picture name the picture too', async () => {
+    const [select] = await pressAt('[data-so-part="photo"]', 'select');
+    expect(select?.payload.chain?.[0]).toMatchObject({ node: 'k', part: 'photo' });
+    expect(select?.payload.bind).toBeUndefined();
+    // From the other card, so the hover is news.
+    const from = await centreOf('[data-so-part="image"]');
+    await page.mouse.move(from.x, from.y);
+    await page.evaluate(`window.seen = []`);
+    const at = await centreOf('[data-so-part="photo"]');
+    await page.mouse.move(at.x, at.y);
+    const hover = (await flushed()).filter((m) => m.type === 'hover').at(-1);
+    expect(hover?.payload.chain?.[0]).toMatchObject({ node: 'k', part: 'photo' });
+    const [menu] = await pressAt('[data-so-part="photo"]', 'contextmenu');
+    expect(menu?.payload.chain?.[0]).toMatchObject({ node: 'k', part: 'photo' });
+  });
+
+  it("double-clicking the title's own words still edits the title", async () => {
+    const [dbl] = await pressAt('a[data-so-text="name"]', 'dblclick');
+    expect(dbl?.payload.chain?.[0]).toMatchObject({ node: 'k', part: 'title' });
+    expect(dbl?.payload.bind).toMatchObject({ node: 'k', bind: 'name' });
+  });
+
+  it("keeps a layer laid inside an element's own box as that element's", async () => {
+    // A scrim over a cover picture belongs to the cover: a press there picks the cover, as it always has.
+    const [select] = await pressAt('[data-so-part="image"]', 'select');
+    expect(select?.payload.chain?.[0]).toMatchObject({ node: 'q', part: 'cover' });
+  });
+});

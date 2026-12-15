@@ -283,13 +283,34 @@ export function frameAt(target, x, y) {
   }
   return hit || target;
 }
+const CLIENT_RECTS = Element.prototype.getClientRects;
+const CONTAINS = Node.prototype.contains;
 /**
- * What a pointer event in Edit is on (see frameAt). A click with no pointer (Enter or Space on a control, or one the
- * page's own code made) has no point: it is on its target.
+ * What is at (x, y), given the element the browser found there, when that element was found only through a box it
+ * generates past its own (`::before`, `::after`): the element under that layer. A card's title link stretched over the
+ * whole card (`a::after { position: absolute; inset: 0 }`, #6448) is found wherever the card is pressed, its picture
+ * included, so a press on the picture would pick the title and a double-click edit its text. The first element under
+ * the point that is not the found one or around it is what was pressed: the picture. A press on the element's own box
+ * (the title's words), or a layer laid inside it (a scrim over a cover), stays the element's, and where nothing of
+ * another element is under the layer (the card's padding) it is the element's too. Only Edit picks this way: Preview
+ * leaves the press to the page, so the link still opens.
+ */
+function underGenerated(target, x, y) {
+  if (!(target instanceof Element)) return target;
+  const rects = CLIENT_RECTS.call(target);
+  // No box of its own (`display: contents`): nothing it generates can have been found instead of it.
+  if (!rects.length) return target;
+  for (const r of rects) if (x >= r.left && x < r.right && y >= r.top && y < r.bottom) return target;
+  for (const el of document.elementsFromPoint(x, y)) if (!CONTAINS.call(el, target)) return el;
+  return target;
+}
+/**
+ * What a pointer event in Edit is on (see underGenerated and frameAt). A click with no pointer (Enter or Space on a
+ * control, or one the page's own code made) has no point: it is on its target.
  */
 export function eventTarget(e) {
   if (e.type === 'click' && !e.pointerType) return e.target;
-  return frameAt(e.target, e.clientX, e.clientY);
+  return frameAt(underGenerated(e.target, e.clientX, e.clientY), e.clientX, e.clientY);
 }
 /**
  * What the pointer is on, as the editor names it: the innermost marked part of a code placement or editor element
