@@ -4407,15 +4407,28 @@ function guardedImage(source: string, at: number, names: string[]): boolean {
 export function imageShownByCode(def: ComponentDefinition): boolean {
   const source = def.source ?? '';
   const shown = soImageAttr(source);
-  const list = codeImageList(def)?.prop;
-  // Asked in so many words whether it has any: any other question (`images.length > 1`) is the code's own.
-  const any = list ? [`has(${list})`, `${list}.length`, `${list}?.length`, `${list}.length > 0`] : [];
+  // A block's tag quoted in an expression (`{"{/if}"}`) would be read as one: nothing around it is certain.
+  const markup = markupOf(source);
+  if (
+    shown &&
+    [...markup.slice(0, shown.at).matchAll(/\{/g)].some((m) => /\{[#:/]/.test(markup.slice(m.index + 1, closingBrace(markup, m.index))))
+  )
+    return true;
+  // The list itself, under its own name: one the script makes of it may hold anything.
+  const prop = codeImageList(def)?.prop;
+  const list = prop && !new RegExp(`(?:const|let|var)\\s+${prop.replace(/\$/g, '\\$')}\\s*[=:]`).test(source) ? prop : undefined;
+  // Asked in so many words whether it has any, by the site's own `has`: any other question (`images.length > 1`) is the code's own.
+  const has = /import\s*\{(?:[^}]*,)?\s*has\s*(?:,[^}]*)?\}\s*from\s*['"][^'"]*runtime\//.test(source);
+  const any = list ? [...(has ? [`has(${list})`] : []), `${list}.length`, `${list}?.length`, `${list}.length > 0`] : [];
   const settled = (b: MarkupBlock) =>
     b.block === 'key' ||
-    (b.block === 'each' && !!list && b.head.replace(/^#\s*each\s+/, '').split(/\s/)[0] === list) ||
+    (b.block === 'each' && !b.conditions.length && !!list && b.head.replace(/^#\s*each\s+/, '').split(/\s/)[0] === list) ||
     (b.block === 'if' && b.conditions.length === 1 && any.includes(b.conditions[0].trim()));
   return !!shown && !blocksAround(source, shown.at).every(settled);
 }
+
+/** The markup alone, at its own offsets: braces in a script, a stylesheet or a comment open no block. */
+const markupOf = (source: string) => source.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/g, (m) => ' '.repeat(m.length));
 
 /** One open markup block: its opening tag's words, and an `{#if}`'s conditions. */
 interface MarkupBlock {
@@ -4426,16 +4439,15 @@ interface MarkupBlock {
 
 /** The markup blocks open at `at`, outermost first, with the conditions of each `{#if}` up to the branch `at` is in. */
 function blocksAround(source: string, at: number): MarkupBlock[] {
-  // The markup alone, at its own offsets: braces in a script, a stylesheet or a comment open no block.
-  const markup = source.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/g, (m) => ' '.repeat(m.length));
+  const markup = markupOf(source);
   const open: MarkupBlock[] = [];
   for (const m of markup.slice(0, at).matchAll(/\{([#:/])\s*([a-z]+)/g)) {
     const end = closingBrace(markup, m.index);
     const inner = end < 0 ? markup.slice(m.index + 1, at) : markup.slice(m.index + 1, end);
     if (m[1] === '#') open.push({ block: m[2], head: inner, conditions: m[2] === 'if' ? [inner.replace(/^#\s*if\b/, '')] : [] });
     else if (m[1] === '/') open.pop();
-    else if (m[2] === 'else' && open.length && open[open.length - 1].block === 'if')
-      open[open.length - 1].conditions.push(inner.replace(/^:\s*else\b\s*(?:if\b)?/, ''));
+    // An `{#each}`'s fallback too, which shows for a list with nothing in it.
+    else if (m[2] === 'else' && open.length) open[open.length - 1].conditions.push(inner.replace(/^:\s*else\b\s*(?:if\b)?/, ''));
   }
   return open;
 }

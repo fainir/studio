@@ -104,7 +104,12 @@ describe('whether a section keeps the frame of a picture taken out of it', () =>
     const source = t.components[definitionId].source!;
     for (const [was, now] of [
       ['{#if has(images)}', '{#if images.length > 1}'],
-      ['{#each images as', '{#each shown as']
+      ['{#each images as', '{#each shown as'],
+      // The each's own fallback, a `has` of the component's own, a list its script makes, and a quoted tag.
+      ['<SoImage', '{:else}<SoImage'],
+      ['import { has,', 'import { has as any,'],
+      ['</script>', 'const images = [];</script>'],
+      ['<SoImage', '{"{/if}"}<SoImage']
     ]) {
       expect(source).toContain(was);
       t.components[definitionId].source = source.replace(was, now);
