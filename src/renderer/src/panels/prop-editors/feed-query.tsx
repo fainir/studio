@@ -122,7 +122,7 @@ export function FeedQueryField({
   if (selected && !options.some((o) => o.value === selected)) options.push({ value: selected, label: `“${selected}” (not found)` });
   // Nothing to choose but the default: drawn unavailable, unless a saved value is still there to be cleared.
   const dead = options.length === 1 && !selected;
-  if (locked) {
+  if (locked && !dead) {
     const unlock = `Unlock design editing to change ${prop === 'entry' ? 'the pinned entry' : 'it'}.`;
     hint = hint ? `${hint} ${unlock}` : unlock;
   }

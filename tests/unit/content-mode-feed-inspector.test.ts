@@ -12,6 +12,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { entryQuery } from '@shared/entry-feed';
 import { contentModeRefusal } from '@pipeline/content-mode';
+import { getTree } from '@engine/tree';
 
 interface StoreModule {
   getState(): unknown;
@@ -22,8 +23,11 @@ interface StoreModule {
 let store: StoreModule;
 let editors: { FeedQueryField: unknown };
 let lists: { ComputedList: unknown };
+let entryFields: { EntryFieldsSection: unknown };
 
 beforeAll(async () => {
+  // The Inspector's sections remember whether each was left open.
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined });
   vi.stubGlobal('window', {
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
@@ -34,6 +38,7 @@ beforeAll(async () => {
   store = await load('../../src/renderer/src/store');
   editors = await load('../../src/renderer/src/panels/PropEditors');
   lists = await load('../../src/renderer/src/panels/prop-editors/computed-list');
+  entryFields = await load('../../src/renderer/src/panels/EntryFields');
 });
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
@@ -56,9 +61,12 @@ function placed(props: Record<string, unknown>, mode: 'content' | 'full') {
     post('en_kiln', 'New kiln'),
     post('en_plans', 'Secret plans', true)
   );
+  // A category and a tag to choose between: a picker with nothing but its default is unavailable either way.
+  const { settings } = s.collections!.posts;
+  for (const taxonomy of ['categories', 'tags'] as const) settings.taxonomies[taxonomy].terms.news = { label: 'News' };
   const home = s.site.homePageId;
   const r = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: home }, componentId: 'blog.featured', props }]);
-  s = { ...r.state, manifest: { ...r.state.manifest, editingMode: mode } };
+  s = { ...r.state, manifest: { ...r.state.manifest, editingMode: mode === 'content' ? mode : undefined } };
   const nodeId = r.results[0].nodeId as string;
   const node = s.pages[home].nodes[nodeId] as InstanceNode;
   const def = s.components[node.definitionId];
@@ -148,6 +156,23 @@ describe('a post feed in Content mode', () => {
     const collection = list({ collection: 'gone' }, 'content');
     expect(collection).toContain('Unlock design editing to choose a collection.');
     expect(buttons(collection)).toEqual([]);
+  });
+
+  it('leaves out the choice of what each entry shows, a second way to the same settings', () => {
+    const section = (mode: 'content' | 'full') => {
+      const { s } = placed({}, mode);
+      const r = applyOperations({ ...s, manifest: { ...s.manifest, editingMode: undefined } }, [
+        { type: 'node.insert', owner: { kind: 'template', id: 'posts' }, componentId: 'blog.featured' }
+      ]);
+      const state = { ...r.state, manifest: s.manifest };
+      const node = getTree(state, { kind: 'template', id: 'posts' }).nodes[r.results[0].nodeId as string];
+      return render(
+        createElement(entryFields.EntryFieldsSection as never, { state, owner: { kind: 'template', id: 'posts' }, node }),
+        state
+      );
+    };
+    expect(section('full')).toContain('data-testid="entry-field-entry"');
+    expect(section('content')).toBe('');
   });
 
   it('draws every picker unavailable, saying why', () => {
