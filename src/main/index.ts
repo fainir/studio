@@ -6069,6 +6069,8 @@ app
     startUpdates();
     // Read from its saved copy now, and checked once launch has settled.
     if (onlyInstance) themeCatalogueService().start();
+    // The archives ZIP exports left when the app last ended part way through one (#6373).
+    if (onlyInstance) void controller.clearZipLeftovers();
     buildMenu();
     // File → Open Recent follows the list wherever it changes: an opening, Pin, Remove, a rename (#4146).
     onRecentsChanged(refreshRecentMenu);

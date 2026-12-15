@@ -107,6 +107,7 @@ import { addPagesForms, checkPagesFormsAddress, PAGES_ROUTES_FILE, PagesFormsBui
 import { ownServerHook } from '../project/server-hook';
 import type { BuildFailureContext } from '../build-failure';
 import { zipDirectory } from '../zip';
+import { ZipLeftovers, zipLeftoversNote, ZipNotRecorded } from '../zip-leftovers';
 import { markHandover } from '../project/handover-marker';
 import { StaticPreviews } from '../static-preview';
 import {
@@ -732,6 +733,14 @@ export class ExportCoordinator {
     return this.peers.hosting;
   }
 
+  /** The temporary archives ZIP exports write beside their destination, and those an interrupted one left (#6373). */
+  private readonly zipLeftovers = new ZipLeftovers(() => app.getPath('userData'));
+
+  /** Clear what ZIP exports an earlier run of the app ended during left behind. Only ever for the one running instance. */
+  async clearZipLeftovers(): Promise<void> {
+    await this.zipLeftovers.clear();
+  }
+
   /** Previews of the open project's exported websites, one per export. */
   private previews = new StaticPreviews();
 
@@ -1095,13 +1104,15 @@ export class ExportCoordinator {
 
   /**
    * Put a finished folder or ZIP file in place, unless the project was taken over or closed meanwhile (only the lock's
-   * owner exports, spec 20). A folder that appeared in the meantime is reported instead of merged into.
+   * owner exports, spec 20). A folder that appeared in the meantime is reported instead of merged into. A ZIP export also
+   * clears the temporary archives interrupted ones left (#6373), and says through `warn` which it couldn't.
    */
   private async publish(
     s: ProjectSession,
     from: string,
     dest: string,
     format: ExportFormat,
+    warn: (message: string) => void,
     zipFolder = '',
     job?: SiteExportJob
   ): Promise<string | null> {
@@ -1127,7 +1138,7 @@ export class ExportCoordinator {
     };
     try {
       // A ZIP file of a large site takes a while to write: called off meanwhile, it stops at the next file (#1891).
-      if (format === 'zip') await zipDirectory(from, dest, zipFolder, stillOwned, stop);
+      if (format === 'zip') await this.zipLeftovers.during(dest, (tmp) => zipDirectory(from, dest, zipFolder, stillOwned, stop, tmp));
       // The staged export is thrown away once it is in place: it is moved there rather than copied when it can be. A
       // copy to another disk called off meanwhile copies nothing more.
       else
@@ -1137,13 +1148,18 @@ export class ExportCoordinator {
         });
       return null;
     } catch (e) {
-      if (e instanceof ExportStopped) return e.message;
+      if (e instanceof ExportStopped || e instanceof ZipNotRecorded) return e.message;
       const code = (e as NodeJS.ErrnoException).code;
       if (format === 'folder' && code === 'EEXIST') return 'Choose a new folder; the export never overwrites an existing location.';
       // Asking again cannot help: the chosen location is the problem.
       if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS')
         return `SiteOrigin Studio cannot write to ${dirname(dest)}. Choose another location for the export.`;
       throw e;
+    } finally {
+      if (format === 'zip') {
+        const left = await this.zipLeftovers.clear(dirname(dest));
+        if (left.length) warn(zipLeftoversNote(left));
+      }
     }
   }
 
@@ -1371,8 +1387,10 @@ export class ExportCoordinator {
       await markHandover(folder);
       // Written once everything has looked over the copy: what was asked for goes out as the snapshot holds it.
       const included = privateNotes ? await writeExportedNotes(folder, snap.state, privateNotes) : null;
-      const problem = await this.publish(s, folder, dest, format, `${slugify(snap.state.site.name) || 'website'}-source`);
-      if (problem) return { ok: false, message: problem, warnings: [] };
+      const said = notes.length;
+      const problem = await this.publish(s, folder, dest, format, warn, `${slugify(snap.state.site.name) || 'website'}-source`);
+      // Of what was noted, only what putting it in place said (a copy left in the folder) is true of one that failed.
+      if (problem) return { ok: false, message: problem, warnings: notes.slice(said).map((n) => n.message) };
       this.context.allowReveal(dest);
       await this.notePublished(s, live, warn, undefined, snap.day);
       await this.listExported(s, snap.milestone, warn);
@@ -3273,7 +3291,7 @@ export class ExportCoordinator {
       };
     const updated =
       opts.update && delivered ? await timed('export.publish', () => this.publishUpdate(s, out, dest, delivered.files, job))() : null;
-    const problem = updated ? updated.problem : await timed('export.publish', () => this.publish(s, out, dest, format, '', job))();
+    const problem = updated ? updated.problem : await timed('export.publish', () => this.publish(s, out, dest, format, warn, '', job))();
     if (problem) return calledOff() ?? { ok: false, message: problem, warnings: warnings() };
     const unremembered = `The website was exported, but SiteOrigin Studio couldn’t remember it, so exporting into ${basename(dest)} again won’t update it.`;
     if (updated?.kept.length) warn(keptSiteFilesNote(updated.kept));
