@@ -226,6 +226,15 @@ describe('the handover section of an exported README', () => {
     expect(text).not.toContain('3f2a9c1e');
   });
 
+  it('lists Vemetric when added, without its token (#5763)', () => {
+    const s = handoverSite();
+    expect(projectHandover(s, trees(s))).not.toContain('Vemetric');
+    s.site.integrations = { vemetric: { token: 'AbCdEf0123456789' } };
+    const text = projectHandover(s, trees(s));
+    expect(text).toContain('- Vemetric: the service’s own account holds the data\n');
+    expect(text).not.toContain('AbCdEf0123456789');
+  });
+
   it('lists Cabin Analytics when added (#5758)', () => {
     const s = handoverSite();
     expect(projectHandover(s, trees(s))).not.toContain('Cabin');

@@ -667,6 +667,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     'Cabin Analytics',
     'OpenPanel',
     'Swetrix',
+    'Vemetric',
     'Microsoft Clarity',
     'PostHog',
     'Google Analytics',
@@ -675,7 +676,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     'TikTok Pixel',
     'LinkedIn Insight Tag'
   ];
-  const COOKIELESS = ALL.slice(0, 14);
+  const COOKIELESS = ALL.slice(0, 15);
 
   it('says which purpose each service waits for once an advertising one is added, and how to ask where it loads at once (#5774)', async () => {
     const integrations = { googleAnalytics: { measurementId: 'G-AB12CD34EF' }, googleAds: { conversionId: 'AW-123456789' } };
@@ -730,7 +731,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
       'TikTok Pixel',
       'LinkedIn Insight Tag'
     ]);
-    expect(await regions()).toEqual(['Added 2', 'Available to add 19']);
+    expect(await regions()).toEqual(['Added 2', 'Available to add 20']);
     expect(await headings()).toEqual(['Visit counts without cookies', 'Heatmaps and recordings', 'Advertising and Google']);
   });
 
@@ -744,8 +745,8 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     await finds('google', ['Google Analytics', 'Google Ads']);
     await finds('adwords', ['Google Ads']);
     await finds('self-hosted', ['Plausible Analytics', 'Umami', 'Matomo', 'Rybbit', 'GoatCounter', 'OpenPanel', 'Swetrix']);
-    await finds('open source', ['Plausible Analytics', 'Umami', 'Matomo', 'Rybbit', 'GoatCounter', 'OpenPanel', 'Swetrix', 'PostHog']);
-    await finds('EU', ['Plausible Analytics', 'Fathom Analytics', 'Simple Analytics', 'Pirsch', 'OpenPanel', 'PostHog']);
+    await finds('open source', ['Plausible Analytics', 'Umami', 'Matomo', 'Rybbit', 'GoatCounter', 'OpenPanel', 'Swetrix', 'Vemetric', 'PostHog']);
+    await finds('EU', ['Plausible Analytics', 'Fathom Analytics', 'Simple Analytics', 'Pirsch', 'OpenPanel', 'Vemetric', 'PostHog']);
     await finds('cookieless', COOKIELESS);
     await finds('piwik', ['Matomo']);
     await finds('', ALL);
@@ -753,7 +754,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await listed()).toEqual(['Google Analytics', 'Google Ads', 'Pinterest Tag', 'TikTok Pixel', 'LinkedIn Insight Tag']);
     expect(await headings()).toEqual(['Advertising and Google']);
     // Nothing added, so only what is on offer is counted: what matches of all there is.
-    expect(await regions()).toEqual(['Available to add 5 of 21']);
+    expect(await regions()).toEqual(['Available to add 5 of 22']);
     await finds('umami', []);
     expect(await page.getByText('No services match “umami” in this category.').count()).toBe(1);
     await page.getByRole('button', { name: 'Show all services' }).click();

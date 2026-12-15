@@ -84,6 +84,10 @@
  *   address by looking every two seconds, so a quick Back is missed: only its first is let through (trackViews, which
  *   also beats for live visitors and time on site), and it hears of each page after it (Integration.pageChanges). It
  *   counts nothing on localhost or in an automated browser. It keeps nothing it is told before it runs.
+ * - Vemetric (#5763): its script (main.js) with the project's token (`data-token`), behind the queue its docs set up
+ *   (`window.vmtrcq`), as https://vemetric.com/docs/sdks/html-script describes, never with `data-allow-cookies`. It
+ *   follows page changes made without a reload itself (history.pushState, replaceState, popstate and hashchange,
+ *   counting one address once while it stays the same), and records clicks on links off the site by itself.
  * - Pinterest Tag (#5791): Pinterest's tag (pintrk) with the tag ID, loading https://s.pinimg.com/ct/core.js, as
  *   https://help.pinterest.com/en/business/article/install-the-pinterest-tag describes, without its <noscript> image,
  *   which would report a visit before any consent. It is advertising. It does not follow page changes made without a
@@ -145,6 +149,7 @@ export const INTEGRATION_IDS = [
   'cabin',
   'openpanel',
   'swetrix',
+  'vemetric',
   'pinterestTag',
   'tiktokPixel',
   'linkedinInsight'
@@ -597,6 +602,16 @@ const TAG_ATTRIBUTE = /\s+([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'
 const SCRIPT_TAG = new RegExp(`^<script((?:${TAG_ATTRIBUTE.source})*)\\s*/?>\\s*(?:</script\\s*>)?$`, 'i');
 /** The queue's own script as DataFast's docs give it, with or without an ID, which an author may paste ahead of the tag. */
 const DATAFAST_QUEUE_PASTE = /^<script\b[^>]*>\s*window\.datafast\s*=\s*window\.datafast\s*\|\|[\s\S]*?<\/script\s*>/i;
+/** A script tag's attributes by name, or null for a name given twice. */
+function tagAttributes(attributes: string): Map<string, string> | null {
+  const out = new Map<string, string>();
+  for (const [, name, double, single, bare] of attributes.matchAll(TAG_ATTRIBUTE)) {
+    const key = name.toLowerCase();
+    if (out.has(key)) return null;
+    out.set(key, (double ?? single ?? bare ?? '').trim());
+  }
+  return out;
+}
 /**
  * The settings in DataFast's snippet, pasted whole for one of them: its script tag alone (the queue ahead of it or not),
  * with both. The standard script's tag gives them too, as that is what DataFast's dashboard shows; the website gets the
@@ -613,12 +628,8 @@ function datafastSnippet(v: unknown): { websiteId: string; domain: string } | nu
       .trim()
   );
   if (!tag) return null;
-  const attributes = new Map<string, string>();
-  for (const [, name, double, single, bare] of tag[1].matchAll(TAG_ATTRIBUTE)) {
-    const key = name.toLowerCase();
-    if (attributes.has(key)) return null;
-    attributes.set(key, (double ?? single ?? bare ?? '').trim());
-  }
+  const attributes = tagAttributes(tag[1]);
+  if (!attributes) return null;
   const src = attributes.get('src') ?? '';
   const websiteId = attributes.get('data-website-id');
   const domain = attributes.get('data-domain');
@@ -755,6 +766,41 @@ const SWETRIX_QUEUE = `(() => {
 		run();
 	};
 })()`;
+
+/** Vemetric's script, and the hub it reports to. A proxy of the author's own (`data-host`) is not offered. */
+export const VEMETRIC_SCRIPT = 'https://cdn.vemetric.com/main.js';
+export const VEMETRIC_HUB = 'https://hub.vemetric.com';
+/** Room for its whole snippet pasted for the token, which is kept as the token alone. */
+const VEMETRIC_PASTE_MAX = 1000;
+/** A Vemetric project token: letters and digits (sixteen in the ones given today), so nothing in it needs escaping. */
+const VEMETRIC_TOKEN = /^[A-Za-z0-9]{8,64}$/;
+/**
+ * The queue Vemetric's docs set up ahead of its script, for events sent before it has loaded. It is marked (soQueue), so
+ * a sent form waits for the script itself: one left queued is lost when the form goes on to another page.
+ */
+const VEMETRIC_QUEUE = `<script>window.vmtrcq = window.vmtrcq || []; window.vmtrc = window.vmtrc || Object.assign(function () { window.vmtrcq.push(Array.prototype.slice.call(arguments)); }, { soQueue: true });</script>`;
+/** The queue's own script as Vemetric's docs give it, which an author pastes ahead of the tag. */
+const VEMETRIC_QUEUE_PASTE = /^<script\b[^>]*>\s*window\.vmtrcq\s*=\s*window\.vmtrcq\s*\|\|[\s\S]*?<\/script\s*>/i;
+/**
+ * What is typed for Vemetric's token, as kept: the token alone, also out of its `data-token` attribute or its snippet
+ * (the script tag, the queue ahead of it or not). A snippet that reports through a proxy (`data-host`), hides paths
+ * (`data-mask-paths`) or sets options in its code (`vmtrcOptions`) is kept as pasted, for its check to refuse: the
+ * website would get none of them, and would report elsewhere, or more, than the author set up.
+ */
+function vemetricTokenText(v: unknown): string {
+  const t = trimmed(v);
+  if (t.length > VEMETRIC_PASTE_MAX) return t;
+  const alone = /^data-token\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+))$/i.exec(t);
+  if (alone) return alone.slice(1).find(Boolean)?.trim() ?? t;
+  // Looked for in the paste as typed: inside a script, `<!--` lines are no comment, and what they wrap still runs.
+  if (/\bvmtrcOptions\b/.test(t)) return t;
+  const code = t.replace(/<!--[\s\S]*?(?:-->|$)/g, '').trim();
+  const tag = SCRIPT_TAG.exec(code.replace(VEMETRIC_QUEUE_PASTE, '').trim());
+  const attributes = tag && tagAttributes(tag[1]);
+  if (!attributes || !/^(?:https:)?\/\/cdn\.vemetric\.com\/main\.js$/i.test(attributes.get('src') ?? '')) return t;
+  if ((attributes.get('data-host') || VEMETRIC_HUB) !== VEMETRIC_HUB || attributes.has('data-mask-paths')) return t;
+  return attributes.get('data-token') || t;
+}
 /** Where the Pinterest Tag's script is served from: a loader for the tag's own code (/ct/lib/main.<hash>.js) beside it. */
 export const PINTEREST_SCRIPT = 'https://s.pinimg.com/ct/core.js';
 /** Where the Pinterest Tag reports its events, and where its code asks after the visitor's address (a6). */
@@ -2314,6 +2360,54 @@ export const INTEGRATIONS: readonly Integration[] = [
     // Through the queue until it is counting.
     event: () => '(name, url) => window.soSwetrix?.track({ ev: name, meta: { url } })',
     consent: () => ({ denied: 'window.soSwetrix?.stop();' })
+  },
+  {
+    id: 'vemetric',
+    name: 'Vemetric',
+    category: 'cookieless',
+    rank: 15,
+    terms: ['analytics', 'stats', 'tracking', 'events', 'cookieless', 'privacy', 'EU', 'GDPR', 'open source'],
+    summary: 'Open-source, EU-hosted visit counts and events.',
+    links: { service: 'https://app.vemetric.com/', setting: 'https://vemetric.com/docs/sdks/html-script' },
+    setup: `Each form sent is its “${FORM_EVENT_NAME}” event. Clicks on links to other sites are counted there without any setup.`,
+    fields: [
+      {
+        key: 'token',
+        label: 'Project token',
+        info: 'The data-token in your Vemetric project’s snippet, in its settings. You can paste the whole snippet here.',
+        placeholder: 'AbCdEf0123456789',
+        max: VEMETRIC_PASTE_MAX,
+        missing: 'Enter the project token from your Vemetric project’s settings.',
+        takesAddress: true,
+        text: vemetricTokenText,
+        problem: (v) =>
+          VEMETRIC_TOKEN.test(v)
+            ? null
+            : 'A Vemetric project token is a short code of letters and digits, from its snippet’s data-token. A snippet with a proxy (data-host), masked paths (data-mask-paths) or vmtrcOptions is not supported.'
+      }
+    ],
+    // The token is letters and digits alone, so it needs no escaping. Its hub and no cookies are said on the tag, over
+    // whatever the page's own code puts in window.vmtrcOptions.
+    tags: (s) =>
+      `${VEMETRIC_QUEUE}\n<script defer src="${VEMETRIC_SCRIPT}" data-token="${s.token}" data-host="${VEMETRIC_HUB}" data-allow-cookies="false"></script>`,
+    // Its script has no opt-out, and its listeners stay while a reload is held up: so a yes taken back drops what goes to
+    // its hub from this document (beacons and XHR, whether its script has loaded or not), and empties the queue.
+    consent: () => ({
+      denied: `if (window.vmtrcq) window.vmtrcq.length = 0;
+\t\t\tconst own = (url) => String(url).startsWith(${JSON.stringify(`${VEMETRIC_HUB}/`)});
+\t\t\tconst beacon = navigator.sendBeacon;
+\t\t\tnavigator.sendBeacon = function (url, data) { return own(url) || beacon.call(this, url, data); };
+\t\t\tconst open = XMLHttpRequest.prototype.open;
+\t\t\tXMLHttpRequest.prototype.open = function (method, url, ...rest) { open.call(this, method, url, ...rest); if (own(url)) this.send = () => {}; };`
+    }),
+    origins: [new URL(VEMETRIC_SCRIPT).origin, VEMETRIC_HUB],
+    // Its call returns a promise of the report, sent by XHR: https://vemetric.com/docs/sdks/html-script#trackevent
+    formEvent: () => ({
+      ready: 'window.vmtrc?.soQueue ? undefined : window.vmtrc',
+      send: `(form) => window.vmtrc?.('trackEvent', ${JSON.stringify(FORM_EVENT_NAME)}, { eventData: { form } })`
+    }),
+    // By beacon, as the click may leave the page, and through the queue until its script has loaded.
+    event: () => "(name, url) => window.vmtrc?.('trackEvent', name, { eventData: { url }, beacon: true })"
   },
   {
     id: 'pinterestTag',

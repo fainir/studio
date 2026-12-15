@@ -39,6 +39,7 @@ const ALL = {
   cabin: {},
   openpanel: { clientId: UUID },
   swetrix: { projectId: 'WvZCYTrOPzSK' },
+  vemetric: { token: 'AbCdEf0123456789' },
   googleAnalytics: { measurementId: 'G-TEST1234' }
 };
 
@@ -82,6 +83,8 @@ const SCRIPTS: Record<string, string> = {
   'https://openpanel.dev/op1.js': `window.openpanel = { track: () => {} }; window.op = (method, ...a) => { if (method === 'track') calls.push(['openpanel', ...a]); };`,
   // It takes events only once its first view has been let through.
   'https://swetrix.org/swetrix.js': `window.swetrix = { init: () => {}, trackViews: async ({ callback }) => { callback(); }, pageview: () => {}, track: async (e) => { calls.push(['swetrix', e.ev, e.meta]); } };`,
+  // Vemetric's script replaces the queue's function, then runs what was queued.
+  'https://cdn.vemetric.com/main.js': `window.vmtrc = (method, name, o) => { calls.push(['vemetric', method, name, o.eventData]); };`,
   // Clarity's tag takes over the queue its snippet set up, then hears each call made after it.
   'https://www.clarity.ms/tag/abcde12345': `const queued = window.clarity.q || [];
 window.clarity = (...a) => { if (a[0] === 'event') calls.push(['clarity', a[1]]); };
@@ -129,7 +132,7 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
     tab.on('pageerror', (e) => errors.push(e.message));
     await context.route(`${SITE}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: page(head) }));
     await context.route(
-      /^https:\/\/(?:cdn\.usefathom\.com|plausible\.io|scripts\.simpleanalyticscdn\.com|api\.pirsch\.io|cloud\.umami\.is|app\.rybbit\.io|gc\.zgo\.at|static\.cloudflareinsights\.com|www\.googletagmanager\.com|www\.clarity\.ms|us-assets\.i\.posthog\.com|analytics\.ahrefs\.com|datafa\.st|scripts\.withcabin\.com|openpanel\.dev|swetrix\.org)\//,
+      /^https:\/\/(?:cdn\.usefathom\.com|plausible\.io|scripts\.simpleanalyticscdn\.com|api\.pirsch\.io|cloud\.umami\.is|app\.rybbit\.io|gc\.zgo\.at|static\.cloudflareinsights\.com|www\.googletagmanager\.com|www\.clarity\.ms|us-assets\.i\.posthog\.com|analytics\.ahrefs\.com|datafa\.st|scripts\.withcabin\.com|openpanel\.dev|swetrix\.org|cdn\.vemetric\.com)\//,
       async (route) => {
         if (delay) await new Promise((done) => setTimeout(done, delay));
         const body = SCRIPTS[route.request().url()];
@@ -138,7 +141,7 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
     );
     // Anything the stand-ins do not answer (a report) never leaves.
     await context.route(
-      /^https:\/\/(?!cdn\.usefathom\.com|plausible\.io|scripts\.simpleanalyticscdn\.com|api\.pirsch\.io|cloud\.umami\.is|app\.rybbit\.io|gc\.zgo\.at|static\.cloudflareinsights\.com|www\.googletagmanager\.com|www\.clarity\.ms|us-assets\.i\.posthog\.com|analytics\.ahrefs\.com|datafa\.st|scripts\.withcabin\.com|openpanel\.dev|swetrix\.org)/,
+      /^https:\/\/(?!cdn\.usefathom\.com|plausible\.io|scripts\.simpleanalyticscdn\.com|api\.pirsch\.io|cloud\.umami\.is|app\.rybbit\.io|gc\.zgo\.at|static\.cloudflareinsights\.com|www\.googletagmanager\.com|www\.clarity\.ms|us-assets\.i\.posthog\.com|analytics\.ahrefs\.com|datafa\.st|scripts\.withcabin\.com|openpanel\.dev|swetrix\.org|cdn\.vemetric\.com)/,
       (route) => route.abort()
     );
     await tab.goto(`${SITE}/`, { waitUntil });
@@ -157,7 +160,7 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
   it('records one event in each service that takes them, by the form’s name, and leaves Cloudflare alone', async () => {
     await open(publishedHead(site(ALL)));
     await expect.poll(() => tab.evaluate('typeof window.umami?.track')).toBe('function');
-    expect(await sent('contact')).toBe(11);
+    expect(await sent('contact')).toBe(12);
     expect(await calls()).toEqual(
       expect.arrayContaining([
         ['fathom', 'Form submitted: contact', null],
@@ -171,17 +174,18 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
         ['cabin', 'Form submitted: contact'],
         ['openpanel', 'Form submitted', { form: 'contact' }],
         ['swetrix', 'Form submitted', { form: 'contact' }],
+        ['vemetric', 'trackEvent', 'Form submitted', { form: 'contact' }],
         ['ga', 'form_submitted', { form_id: 'contact', send_to: 'G-TEST1234', event_timeout: 1000 }]
       ])
     );
-    expect(await calls()).toHaveLength(11);
+    expect(await calls()).toHaveLength(12);
     expect(await tab.evaluate('window.cloudflareLoaded')).toBe(true);
     // Every send counts, and nothing else does: a signal without a form's name is no form.
     await sent('newsletter');
     await sent('');
     await sent({ name: 'Ada' });
-    expect(((await calls()) as unknown[][]).filter((c) => JSON.stringify(c).includes('newsletter'))).toHaveLength(11);
-    expect(await calls()).toHaveLength(22);
+    expect(((await calls()) as unknown[][]).filter((c) => JSON.stringify(c).includes('newsletter'))).toHaveLength(12);
+    expect(await calls()).toHaveLength(24);
   });
 
   it('records a sent form as a Clarity event named for it, queued until its tag has loaded (#3610)', async () => {
@@ -194,6 +198,15 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
     await open(publishedHead(site({ posthog: { apiKey: 'phc_AbCdEf0123456789' } })), 300);
     expect(await sent('contact')).toBe(1);
     await expect.poll(calls).toEqual([['posthog', 'Form submitted', { form: 'contact' }]]);
+  });
+
+  it('records a sent form in Vemetric once its script has loaded, never left in its queue (#5763)', async () => {
+    await open(publishedHead(site({ vemetric: { token: 'AbCdEf0123456789' } })), 1_000, 'commit');
+    await tab.locator('#main').waitFor();
+    expect(await tab.evaluate('window.vmtrc.soQueue')).toBe(true);
+    expect(await sent('contact')).toBe(1);
+    expect(await calls()).toEqual([['vemetric', 'trackEvent', 'Form submitted', { form: 'contact' }]]);
+    expect(await tab.evaluate('window.vmtrcq')).toEqual([]);
   });
 
   it('records a sent form as a DataFast goal once its script has loaded, never left in its queue (#5759)', async () => {
@@ -329,8 +342,8 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
     await open(publishedHead(site(ALL, true)), 600);
     await tab.getByRole('button', { name: 'Accept' }).click();
     expect(await tab.evaluate('typeof window.umami')).toBe('undefined');
-    expect(await sent('contact')).toBe(11);
-    expect(await calls()).toHaveLength(11);
+    expect(await sent('contact')).toBe(12);
+    expect(await calls()).toHaveLength(12);
     await context.close();
     // Withdrawn while they load (the choice cleared before the reload): the services still loading call nothing. Google's
     // gtag() is written inline, so it took the event at once, while the visitor still agreed.
@@ -338,7 +351,7 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
     await tab.getByRole('button', { name: 'Accept' }).click();
     const pending = sent('contact');
     await tab.evaluate(`document.documentElement.removeAttribute('data-so-consent-analytics')`);
-    expect(await pending).toBe(11);
+    expect(await pending).toBe(12);
     await tab.waitForTimeout(100);
     expect(await calls()).toEqual([['ga', 'form_submitted', { form_id: 'contact', send_to: 'G-TEST1234', event_timeout: 1000 }]]);
   });
@@ -376,11 +389,11 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
     await tab.getByRole('button', { name: 'Privacy settings' }).click();
     await tab.getByRole('button', { name: 'Accept' }).click();
     await expect.poll(() => tab.evaluate('typeof window.umami?.track')).toBe('function');
-    expect(await sent('contact')).toBe(11);
-    expect(await calls()).toHaveLength(11);
+    expect(await sent('contact')).toBe(12);
+    expect(await calls()).toHaveLength(12);
     // The choice cleared, as a withdrawal does before the page reloads: nothing more is recorded.
     await tab.evaluate(`document.documentElement.removeAttribute('data-so-consent-analytics')`);
     await sent('contact');
-    expect(await calls()).toHaveLength(11);
+    expect(await calls()).toHaveLength(12);
   });
 });

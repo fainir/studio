@@ -796,7 +796,8 @@ describe('a counted link on the published site', () => {
       'DataFast',
       'Cabin Analytics',
       'OpenPanel',
-      'Swetrix'
+      'Swetrix',
+      'Vemetric'
     ]);
     const fathom = run(none, {
       type: 'site.update',
@@ -857,6 +858,7 @@ describe('a counted link on the published site', () => {
       cabin: { event: record('cabin') },
       op: (_: 'track', ...args: unknown[]) => record('openpanel')(...args),
       soSwetrix: { track: record('swetrix') },
+      vmtrc: record('vemetric'),
       location: { host: 'away.test' },
       document
     });
@@ -899,7 +901,8 @@ describe('a counted link on the published site', () => {
       datafast: ['book_a_call', { url }],
       cabin: ['Book a call'],
       openpanel: ['Book a call', { url }],
-      swetrix: [{ ev: 'Book a call', meta: { url } }]
+      swetrix: [{ ev: 'Book a call', meta: { url } }],
+      vemetric: ['trackEvent', 'Book a call', { eventData: { url }, beacon: true }]
     });
     // DataFast's goal names are lowercase letters, digits, _, - and :, and two of them are calls of its own (#5759).
     const goal = (name: string) => {

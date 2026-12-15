@@ -356,6 +356,7 @@ describe('the analytics services', () => {
       'cabin',
       'openpanel',
       'swetrix',
+      'vemetric',
       'pinterestTag',
       'tiktokPixel',
       'linkedinInsight'
@@ -675,6 +676,7 @@ describe('what Site settings says of an added service (#3616)', () => {
       cabin: { service: 'https://withcabin.com/', setting: 'https://docs.withcabin.com/install' },
       openpanel: { service: 'https://dashboard.openpanel.dev/', setting: 'https://openpanel.dev/docs/sdks/script' },
       swetrix: { service: 'https://swetrix.com/', setting: 'https://swetrix.com/docs/install-script' },
+      vemetric: { service: 'https://app.vemetric.com/', setting: 'https://vemetric.com/docs/sdks/html-script' },
       pinterestTag: {
         service: 'https://ads.pinterest.com/',
         setting: 'https://help.pinterest.com/en/business/article/install-the-pinterest-tag'
@@ -1164,6 +1166,9 @@ describe('SiteOrigin Studio’s hidden windows', () => {
       'https://ping.withcabin.com/hello',
       'https://swetrix.org/swetrix.js',
       'https://api.swetrix.com/log/custom',
+      'https://cdn.vemetric.com/main.js',
+      'https://hub.vemetric.com/e',
+      'https://hub.vemetric.com/l',
       'https://analytics.ahrefs.com/analytics.js',
       'https://analytics.ahrefs.com/api/event',
       'https://analytics.ahrefs.com/api/error',
