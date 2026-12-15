@@ -80,6 +80,7 @@ import {
   ownNotFoundFileStop,
   projectReadme,
   pruneWebsiteAssets,
+  stripCodeMarkers,
   settleServerHook,
   settlePageModules,
   MANIFEST_PATH,
@@ -276,12 +277,16 @@ function withoutComponents(state: ProjectState, ids: ReadonlySet<string>): Proje
 /**
  * `state` with the editor's markers taken out of every code component's code (see stripCodeMarkers): a component's
  * canonical document holds a theme's code itself, and an authored component's source is written from it. The name of
- * one whose code could not be read to take them out (it does not parse), which would carry them, or null.
+ * one whose code could not be read to take them out (it does not parse), which would carry them, or null. With
+ * `keepTheme`, a theme's code keeps them, as an editable copy needs them to edit its text on the canvas (#6515).
  */
-async function withoutEditorMarkers(state: ProjectState): Promise<{ state: ProjectState; marked: ComponentDefinition | null }> {
+async function withoutEditorMarkers(
+  state: ProjectState,
+  { keepTheme = false } = {}
+): Promise<{ state: ProjectState; marked: ComponentDefinition | null }> {
   const components = { ...state.components };
   for (const [id, def] of Object.entries(components)) {
-    if (def.kind !== 'code' || typeof def.source !== 'string') continue;
+    if (def.kind !== 'code' || typeof def.source !== 'string' || (keepTheme && def.owner === 'theme')) continue;
     const clean = await withoutCodeMarkers(def.source);
     if (carriesCodeMarker(clean)) return { state, marked: def };
     if (clean !== def.source) components[id] = { ...def, source: clean };
@@ -415,7 +420,9 @@ export async function projectPublishedOnly(dir: string, state: ProjectState, day
           manifest: { ...shown.manifest, ...(editingMode ? { editingMode } : {}), ...(publishPostsLive ? { publishPostsLive } : {}) }
         }
       : shown;
-  const cleaned = await withoutEditorMarkers(handed);
+  // An editable project still: a theme's canonical code keeps the markers its text is edited through on the canvas,
+  // and only the generated website source is cleaned of them, below (#6515).
+  const cleaned = await withoutEditorMarkers(handed, { keepTheme: true });
   if (cleaned.marked)
     return stop(
       `The code of ${cleaned.marked.name} could not be read, so the editor's markers could not be taken out of it. Fix its code, then export again.`
@@ -464,6 +471,9 @@ export async function projectPublishedOnly(dir: string, state: ProjectState, day
   // An editable project: the author's groups of the images it keeps go with them (#4223).
   projected = await libraryAsShipped(dir, projected, { keepGroups: true });
   await writePublicationDocs(dir, projected);
+  // As the source export ships it: no marker in the generated files, which opening the copy writes back from the
+  // canonical code (stripCodeMarkers).
+  await stripCodeMarkers(dir, projected);
   // Nothing else under siteorigin/ that a saved version would not hold: no stray copy of a document left out.
   // A document the handoff holds stays, whatever a saved version would make of its path.
   const docs = stateToDocs(projected);
