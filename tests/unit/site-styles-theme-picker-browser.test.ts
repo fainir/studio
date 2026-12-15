@@ -232,31 +232,43 @@ describe.skipIf(!browserInstalled)('Site styles’ Change theme (#4992)', { time
     const change = page.getByRole('button', { name: 'Change theme' });
     const state = () =>
       change.evaluate((b) => ({
+        id: b.id,
         expanded: b.getAttribute('aria-expanded'),
         controls: b.getAttribute('aria-controls'),
         marks: b.querySelectorAll('.disclosure-mark, svg').length,
         text: b.textContent
       }));
-    const closed = await state();
-    expect(closed).toMatchObject({ expanded: 'false', marks: 0, text: 'Change theme' });
-    expect(closed.controls).toBeTruthy();
-    // By mouse: it opens the chooser it names, and stays a bare label while open.
+    /** The chooser the button names, read from the button as it stands now. */
+    const chooser = async () => {
+      const { id, controls } = await state();
+      expect(controls).toBeTruthy();
+      expect(controls).not.toBe(id);
+      return page.locator(`[id="${controls}"]`);
+    };
+    const shut = async () => {
+      await expect.poll(async () => (await chooser()).isHidden()).toBe(true);
+      expect(await page.locator('.ss-theme-option').count()).toBe(0);
+      expect(await state()).toMatchObject({ expanded: 'false', marks: 0, text: 'Change theme' });
+    };
+    /** Open, it names the chooser that lists the themes, and moves focus into it, onto the theme in use. */
+    const shown = async () => {
+      await (await chooser()).locator('.ss-theme-option').first().waitFor();
+      expect(await state()).toMatchObject({ expanded: 'true', marks: 0, text: 'Change theme' });
+      await expect.poll(() => page.evaluate('document.activeElement?.matches(".ss-theme-option input:checked")')).toBe(true);
+    };
+    await shut();
+    // By mouse.
     await change.click();
-    await page.locator('.ss-theme-option').first().waitFor();
-    expect(await state()).toMatchObject({ expanded: 'true', marks: 0, text: 'Change theme' });
-    expect(await page.locator(`[id="${closed.controls}"]`).count()).toBe(1);
+    await shown();
     await change.click();
-    await expect.poll(() => page.locator('.ss-theme-option').count()).toBe(0);
-    expect(await state()).toMatchObject({ expanded: 'false', marks: 0 });
+    await shut();
     // By keyboard, the same.
     await change.focus();
     await page.keyboard.press('Enter');
-    await page.locator('.ss-theme-option').first().waitFor();
-    expect(await state()).toMatchObject({ expanded: 'true', marks: 0 });
+    await shown();
     await change.focus();
     await page.keyboard.press('Space');
-    await expect.poll(() => page.locator('.ss-theme-option').count()).toBe(0);
-    expect(await state()).toMatchObject({ expanded: 'false', marks: 0 });
+    await shut();
   });
 
   it('opens with the site’s theme the only one installed, offering the catalogue’s themes to download', async () => {
