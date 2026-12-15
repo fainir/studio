@@ -18,6 +18,7 @@ import { join } from 'node:path';
 interface StoreModule {
   commitDraft<T>(base: ProjectSnapshot | null, commit: () => T, text?: string | null): T;
   applyOps(operations: EditOperation[], label: string): Promise<unknown>;
+  provideEditing(apply: typeof applyOperations): void;
   retryUnfinishedSave(): Promise<unknown>;
   getState(): { toasts: Array<{ text: string; kind: string }> };
   setState(patch: Record<string, unknown>): void;
@@ -31,6 +32,8 @@ let dir = '';
 let holdReply: Promise<void> | null = null;
 /** Set to have the next save answer that it did not finish writing, as a disk that fails part way does. */
 let unfinished = false;
+/** Set with `unfinished` when none of the save reached the disk. */
+let lost = false;
 
 const snapshot = (): ProjectSnapshot =>
   ({
@@ -53,7 +56,8 @@ beforeAll(async () => {
         apply: async (batch: { operations: EditOperation[] }, opts?: { label?: string }) => {
           const held = holdReply;
           holdReply = null;
-          const r = await session!.apply(batch, { label: opts?.label ?? 'Edit', source: 'user' });
+          const r = lost ? { revision: session!.revision } : await session!.apply(batch, { label: opts?.label ?? 'Edit', source: 'user' });
+          lost = false;
           await held;
           store.setState({ snapshot: snapshot() });
           if (unfinished) {
@@ -70,6 +74,7 @@ beforeAll(async () => {
     }
   };
   store = (await import(/* @vite-ignore */ STORE_PATH)) as StoreModule;
+  store.provideEditing(applyOperations);
 });
 
 afterEach(async () => {
@@ -199,6 +204,16 @@ describe('a refused edit’s notice', () => {
     expect(errors()).toContainEqual(expect.stringContaining('Choose another anchor'));
     await store.retryUnfinishedSave();
     expect(errors()).not.toContainEqual(expect.stringContaining('Choose another anchor'));
+  });
+
+  it('stays when Retry finishes without writing that save', async () => {
+    const { first, anchor } = await sections();
+    await anchor(first, 'main');
+    const owner = { kind: 'page' as const, id: session!.state.site.homePageId };
+    unfinished = lost = true;
+    await store.applyOps([{ type: 'node.setContent', owner, nodeId: first.id, field: 'anchor', value: 'fees' }], 'Set link');
+    await store.retryUnfinishedSave();
+    expect(errors()).toContainEqual(expect.stringContaining('Choose another anchor'));
   });
 
   it('goes for a post’s address once that address saves, not when its title does', async () => {

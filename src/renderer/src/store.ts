@@ -4505,7 +4505,7 @@ function sameThroughout(a: unknown, b: unknown): boolean {
  * be told (the engine is not loaded, or the edit no longer applies). The engine copies only what an edit changes, so
  * what it leaves is compared by identity.
  */
-function heldInProject(state: ProjectState, h: HeldEdit): boolean {
+function heldInProject(state: ProjectState, h: Pick<HeldEdit, 'operations'>): boolean {
   if (!applyEdits) return false;
   try {
     return sameThroughout(applyEdits(state, h.operations).state, state);
@@ -4536,6 +4536,8 @@ export function retryUnfinishedSave(): Promise<RetrySaveResult> {
 
 async function retryNow(opening: string): Promise<RetrySaveResult> {
   const asked = ++commitSeq;
+  // Only what had failed by now: a save that fails behind this Retry waits for the next.
+  const recorded = unfinishedSaves.length;
   const r: RetrySaveResult = await api.project.retrySave(opening).catch((e: unknown) => ({ ok: false as const, message: errorText(e) }));
   if (!r.ok) return r;
   const snap = await api.project.snapshot().catch(() => null);
@@ -4553,7 +4555,8 @@ async function retryNow(opening: string): Promise<RetrySaveResult> {
           : [{ ...h, save: 'failed' as const, note: 'Not saved yet: saving can go on again now, so this edit can be saved again.' }]
     )
   });
-  for (const [at, operations] of unfinishedSaves.splice(0)) if (at === opening) retireRefusals(at, operations, asked);
+  for (const [at, operations] of unfinishedSaves.splice(0, recorded))
+    if (at === opening && project && heldInProject(project, { operations })) retireRefusals(at, operations, asked);
   for (const note of r.notes) toast(note);
   return r;
 }
