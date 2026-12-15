@@ -322,10 +322,25 @@ async function backupContents(
 /** The kinds of library item whose files findMissingAssetFiles looks at. */
 const HELD_KINDS: ReadonlySet<string> = new Set(['image', 'document', 'video', 'audio', 'font']);
 
+const MISMATCH = (folder: string) => `The backup written to ${folder} didn’t match the one checked, so it wasn’t kept. Back up again.`;
+
+/**
+ * The file at `file` as it is, when it holds exactly the `size` bytes hashed to `digest` and stayed the same file while
+ * it was read; null when it doesn't.
+ */
+async function delivered(file: string, size: number, digest: string) {
+  const before = await fs.lstat(file);
+  if (!before.isFile() || before.size !== size || (await sha256(file)) !== digest) return null;
+  const after = await fs.lstat(file);
+  const same = after.dev === before.dev && after.ino === before.ino && after.size === before.size && after.mtimeMs === before.mtimeMs;
+  return after.isFile() && same ? after : null;
+}
+
 /**
  * Make a backup of the project `capture` copies into the folder it is given, and put it in `folder` as `name`. Throws,
  * in words a person can act on, when the copy can't be made, the ZIP doesn't read back as the project, or the folder
- * can't take it; nothing is left in `folder` then.
+ * can't take it; nothing is left in `folder` then, except a file found changed under the backup's name once it was named
+ * (left unrecorded, since it may be another's by then).
  */
 export async function writeBackup(opts: {
   folder: string;
@@ -383,8 +398,7 @@ export async function writeBackup(opts: {
       } finally {
         await written.close();
       }
-      if ((await sha256(tmp)) !== digest)
-        throw new Error(`The backup written to ${folder} didn’t match the one checked, so it wasn’t kept.`);
+      if ((await sha256(tmp)) !== digest) throw new Error(MISMATCH(folder));
       signal?.throwIfAborted();
       // Never over a file already there.
       if (
@@ -407,7 +421,14 @@ export async function writeBackup(opts: {
       () => true,
       () => false
     );
-    const st = await fs.stat(final);
+    // Read again under its name, as it will be counted and kept, before it counts: a file emptied, cut short or replaced
+    // as it was named is no backup, and older backups never make way for it (#6477). It is left as it is, unrecorded:
+    // what is there by then may be another's.
+    const size = (await fs.stat(zip)).size;
+    const st = await delivered(final, size, digest).catch((e: unknown) => {
+      throw new Error(reachProblem(folder, e));
+    });
+    if (!st) throw new Error(MISMATCH(folder));
     return {
       folder,
       name,
