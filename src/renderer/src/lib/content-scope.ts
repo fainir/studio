@@ -75,7 +75,12 @@ function followTerms(keys: string[], was: Collection, now: Collection): string[]
     const { taxonomyId, termId } = groupKeyToFilter(k)!;
     const [before, after] = [terms(was, taxonomyId), terms(now, taxonomyId)];
     if (Object.hasOwn(after, termId) || !Object.hasOwn(before, termId)) return [k];
-    const renamed = Object.keys(after).find((id) => !Object.hasOwn(before, id) && after[id].formerIds?.includes(termId));
+    // Not where it also took over another term's ID that went in the same change: which it was is then a guess.
+    const renamed = Object.keys(after).find((id) => {
+      const former: unknown = after[id].formerIds;
+      if (Object.hasOwn(before, id) || !Array.isArray(former) || !former.includes(termId)) return false;
+      return former.filter((f) => Object.hasOwn(before, f) && !Object.hasOwn(after, f)).length === 1;
+    });
     return renamed ? [groupKeyOf(taxonomyId, renamed)] : [];
   });
   return next.join() === keys.join() ? keys : next;

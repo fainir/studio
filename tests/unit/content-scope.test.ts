@@ -158,17 +158,17 @@ describe('Content’s working set (#5910)', () => {
     };
     const term = (taxonomyId: string, label: string, termId: string) =>
       ({ type: 'collection.createTerm', collectionId: 'posts', taxonomyId, label, termId }) as EditOperation;
-    change(term('tags', 'Glaze', 'glaze'));
-    scope.setScopeTerm('categories', 'news');
+    change(term('categories', 'Craft', 'craft'), term('tags', 'Glaze', 'glaze'));
+    scope.setScopeTerm('categories', 'craft');
     scope.setScopeTerm('tags', 'glaze');
     change({
       type: 'collection.renameTerm',
       collectionId: 'posts',
       taxonomyId: 'categories',
-      termId: 'news',
+      termId: 'craft',
       label: 'Notices'
     } as EditOperation);
-    expect(now().terms).toEqual(['tags/glaze', 'categories/notices']);
+    expect(now().terms).toEqual(['categories/notices', 'tags/glaze']);
     change({ type: 'collection.removeTerm', collectionId: 'posts', taxonomyId: 'tags', termId: 'glaze' } as EditOperation);
     expect(now().terms).toEqual(['categories/notices']);
     // Made again under its name, it is not chosen on its own.
