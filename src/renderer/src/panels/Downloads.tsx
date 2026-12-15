@@ -227,6 +227,7 @@ export function Downloads({ onManage }: { onManage: () => void }) {
   }, [preparing]);
   const [previews, setPreviews] = useState<SavedPreviews[] | null>(null);
   const [previewError, setPreviewError] = useState(false);
+  const [tries, setTries] = useState(0);
   const revision = useDownloads((s) => s.previewRevision);
   useEffect(() => {
     if (!packs.ready || !view) return;
@@ -243,7 +244,7 @@ export function Downloads({ onManage }: { onManage: () => void }) {
     return () => {
       gone = true;
     };
-  }, [packs, view, revision]);
+  }, [packs, view, revision, offline, tries]);
 
   // A list of previews that couldn't be read while there is a connection to read it over: offline, the panel says so.
   const unread = !offline && view?.state === 'fresh' && !!previews?.some((p) => p.total === null);
@@ -298,12 +299,16 @@ export function Downloads({ onManage }: { onManage: () => void }) {
           const detail = withdrawn ? t('downloads.withdrawn') : t('downloads.installed');
           const canSave = bytes > 0 && view?.state === 'fresh' && !offline && !withdrawn;
           if (!theme.digest) return <Row key={theme.id} name={name} detail={detail} />;
+          // The list of them couldn't be read: said below, with a way to ask again.
+          const listUnread = pictures?.total === null;
           const status = saved
-            ? !bytes
-              ? t('downloads.unlisted', { size: ltrText(formatBytes(saved.bytes)) })
-              : saved.complete
-                ? t('downloads.previewSaved', { size: ltrText(formatBytes(saved.bytes)) })
-                : t('downloads.missing')
+            ? listUnread
+              ? ''
+              : !bytes
+                ? t('downloads.unlisted', { size: ltrText(formatBytes(saved.bytes)) })
+                : saved.complete
+                  ? t('downloads.previewSaved', { size: ltrText(formatBytes(saved.bytes)) })
+                  : t('downloads.missing')
             : canSave
               ? t('downloads.previewSize', { size: ltrText(formatBytes(bytes)) })
               : '';
@@ -320,8 +325,13 @@ export function Downloads({ onManage }: { onManage: () => void }) {
         })}
         {previewExpiry && <div className="settings-row field-hint">{t('downloads.expiry', { date: previewExpiry })}</div>}
         {(previewError || unread) && (
-          <div className="settings-row field-error" role="alert">
-            {t('downloads.previewError')}
+          <div className="settings-row settings-row-inline">
+            <div className="settings-row-text field-error" role="alert">
+              {t('downloads.previewError')}
+            </div>
+            <button type="button" className="btn btn-sm" onClick={() => setTries((n) => n + 1)}>
+              {t('downloads.retry')}
+            </button>
           </div>
         )}
         {[...running].map(

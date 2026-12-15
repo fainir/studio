@@ -29,7 +29,7 @@ describe('the previews files the editor holds', () => {
   it('are asked for once, when the first surface wants one, and held for the next', async () => {
     const { files, asks, asked } = cache();
     const changed = vi.fn();
-    files.subscribe(changed);
+    const unsubscribe = files.subscribe(changed);
     expect(files.get('a')).toEqual({ state: 'idle' });
     const drop = files.want('a');
     const other = files.want('a');
@@ -39,12 +39,15 @@ describe('the previews files the editor holds', () => {
     const held = files.get('a');
     expect(held).toEqual({ state: 'ready', pictures: { covers: [], renders: [] } });
     expect(changed).toHaveBeenCalledTimes(2);
+    unsubscribe();
+    files.want('z');
+    expect(changed).toHaveBeenCalledTimes(2);
     drop();
     drop();
     other();
     files.want('a');
     expect(files.get('a')).toBe(held);
-    expect(asked()).toEqual(['a']);
+    expect(asked()).toEqual(['a', 'z']);
   });
 
   it('say one couldn’t be had to its own surfaces alone, and ask again by retry or for the next surface', async () => {
@@ -82,5 +85,15 @@ describe('the previews files the editor holds', () => {
       drop();
     }
     expect(['shown', 'a', 'b', 'c'].map((s) => files.get(s).state)).toEqual(['ready', 'idle', 'ready', 'ready']);
+    // Wanted again, the older of the two is the last used, so the next one takes the other's place. A surface that lets
+    // go twice lets go of its own want alone.
+    const again = files.want('b');
+    const other = files.want('b');
+    again();
+    again();
+    other();
+    files.want('d')();
+    await asks[4].answer(READY);
+    expect(['shown', 'b', 'c', 'd'].map((s) => files.get(s).state)).toEqual(['ready', 'ready', 'idle', 'ready']);
   });
 });

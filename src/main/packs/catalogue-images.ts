@@ -473,6 +473,7 @@ export function createCatalogueImages(options: CatalogueImagesOptions): Catalogu
       const cancel = () => {
         if (--request.readers === 0 && pending.get(sha256) === request) {
           pending.delete(sha256);
+          opened.delete(sha256);
           const waiter = waiters.get(sha256);
           if (waiter) {
             const line = waiting[waiter.open ? 'open' : 'gallery'];
@@ -537,6 +538,8 @@ export function createCatalogueImages(options: CatalogueImagesOptions): Catalogu
       return failed(read.reason);
     }
     const { covers, renders } = read.previews;
+    // The index names this one now, so one it doesn't name has been replaced or withdrawn.
+    for (const held of detailed.keys()) if (!(await offeredPreviews(held))) detailed.delete(held);
     detailed.set(sha256, new Map(pictureFiles(read.previews).map((f) => [f.sha256, f])));
     return { state: 'ready', covers, ...(renders ? { renders } : {}) };
   }

@@ -1382,7 +1382,9 @@ export function DesignPreview({
     if (partial && kit.pageKeys) return kit.pageKeys.map((key, i) => seen.get(key) ?? { key, title: kit.pages[i] });
     return [...seen.values()];
   }, [kit, theme.variations, partial]);
-  const pageKey = coverPage && pageChoices.some((p) => p.key === coverPage) ? coverPage : pageChoices[0]?.key;
+  // Until the rest are read, a design opens on the page its card shows: Home, or the first with a cover when Home has none.
+  const firstKey = (partial && covers[0]?.key) || pageChoices[0]?.key;
+  const pageKey = coverPage && pageChoices.some((p) => p.key === coverPage) ? coverPage : firstKey;
   const page = pageKey ? covers.find((p) => p.key === pageKey) : undefined;
   const missingPage = pageKey && !page ? pageChoices.find((p) => p.key === pageKey) : undefined;
   // The device chosen, kept while other pages, styles and kits of the theme are looked at, and shown wherever the page

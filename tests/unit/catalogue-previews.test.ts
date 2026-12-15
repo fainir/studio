@@ -186,6 +186,16 @@ describe('a release split into what the index lists and its previews file', () =
     );
     const kits = library.themes.flatMap((t) => t.releases[0].offers.siteKits);
     expect(kits).toHaveLength(500);
+    // Every kit's card has its cover, its phone screen and the page that is its own.
+    for (const { releases } of library.themes)
+      for (const kit of releases[0].offers.siteKits) {
+        const opening = releases[0].offers.covers.filter((c) => c.kit === kit.id);
+        expect(opening.map((c) => [c.page, c.viewport])).toEqual([
+          ['page-0', 'desktop'],
+          ['page-0', 'phone'],
+          [`${kit.id}-page-3`, 'desktop']
+        ]);
+      }
     const file = sign(library);
     expect(verify(file).ok).toBe(true);
     expect(file.length).toBeLessThan(CATALOGUE_INDEX_LIMITS.bytes / 4);
@@ -243,6 +253,10 @@ describe('a release split into what the index lists and its previews file', () =
       const whole = leadCover(catalogueKitCovers(listed, 'kit-0', style));
       expect(whole).toBeDefined();
       expect(leadCover(catalogueKitCovers(opening, 'kit-0', style))?.shot).toEqual(whole!.shot);
+      // And its first phone screen in that style.
+      const phone = (of: typeof listed) => catalogueKitCovers(of, 'kit-0', style).find((p) => p.phone)?.phone;
+      expect(phone(listed)).toBeDefined();
+      expect(phone(opening)).toEqual(phone(listed));
       expect(opening.covers.length).toBeLessThanOrEqual(3);
       expect(openingCovers(opening)).toEqual(opening.covers);
     }
@@ -259,6 +273,11 @@ describe('a release split into what the index lists and its previews file', () =
     expect(listing({ covers: own.slice(0, CATALOGUE_OPENING_COVERS_MAX) })).not.toThrow();
     expect(listing({ covers: own.slice(0, CATALOGUE_OPENING_COVERS_MAX + 1) })).toThrow('has 5 covers of the kit "kit-0"');
     expect(listing({ previews: { ...lean.offers.previews!, size: CATALOGUE_PREVIEWS_LIMITS.bytes + 1 } })).toThrow('previews.size');
+    // Nor is one file named for two releases, which it could only be read for one of.
+    const other = { ...splitCataloguePreviews('borealis', release('borealis', SMALL), previewsUrl).release };
+    expect(() => sign(index({ aurora: lean, borealis: other }))).not.toThrow();
+    other.offers = { ...other.offers, previews: lean.offers.previews };
+    expect(() => sign(index({ aurora: lean, borealis: other }))).toThrow('names one previews file for two releases');
   });
 
   it('is read only as the file the index names, of the very release that names it, listing what that release has', () => {
@@ -282,7 +301,8 @@ describe('a release split into what the index lists and its previews file', () =
       ok: false,
       reason: 'The list of previews is not the one the theme catalog names.'
     });
-    expect(readCataloguePreviews(file.slice(1), 'aurora', lean).ok).toBe(false);
+    const misjudged = { ...lean, offers: { ...lean.offers, previews: { ...lean.offers.previews!, size: file.length + 1 } } };
+    expect(readCataloguePreviews(file, 'aurora', misjudged).ok).toBe(false);
     for (const of of [{ theme: 'borealis' }, { version: '1.0.1' }, { digest: sha('another') }])
       expect(published((json) => Object.assign(json, of))).toBe('The list of previews is of another release.');
     expect(published((json) => Object.assign(json, { format: 2 }))).toContain('malformed at format');
@@ -510,6 +530,9 @@ describe('previews saved for working offline', () => {
           site.files.set(site.path(f.url), picture(`aurora 1.0.0 ${folder} ${p.kit} ${p.page} undefined ${p.viewport} ${f.width}`));
     const { siteKits } = whole.offers;
     const theme = { id: 'aurora', version: '1.0.0', digest: whole.digest, siteKits, styleVariations: [] } as unknown as ThemePack;
+    /** Run as the last picture of a save lands, before the save is recorded. */
+    let onLast = () => Promise.resolve();
+    let landed = Promise.resolve();
     const app = () => {
       const { catalogue, images } = site.launch();
       const downloads = createAppDownloads({
@@ -517,9 +540,11 @@ describe('previews saved for working offline', () => {
         fetch: () => Promise.reject(new Error('no fonts')),
         images: () => images,
         themes: () => [theme],
-        view: () => catalogue.view(),
+        view: () => landed.then(() => catalogue.view()),
         tools: async () => undefined,
-        progress: () => undefined,
+        progress: (p) => {
+          if (p.done === p.total) landed = onLast();
+        },
         quitting: () => false
       });
       return { catalogue, images, downloads };
@@ -540,6 +565,24 @@ describe('previews saved for working offline', () => {
     const read = await away.images.previews(list);
     if (read.state !== 'ready') throw new Error(read.reason);
     for (const f of pictureFiles(read)) expect((await away.images.get(f.sha256)).state).toBe('ready');
+
+    // Published again with other pictures as the last of these arrives: the save ends at once, with nothing recorded,
+    // rather than waiting in the cache's line for the new list, which would wait behind it to be kept.
+    site.setOffline(false);
+    expect(await away.downloads.run(item, true)).toEqual({ ok: true });
+    onLast = async () => {
+      site.add('aurora', { ...whole, offers: { ...whole.offers, renders: whole.offers.renders!.slice(1) } });
+      site.publish();
+      await away.catalogue.check();
+    };
+    expect(await away.downloads.run(item)).toEqual({ ok: false, message: 'The theme or its previews changed. Try again.' });
+    onLast = () => Promise.resolve();
+    expect((await away.downloads.previews())[0]).toMatchObject({ saved: false, complete: false });
+    site.add('aurora', whole);
+    site.publish();
+    await away.catalogue.check();
+    expect(await away.downloads.run(item)).toEqual({ ok: true });
+    site.setOffline(true);
 
     // A list that can't be read says nothing of what there is to save.
     expect(await away.downloads.run(item, true)).toEqual({ ok: true });

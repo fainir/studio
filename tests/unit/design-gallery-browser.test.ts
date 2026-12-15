@@ -698,7 +698,11 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     const night = base.offers.covers.map((c, i) => ({ ...c, variation: 'night', alt: `${c.alt} at night`, sha256: HASH(40 + i) }));
     const split = (id: string, name: string, file: string, from: number): ThemeCatalogueEntry => {
       const covers = [...base.offers.covers, ...night].map((c, i) => ({ ...c, sha256: HASH(from + i) }));
-      files[file] = covers;
+      const events = covers.find((c) => c.page === 'events' && c.viewport === 'desktop' && !('variation' in c))!;
+      files[file] = {
+        covers,
+        renders: [{ ...events, height: 4000, alt: 'Café events, the whole page', sha256: HASH(from + 50), sizes: undefined }]
+      };
       const offers = { ...base.offers, covers };
       return {
         ...HARBOR,
@@ -717,7 +721,7 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
         ]
       };
     };
-    const files: Record<string, unknown[]> = {};
+    const files: Record<string, unknown> = {};
     const [harbor, quay] = ['a'.repeat(64), 'b'.repeat(64)];
     const view = { ...VIEW, themes: [split('harbor', 'Harbor', harbor, 100), split('quay', 'Quay', quay, 200)] } as ThemeCatalogueView;
     await open(1280, 800, view, kitNames.length + 4);
@@ -725,7 +729,9 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     const pictures = () => page.evaluate<string[]>(`window.__calls.filter((c) => c[0] === 'app.catalogueImage').map((c) => c[1])`);
     const card = (name: string, theme: string) =>
       page.locator('.design-grid .design-card', { hasText: theme }).filter({ has: page.locator('strong', { hasText: name }) });
-    const answer = (how: string) => page.evaluate(`window.__previews = (sha) => { const covers = ${json(files)}[sha]; return ${how}; }`);
+    /** The picture the stage shows now, its layers on their way in or out aside. */
+    const staged = (alt: string) => page.locator('.np-stage').getByRole('img', { name: alt, exact: true }).waitFor();
+    const answer = (how: string) => page.evaluate(`window.__previews = (sha) => { const pictures = ${json(files)}[sha]; return ${how}; }`);
 
     // Searching and filtering draw the cards from the covers the index lists.
     await page.getByRole('combobox', { name: 'Search theme designs' }).fill('coffee');
@@ -734,7 +740,7 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     expect(await asked()).toEqual([]);
 
     // Opened with the file unavailable: the stage has Home, the design says what is missing, and every page is listed.
-    await answer(`sha === '${harbor}' ? { state: 'failed', reason: 'Its server answered 503.' } : { state: 'ready', covers }`);
+    await answer(`sha === '${harbor}' ? { state: 'failed', reason: 'Its server answered 503.' } : { state: 'ready', ...pictures }`);
     await card('Café', 'Harbor').click();
     await page.getByRole('heading', { name: 'Café' }).waitFor();
     const note = page.locator('.kit-previews-note');
@@ -748,7 +754,8 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     await card('Café', 'Quay').click();
     await page.getByRole('heading', { name: 'Café' }).waitFor();
     await page.getByRole('combobox', { name: 'Page' }).selectOption({ label: 'Menu' });
-    await expect.poll(pictures).toContain(HASH(202));
+    await staged('Café menu on a desktop');
+    expect(await pictures()).toContain(HASH(202));
     expect(await note.count()).toBe(0);
     expect(await asked()).toEqual([harbor, quay]);
 
@@ -757,18 +764,25 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     await card('Café', 'Harbor').click();
     await note.getByRole('button', { name: 'Try again' }).waitFor();
     const before = (await asked()).length;
-    await answer(`new Promise((done) => { window.__release = () => done({ state: 'ready', covers }); })`);
+    await answer(`new Promise((done) => { window.__release = () => done({ state: 'ready', ...pictures }); })`);
     await note.getByRole('button', { name: 'Try again' }).click();
     await page.getByRole('combobox', { name: 'Page' }).selectOption({ label: 'Menu' });
     await page.locator('.np-stage').getByText('Loading the other pictures of this design').waitFor();
     expect(await pictures()).not.toContain(HASH(102));
     await page.evaluate('window.__release()');
-    await expect.poll(pictures).toContain(HASH(102));
+    await staged('Café menu on a desktop');
+    expect(await pictures()).toContain(HASH(102));
     await expect.poll(() => note.count()).toBe(0);
     await page.getByRole('radio', { name: 'Phone' }).click();
-    await expect.poll(pictures).toContain(HASH(103));
+    await staged('Café menu on a phone');
     await page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio', { name: 'Night' }).click();
-    await expect.poll(pictures).toContain(HASH(109));
+    await staged('Café menu on a phone at night');
+    // A whole page is fetched only once its page is chosen.
+    expect(await pictures()).not.toContain(HASH(150));
+    await page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio', { name: 'Harbor default' }).click();
+    await page.getByRole('radio', { name: 'Desktop' }).click();
+    await page.getByRole('combobox', { name: 'Page' }).selectOption({ index: 2 });
+    await expect.poll(pictures).toContain(HASH(150));
     expect(await page.locator('.np-stage-specimen-note').count()).toBe(0);
 
     // Opened again, it is drawn from what the editor holds.
@@ -776,6 +790,21 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     await card('Café', 'Harbor').click();
     await page.locator('.np-stage .kit-stage').waitFor();
     expect(await asked()).toHaveLength(before + 1);
+  });
+
+  it('opens a design with no cover of its Home on the page its card shows, while the rest is read (#5877)', async () => {
+    const base = HARBOR.releases[0];
+    const offers = { ...base.offers, covers: base.offers.covers.filter((c) => c.page !== 'home') };
+    const previews = { url: 'https://example.test/previews.json', size: 1, sha256: 'a'.repeat(64) };
+    const release = { ...base, offers: { ...offers, covers: openingCovers(offers), previews } };
+    await open(1280, 800, { ...VIEW, themes: [{ ...HARBOR, releases: [release] }] } as ThemeCatalogueView);
+    await page.evaluate(`window.__previews = () => new Promise(() => {})`);
+    await page.locator('.design-grid').getByRole('button', { name: 'Café', exact: true }).click();
+    await page.locator('.np-stage').getByRole('img', { name: 'Café menu on a desktop', exact: true }).waitFor();
+    expect(await page.getByRole('combobox', { name: 'Page' }).inputValue()).toBe('menu');
+    // Home is still there to choose, and says it is on its way rather than that there is no picture of it.
+    await page.getByRole('combobox', { name: 'Page' }).selectOption({ label: 'Home' });
+    await page.locator('.np-stage').getByText('Loading the other pictures of this design').waitFor();
   });
 
   it('pictures each installed starter on its card and its stage by its release’s own covers with no catalogue to ask (#5301)', async () => {

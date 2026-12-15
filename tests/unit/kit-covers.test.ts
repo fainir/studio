@@ -411,7 +411,8 @@ describe('an installed kit’s own covers (#5301)', () => {
     // The file that lists them (#5877) is saved with them, and alone is nothing to save.
     const previews = { url: 'https://themes.example/previews.json', size: 100, sha256: 'e'.repeat(64) };
     expect(previewFiles(theme, { ...release.offers, previews })).toEqual([previews, ...extras]);
-    expect(previewFiles({ ...theme, siteKits: [] }, { ...release.offers, previews })).toEqual([]);
+    const carried = { ...release.offers, covers: catalogue.covers.filter((c) => !c.variation), renders: undefined };
+    expect(previewFiles({ ...theme, styleVariations: [] }, { ...carried, previews })).toEqual([]);
   });
 
   it('pictures an installed kit by the covers its release carries, Home first, with no catalogue to ask', () => {

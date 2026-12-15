@@ -330,6 +330,7 @@ export function KitCoverInspector({
   // A page the kit no longer has (another release loaded meanwhile) shows Home again.
   const page = covered.find((p) => p.key === chosen) ?? covered[0];
   const rest = previews && <PreviewsNote previews={previews} />;
+  const partial = !!previews && previews.state !== 'none' && previews.state !== 'ready';
   if (!page) return rest ?? <p className="kit-inspect-empty">This site kit has no pictures of its pages.</p>;
   return (
     <div className="kit-inspect">
@@ -357,7 +358,11 @@ export function KitCoverInspector({
                 <Cover key={coverKey(shot)} shot={shot} viewport={viewport} />
               ) : (
                 <span className="kit-cover kit-cover-none" data-viewport={viewport}>
-                  <span className="kit-cover-note">No picture of this page on a {viewport === 'phone' ? 'phone' : 'desktop'}.</span>
+                  <span className="kit-cover-note">
+                    {partial
+                      ? 'This picture isn’t loaded yet.'
+                      : `No picture of this page on a ${viewport === 'phone' ? 'phone' : 'desktop'}.`}
+                  </span>
                 </span>
               )}
               <figcaption id={id}>

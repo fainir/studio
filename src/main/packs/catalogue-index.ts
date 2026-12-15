@@ -423,6 +423,15 @@ const indexSchema = z
   })
   .refine((i) => Date.parse(i.expiresAt) > Date.parse(i.issuedAt), { message: 'expires before it is issued', path: ['expiresAt'] })
   .refine((i) => unique(i.themes, (t) => t.id), { message: 'names a theme twice', path: ['themes'] })
+  // Each is of one release, so one named for another too could never be read for it.
+  .refine(
+    (i) =>
+      unique(
+        i.themes.flatMap((t) => t.releases.flatMap((r) => r.offers.previews ?? [])),
+        (f) => f.sha256
+      ),
+    { message: 'names one previews file for two releases', path: ['themes'] }
+  )
   .superRefine((i, ctx) => {
     if (!i.featured) return;
     const problem = (message: string, path: (string | number)[]) => ctx.addIssue({ code: 'custom', message, path });
