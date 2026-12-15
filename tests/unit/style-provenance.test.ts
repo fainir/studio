@@ -463,9 +463,11 @@ describe('rivalShown (#6506)', () => {
   it('names it where a design also keeps its own count for the size, which those column sizes leave out', () => {
     expect(read({ ...both, desktop: { columns: 2 } })).toBe('gridTemplate');
   });
-  it('says nothing where Extra CSS for All sizes is repeated after the column sizes', () => {
-    expect(read({ base: { ...both.base, customCss: 'grid-template-columns: 1fr' } })).toBeUndefined();
-    expect(read({ base: { ...both.base, customCss: 'color: red' } })).toBe('gridTemplate');
+  it('says nothing where Extra CSS sets the tracks after the column sizes', () => {
+    const tracks = 'grid-template-columns: 1fr';
+    expect(read({ base: { ...both.base, customCss: tracks } })).toBeUndefined();
+    expect(read({ ...both, desktop: { customCss: tracks } })).toBeUndefined();
+    expect(read({ base: { ...both.base, customCss: 'column-gap: 0' } })).toBe('gridTemplate');
   });
 });
 

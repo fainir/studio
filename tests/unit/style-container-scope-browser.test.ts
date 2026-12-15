@@ -224,6 +224,26 @@ describe.skipIf(!browserInstalled)('container width styles in the Inspector (#23
     await expect.poll(() => row('columns').textContent()).not.toContain('uses Column sizes');
   });
 
+  it('says nothing of Column sizes where the preview lays out no grid (#6506)', async () => {
+    const styled = applyOperations(
+      s,
+      (
+        [
+          ['base', 'layout', 'grid'],
+          ['desktop', 'layout', 'block'],
+          ['base', 'gridTemplate', '1fr 1fr'],
+          ['base', 'columns', 1]
+        ] as const
+      ).map(([scope, property, value]) => ({ type: 'node.setStyle' as const, owner, nodeId: 'n_main', scope, property, value }))
+    ).state;
+    await page.evaluate(([state, sel]) => (globalThis as unknown as Editor).show(state, sel), [
+      styled,
+      { owner, instancePath: [], nodeId: 'n_main' }
+    ] as const);
+    await row('columns').waitFor();
+    expect(await row('columns').textContent()).not.toContain('uses Column sizes');
+  });
+
   it('offers each container width in a menu beside the screen sizes, marking the one that holds changes', async () => {
     await show('n_main');
     // The screen sizes are the radiogroup; the container widths are a menu beside it (#4139).

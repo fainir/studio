@@ -1561,7 +1561,9 @@ export function StyleControls({
     const trace = styleProvenance({ prop: p.id, layers: traced, ownLayer, scope, state, preview, measuredRange });
     // A column count for All sizes can lose in the preview with no size's own rule to name: Column sizes for All sizes
     // are written after it from tablet up (#6506). It takes the place of whatever else was said of the previewed size.
-    const beatenBy = p.id === 'columns' && scope === 'base' && !state ? rivalShown(trace, p.id) : undefined;
+    // Neither shows in a preview that flows or stacks.
+    const gridShown = p.id === 'columns' && scope === 'base' && !state && (layoutAt(preview) ?? 'grid') === 'grid';
+    const beatenBy = gridShown ? rivalShown(trace, p.id) : undefined;
     if (beatenBy) {
       const others = lines.filter((l) => !l.previewed);
       lines.length = 0;
