@@ -2848,6 +2848,8 @@ export class ProjectLifecycle {
     trace('open', `answered ok ${Date.now() - began}ms after the open began`);
     // Taken over while it was handed over (its heartbeat saw another app's lock): open, but not to edit.
     if (opts.expect && session.readOnly) return { ok: false, message: session.readOnly.reason };
+    // An unlock that could not take the lock (#6473) reopens the project read-only as before, and says it did not unlock.
+    if (opts.force && session.readOnly) return { ok: false, message: `The project was not unlocked. ${session.readOnly.reason}` };
     return { ok: true };
   }
 
