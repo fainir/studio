@@ -30,6 +30,7 @@ import type {
 import { isBinding } from '@shared/types';
 import { propBindingSchema } from '@shared/bindings';
 import {
+  linkRuns,
   fenceToMarkdown,
   isImageBlock,
   isListBlock,
@@ -173,14 +174,18 @@ function inlineCode(text: string): string {
 
 /** Spans as Markdown lines: marks and links inline, a line for each line break, empty lines left out. */
 function spansMarkdown(ctx: MarkdownContext, spans: RichSpan[]): string[] {
-  const parts = spans.map((s) => {
+  const marked = (s: RichSpan) => {
     const text = typeof s.text === 'string' ? s.text : '';
     if (!text) return '';
     // Marks hold to the words: spaces around them stay outside, where Markdown needs them.
     const [lead, words, trail] = aroundSpace(text);
     const mark = s.strong && s.em ? '***' : s.strong ? '**' : s.em ? '*' : '';
     const body = words ? `${mark}${s.code ? inlineCode(words) : escapeInline(words)}${mark}` : '';
-    return lead + (s.link ? linked(body, markdownHref(ctx, s.link)) : body) + trail;
+    return lead + body + trail;
+  };
+  const parts = linkRuns(spans).map(({ link, spans: run }) => {
+    const [lead, words, trail] = aroundSpace(run.map(marked).join(''));
+    return lead + (link && words ? linked(words, markdownHref(ctx, link)) : words) + trail;
   });
   // A ! just before a link would make it a picture: kept literal.
   let prev = -1;

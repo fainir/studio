@@ -76,7 +76,7 @@ export function anchorCount(a: Element): LinkCount {
 
 /**
  * The first and last anchor of the link `a` is part of: one link whose words are partly bold, italic or code is drawn
- * as an anchor for each part, as the site draws it, so its neighbours (past spaces) that go to the same place and say
+ * as an anchor for each part, as the site draws it, so the neighbours it touches that go to the same place and say
  * the same about it, counted the same, but are marked differently, are the same link. The canvas reads a link the same
  * way.
  */
@@ -98,7 +98,7 @@ export function linkParts(a: HTMLElement): [HTMLElement, HTMLElement] {
     JSON.stringify(['href', 'target', 'rel', LINK_EVENT_ATTR, 'data-link', 'data-href'].map((k) => x.getAttribute(k)));
   const next = (n: HTMLElement, back: boolean): HTMLElement | null => {
     let m = back ? n.previousSibling : n.nextSibling;
-    while (m && (m.nodeType === Node.COMMENT_NODE || (m.nodeType === Node.TEXT_NODE && !m.nodeValue?.trim())))
+    while (m && (m.nodeType === Node.COMMENT_NODE || (m.nodeType === Node.TEXT_NODE && !m.nodeValue)))
       m = back ? m.previousSibling : m.nextSibling;
     return m instanceof HTMLElement && m.tagName === 'A' && said(m) === said(a) && marks(m) !== marks(n) ? m : null;
   };
