@@ -797,6 +797,12 @@ describe('the Business starter’s copy and photos', () => {
       samples(s, 'SAMPLE_STARTER_COPY').some((d) => placeOf(d)?.kind === 'pageSeo' && (placeOf(d) as { pageId: string }).pageId === about)
     ).toBe(true);
     expect(samples(s).some((d) => /“Alder Studio designs homes/.test(d.message))).toBe(true);
+    // The same section copy with the old name found and replaced by the new one is still the starter's (#6375).
+    const replaced: ProjectState = {
+      ...(JSON.parse(JSON.stringify(s).split('Alder Studio').join('Birch & Co')) as ProjectState),
+      manifest: s.manifest
+    };
+    expect(samples(replaced).some((d) => /“Birch & Co designs homes/.test(d.message))).toBe(true);
     // Words of the author's own are theirs, and "Contact anything." is never the starter's "Contact Alder Studio.".
     const contact = s.site.pageOrder[2];
     s = run(
