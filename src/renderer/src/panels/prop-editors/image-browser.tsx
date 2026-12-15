@@ -1,6 +1,6 @@
 import { useRef, useState, useMemo, useEffect, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { Plus, ImageOff, Images, TriangleAlert, Upload } from 'lucide-react';
+import { Plus, ImageOff, Images, Info, TriangleAlert, Upload } from 'lucide-react';
 import type { ProjectState, AssetRecord } from '@shared/types';
 import { copiesWrong } from '@shared/api';
 import { useStore } from '../../store';
@@ -421,8 +421,17 @@ export function ImageBrowser({
             : noMatch
           : ''}
       </p>
+      {/* A field that adds nothing takes no drop either, so its picker says who can add a file instead (#6516). */}
       <p className="insp-image-pop-foot">
-        <Upload aria-hidden="true" /> Or drop an image file here to use it.
+        {onImport ? (
+          <>
+            <Upload aria-hidden="true" /> Or drop an image file here to use it.
+          </>
+        ) : (
+          <>
+            <Info aria-hidden="true" /> Only the host can add a new image file.
+          </>
+        )}
       </p>
     </div>,
     document.body
