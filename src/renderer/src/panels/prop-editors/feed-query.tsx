@@ -95,7 +95,7 @@ export function FeedQueryField({
       pin === 'shown'
         ? 'Shown in place of the automatic choice, whatever the category and tag.'
         : alone && (pin === 'here' || pin === 'scheduled')
-          ? `Scheduled for ${due}, but no other entry has a page to show it on, and its own page leaves it out.`
+          ? `Scheduled for ${due}, but no other entry will have a page to show it on by then, and its own page leaves it out.`
           : pin === 'here'
             ? due
               ? `Left out on its own page. The layout’s other entries’ pages show it from the first publish after ${due}.`

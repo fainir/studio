@@ -1728,7 +1728,9 @@ describe('a Featured post pinned to one entry (#3142)', () => {
     );
     const found = (state: ProjectState) =>
       validateState(state).find((d) => d.code === 'SECTION_EMPTY' && d.owner?.kind === 'template')?.message;
-    expect(found(s)).toContain('no other entry has a page to show it on, and its own page leaves it out: publish another entry');
+    expect(found(s)).toContain(
+      `scheduled for ${scheduledMoment(publishAt, 'en-GB')}, but no other entry will have a page to show it on by then, and its own page leaves it out: publish another entry`
+    );
     expect(found(s)).not.toContain('first publish');
     const two = run(s, {
       type: 'entry.create',
@@ -1739,6 +1741,14 @@ describe('a Featured post pinned to one entry (#3142)', () => {
       body: ['More.']
     } as EditOperation);
     expect(found(two)).toContain('the first publish after that includes it');
+    // One due only after the pin has no page yet when the pin is due.
+    const later = run(two, {
+      type: 'entry.update',
+      collectionId: 'notes',
+      entryId: 'en_other',
+      publishAt: '2999-04-04T09:00:00+00:00'
+    } as EditOperation);
+    expect(found(later)).toContain('no other entry will have a page');
   });
 
   it('is left out on the pinned entry’s own page in the collection’s layout, and leads on every other', () => {

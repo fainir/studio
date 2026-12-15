@@ -302,11 +302,18 @@ export function pinState(
 }
 
 /**
- * Whether a layout of `collectionId` pinning `entryId` has no page to show it on: no other entry there is out of drafts
- * with an address, and the pinned entry's own page leaves it out.
+ * Whether a layout of `collectionId` pinning the scheduled `entryId` has no page to show it on when it is due: no other
+ * entry there is on the website by then with an address, and the pinned entry's own page leaves it out.
  */
 export function pinnedAlone(state: ProjectState, collectionId: string, entryId: string): boolean {
-  return !siteEntries(state).some((e) => e.collection.settings.id === collectionId && e.entry.id !== entryId && e.entry.draft === false);
+  const due = instantMs(findEntry(state, entryId)?.entry.publishAt) ?? Infinity;
+  return !siteEntries(state).some(
+    ({ collection, entry }) =>
+      collection.settings.id === collectionId &&
+      entry.id !== entryId &&
+      entry.draft === false &&
+      (entry.publishAt === undefined || (instantMs(entry.publishAt) ?? Infinity) <= due)
+  );
 }
 
 /** The entries an entry feed lists, in the collection's order, at most `max` (the list's own limit) and the query's `count`. */

@@ -1863,7 +1863,7 @@ function pinFix(
   if (why === 'scheduled') {
     const due = scheduledMoment(found?.publishAt, state.site.language);
     return entry && found && pinnedAlone(state, entry.collectionId, found.id)
-      ? `${pinned} is scheduled for ${due}, but no other entry has a page to show it on, and its own page leaves it out: publish another entry`
+      ? `${pinned} is scheduled for ${due}, but no other entry will have a page to show it on by then, and its own page leaves it out: publish another entry`
       : `${pinned} is scheduled for ${due}, and the first publish after that includes it: to fill the section sooner, pin another or set it back to Automatic`;
   }
   const reason = {

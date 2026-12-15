@@ -188,7 +188,7 @@ describe('a post feed in Content mode', () => {
       }),
       alone
     );
-    expect(lonely).toContain('no other entry has a page to show it on');
+    expect(lonely).toContain('no other entry will have a page to show it on by then');
   });
 
   it('offers nothing for a pin that no longer exists', () => {
