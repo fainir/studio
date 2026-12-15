@@ -65,6 +65,7 @@ import { staticPageJs, staticHtmlVerdict, staticPageModule } from '@generator/st
 import {
   AHREFS_SCRIPT,
   CABIN_SCRIPT,
+  CLICKY_SCRIPTS,
   OPENPANEL_API,
   OPENPANEL_SCRIPT,
   DATAFAST_SCRIPT,
@@ -113,18 +114,31 @@ const SOURCES = {
   openpanel: OPENPANEL_SCRIPT,
   swetrix: SWETRIX_SCRIPT,
   vemetric: VEMETRIC_SCRIPT,
+  // Its script for its own site.
+  clicky: `${CLICKY_SCRIPTS}101.js`,
   gtag: `${GTAG_SCRIPT}?id=${GA_ID}`,
   'gtag-history': `${GTAG_SCRIPT}?id=${HISTORY_STREAM}`
 } as const;
 type Source = keyof typeof SOURCES;
 
 /**
- * The services this walk covers: these ten. Simple Analytics, Pirsch, Rybbit, Microsoft Clarity and PostHog are
+ * The services this walk covers: these twelve. Simple Analytics, Pirsch, Rybbit, Microsoft Clarity and PostHog are
  * not walked yet; each needs its real script served here, a reader for its reports and the answers its script waits for.
  */
 type CoveredId = Extract<
   IntegrationId,
-  'fathom' | 'plausible' | 'umami' | 'cloudflare' | 'googleAnalytics' | 'ahrefs' | 'datafast' | 'cabin' | 'openpanel' | 'swetrix' | 'vemetric'
+  | 'fathom'
+  | 'plausible'
+  | 'umami'
+  | 'cloudflare'
+  | 'googleAnalytics'
+  | 'ahrefs'
+  | 'datafast'
+  | 'cabin'
+  | 'openpanel'
+  | 'swetrix'
+  | 'vemetric'
+  | 'clicky'
 >;
 
 /** Each service's settings on the site. */
@@ -139,7 +153,8 @@ const SETTINGS: Record<CoveredId, Record<string, string>> = {
   cabin: {},
   openpanel: { clientId: '3f2a9c1e-7b4d-4e8a-9c2f-1a5d6e8b0c47' },
   swetrix: { projectId: 'WvZCYTrOPzSK' },
-  vemetric: { token: 'AbCdEf0123456789' }
+  vemetric: { token: 'AbCdEf0123456789' },
+  clicky: { siteId: '101' }
 };
 /** Every service, or the one `--service=<id>` names. */
 const ONLY = process.argv.find((a) => a.startsWith('--service='))?.slice('--service='.length);
@@ -168,9 +183,8 @@ async function serviceScripts(): Promise<Record<Source, Buffer>> {
   for (const [name, url] of Object.entries(SOURCES) as Array<[Source, string]>) {
     const file = join(SCRIPTS, `${name}.js`);
     if (REFRESH || !existsSync(file) || kept[name]?.url !== url) {
-      const response = await fetch(url, {
-        headers: { 'user-agent': VISITOR_AGENT }
-      });
+      // Clicky refuses a browser's user agent that no browser sent.
+      const response = await fetch(url, name === 'clicky' ? {} : { headers: { 'user-agent': VISITOR_AGENT } });
       if (!response.ok) throw new Error(`${name}: ${url} answered ${response.status}`);
       writeFileSync(file, Buffer.from(await response.arrayBuffer()));
       kept[name] = { url, fetched: new Date().toISOString(), sha256: createHash('sha256').update(readFileSync(file)).digest('hex') };
@@ -219,7 +233,7 @@ function site(service: CoveredId, consent: boolean): ProjectState {
 }
 
 /** The services whose events are walked, with the site's form and counted links. */
-const EVENTS = ['ahrefs', 'datafast', 'cabin', 'openpanel', 'swetrix', 'vemetric'] as const;
+const EVENTS = ['ahrefs', 'datafast', 'cabin', 'openpanel', 'swetrix', 'vemetric', 'clicky'] as const;
 type EventsId = (typeof EVENTS)[number];
 
 /** Where the form on the site with events sends its messages. */
@@ -585,6 +599,23 @@ const SERVICE: Record<CoveredId, Service> = {
     titled: false,
     reloads: true,
     quiet: 2_000
+  },
+  clicky: {
+    hosts: [new URL(CLICKY_SCRIPTS).host, 'in.getclicky.com'],
+    script: SOURCES.clicky,
+    // Every report is a GET of /in.php; a pageview has that type, or none. It names no host, only the site's ID.
+    pageviews: (_, url) => {
+      const p = url.searchParams;
+      if (url.pathname !== '/in.php' || (p.get('type') ?? 'pageview') !== 'pageview') return [];
+      return [{ host: HOST, at: String(p.get('href')), title: p.get('title') ?? undefined, id: String(p.get('site_id')) }];
+    },
+    source: 'clicky',
+    query: true,
+    anchors: false,
+    replaces: false,
+    titled: true,
+    reloads: true,
+    quiet: 2_000
   }
 };
 
@@ -601,7 +632,8 @@ const SITE_ID: Record<CoveredId, string> = {
   cabin: HOST,
   openpanel: SETTINGS.openpanel.clientId,
   swetrix: SETTINGS.swetrix.projectId,
-  vemetric: SETTINGS.vemetric.token
+  vemetric: SETTINGS.vemetric.token,
+  clicky: SETTINGS.clicky.siteId
 };
 
 /** What a service records as a tab goes through a walk: every page it counts, in order. */
@@ -668,6 +700,15 @@ async function openSite(
       if (ledger.closed) errors.push(`before the visitor agreed: ${url.href}`);
       if (url.href === own.script) return route.fulfill({ contentType: 'text/javascript', body: scripts[source] });
       ledger.pageviews.push(...own.pageviews(request, url));
+      if (service === 'clicky') {
+        ledger.reports.push(Object.fromEntries(url.searchParams));
+        // As Clicky answers a site without visitor privacy: a cookie to keep, and its recording of clicks off the site.
+        return route.fulfill({
+          contentType: 'application/json',
+          headers: { 'access-control-allow-origin': ORIGIN, 'access-control-allow-credentials': 'true' },
+          body: JSON.stringify({ c: { _jsuid: '1234567;3600' }, f: { advanced: 1 } })
+        });
+      }
       if (url.href === `${new URL(AHREFS_SCRIPT).origin}/api/error`) errors.push(`Ahrefs' script failed: ${request.postData()}`);
       else if ((EVENTS as readonly string[]).includes(service)) ledger.reports.push(json(request));
       return route.fulfill({
@@ -1115,11 +1156,13 @@ const NAMED_EVENTS = {
       return [sent.properties.form ? `${sent.name}: ${sent.properties.form}` : sent.name];
     },
     form: 'Form submitted: contact'
-  }
+  },
+  // A goal; its own record of the click off the site is another type (outbound).
+  clicky: { name: (e: Record<string, unknown>) => (e.type === 'goal' ? [String(e['goal[name]'])] : []), form: 'Form submitted: contact' }
 };
 
 /**
- * What Cabin's and OpenPanel's scripts record besides pages: each counted link and each message taken as one event of
+ * What Cabin's, OpenPanel's and Clicky's scripts record besides pages: each counted link and each message taken as one event of
  * that name. On a site that asks, nothing before the visitor accepts, and nothing once they take it back (page views
  * included), even while the reload that follows is held up by the page.
  */
@@ -1188,7 +1231,9 @@ async function namedEventsWalk(
     assert.equal(await marked(tab), true, 'the page stayed');
     assert.deepEqual(ledger.requests.slice(before), [], `${service}, ${when}: nothing once the visitor takes their yes back`);
   }
-  assert.deepEqual(await context.cookies(), [], `${service}, ${when}: no cookies`);
+  // Clicky's cookie is kept while it may run, and gone once the visitor's yes is taken back.
+  const cookies = (await context.cookies()).map((c) => c.name);
+  assert.deepEqual(cookies, service === 'clicky' && !consent ? ['_jsuid'] : [], `${service}, ${when}: its cookies`);
   assert.deepEqual(errors, [], `${service}, ${when}: no unexpected requests or page errors`);
   step(`${service}, ${when}: each recorded once`);
   await context.close();
@@ -1519,6 +1564,12 @@ try {
     await attempt('vemetric, events', () => vemetricEventsWalk(browser, sites['vemetric-events-open'], scripts, false));
     await attempt('vemetric, events, asking for consent', () =>
       vemetricEventsWalk(browser, sites['vemetric-events-consent'], scripts, true)
+    );
+  }
+  if (SERVICES.includes('clicky')) {
+    await attempt('clicky, events', () => namedEventsWalk(browser, sites['clicky-events-open'], scripts, 'clicky', false));
+    await attempt('clicky, events, asking for consent', () =>
+      namedEventsWalk(browser, sites['clicky-events-consent'], scripts, 'clicky', true)
     );
   }
   if (SERVICES.includes('ahrefs')) {

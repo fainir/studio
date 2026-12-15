@@ -88,6 +88,13 @@
  *   (`window.vmtrcq`), as https://vemetric.com/docs/sdks/html-script describes, never with `data-allow-cookies`. It
  *   follows page changes made without a reload itself (history.pushState, replaceState, popstate and hashchange,
  *   counting one address once while it stays the same), and records clicks on links off the site by itself.
+ * - Clicky (#5764): its script for the numeric site ID (https://static.getclicky.com/<id>.js), as
+ *   https://clicky.com/help/custom describes, without its <noscript> image, which would report a visit before any
+ *   consent. It sets cookies unless visitor privacy is on in the site's Clicky preferences, which the page cannot know.
+ *   Its own following of page changes is off (`history_disable`), as it counts a jump to an anchor too, so
+ *   it hears of each page after the first (Integration.pageChanges) through `clicky.log(url, title, 'pageview')`. It
+ *   records clicks on links off the site and downloads by itself, as actions; a sent form and a counted link are goals
+ *   (`clicky.goal(name)`), which Clicky logs no action for, so no click is an action twice.
  * - Pinterest Tag (#5791): Pinterest's tag (pintrk) with the tag ID, loading https://s.pinimg.com/ct/core.js, as
  *   https://help.pinterest.com/en/business/article/install-the-pinterest-tag describes, without its <noscript> image,
  *   which would report a visit before any consent. It is advertising. It does not follow page changes made without a
@@ -150,6 +157,7 @@ export const INTEGRATION_IDS = [
   'openpanel',
   'swetrix',
   'vemetric',
+  'clicky',
   'pinterestTag',
   'tiktokPixel',
   'linkedinInsight'
@@ -801,6 +809,37 @@ function vemetricTokenText(v: unknown): string {
   if ((attributes.get('data-host') || VEMETRIC_HUB) !== VEMETRIC_HUB || attributes.has('data-mask-paths')) return t;
   return attributes.get('data-token') || t;
 }
+/** Where Clicky's script is served from, by site ID, and where it reports. */
+export const CLICKY_SCRIPTS = 'https://static.getclicky.com/';
+const CLICKY_REPORTS = 'https://in.getclicky.com';
+/** A Clicky site ID: a number. */
+const CLICKY_ID = /^[1-9][0-9]{0,11}$/;
+/** Room for Clicky's whole tracking code pasted for the ID, which is kept as the ID alone. */
+const CLICKY_PASTE_MAX = 4000;
+/** Every place Clicky's code names a site ID: its script's address, data-id, the older queue, globals and init, and the image's address. */
+const CLICKY_IDS =
+  /(?<![\w.-]|[^/]\/)static\.getclicky\.com\/([0-9]+)(?:\.js|(?=["'?\s>]|$))|\bdata-id\s*=\s*["']?([0-9]+)(?![\w{])|\bclicky_site_ids\s*\.\s*push\s*\(\s*["']?([0-9]+)["']?\s*\)|\bclicky\s*\.\s*init\s*\(\s*["']?([0-9]+)["']?\s*\)|\b(?:clicky|async)_site_id\s*=\s*["']?([0-9]+)(?![\w{])|(?<![\w.-]|[^/]\/)in\.getclicky\.com\/([0-9]+)ns\.gif|[?&](?:amp;)?site_id=([0-9]+)(?![\w{])/gi;
+/** An ID given by anything but a number right there (a tag manager's {{variable}}, a script's own): the live ID may not be one the paste shows. */
+const CLICKY_UNNAMED =
+  /\bdata-id\s*=\s*(?!\s|["']?[0-9]+(?:["'\s>/]|$))|\bclicky_site_ids\s*\.\s*push\s*\(\s*(?!\s|(["']?)[0-9]+\1\s*\))|\bclicky\s*\.\s*init\s*\(\s*(?!\s|(["']?)[0-9]+\2\s*\))/i;
+/**
+ * A Clicky site ID as typed, or out of Clicky's tracking code or address pasted whole. A paste that names two IDs, or
+ * one nothing shows, is kept as typed, for its check to say why: which is meant is never guessed.
+ */
+function clickyIdText(v: unknown): string {
+  const t = trimmed(v);
+  if (t.length > CLICKY_PASTE_MAX || !/clicky/i.test(t) || CLICKY_UNNAMED.test(t)) return t;
+  const ids = new Set([...t.matchAll(CLICKY_IDS)].map((m) => m.slice(1).find(Boolean)!));
+  return ids.size === 1 ? [...ids][0] : t;
+}
+/** Where the page keeps what Clicky is told of page changes until it has reported the first page (the `clicky` entry's tags). */
+const CLICKY_PAGES = `window[Symbol.for('so-clicky-pages')]`;
+/**
+ * What stops Clicky in the page, which has no call for it: its settings, and, once its script has run, the functions
+ * everything it sends (`inject`) and every cookie it keeps (`set_cookie`, from a report's answer, `jsonfun`) go through.
+ */
+const CLICKY_STOP = `Object.assign((window.clicky_custom = window.clicky_custom || {}), { pageview_disable: 1, ping_disable: 1, heatmap_disable: 1, outbound_disable: 1, cookies_disable: 1 });
+			if (window.clicky?.inject) window.clicky.inject = window.clicky.set_cookie = window.clicky.jsonfun = () => {};`;
 /** Where the Pinterest Tag's script is served from: a loader for the tag's own code (/ct/lib/main.<hash>.js) beside it. */
 export const PINTEREST_SCRIPT = 'https://s.pinimg.com/ct/core.js';
 /** Where the Pinterest Tag reports its events, and where its code asks after the visitor's address (a6). */
@@ -2408,6 +2447,84 @@ export const INTEGRATIONS: readonly Integration[] = [
     }),
     // By beacon, as the click may leave the page, and through the queue until its script has loaded.
     event: () => "(name, url) => window.vmtrc?.('trackEvent', name, { eventData: { url }, beacon: true })"
+  },
+  {
+    id: 'clicky',
+    name: 'Clicky',
+    category: 'behavior',
+    rank: 3,
+    terms: ['analytics', 'stats', 'tracking', 'real-time', 'goals', 'heatmaps', 'getclicky', 'cookies'],
+    summary: 'Real-time visits, visitors and goals. Sets cookies unless visitor privacy is on in Clicky.',
+    links: { service: 'https://clicky.com/user/', setting: 'https://clicky.com/help/custom' },
+    setup: `Each form sent is a goal in Clicky, named “${FORM_EVENT_NAME}:” and the form’s name. Clicky lists clicks on links to other sites and downloads by itself.`,
+    fields: [
+      {
+        key: 'siteId',
+        label: 'Site ID',
+        info: 'The number in your Clicky site’s Preferences, on the Info tab. You can paste the whole tracking code here.',
+        placeholder: '101234567',
+        max: CLICKY_PASTE_MAX,
+        missing: 'Enter the site ID from your Clicky site’s preferences.',
+        text: clickyIdText,
+        problem: (v) =>
+          CLICKY_ID.test(v) ? null : 'A Clicky site ID is a number, such as 101234567, from the Info tab of the site’s preferences.'
+      }
+    ],
+    // Those its script and its server's answers keep on the site's domain. _no_tracky_<id>, a visitor's own opt-out, stays.
+    cookies: (s) => new RegExp(`^(?:_jsuid|_first_pageview|_referrer_og|_utm_og|_custom_data_[A-Za-z0-9_-]+|_heatmaps_g2g_${s.siteId})$`),
+    handover: 'it uses cookies unless visitor privacy is on in its own preferences',
+    // The ID is digits alone, so it needs no escaping. Its script reports the page 200 ms after it has run, with the
+    // address and title it finds then: both are held to the first page's until it has (a visitor may have moved on
+    // while it loaded), and pages moved to meanwhile wait for that. Clicky reads its settings as it goes.
+    tags: (s) => {
+      const script = `${CLICKY_SCRIPTS}${s.siteId}.js`;
+      return `<script>(() => {
+	const custom = (window.clicky_custom = window.clicky_custom || {});
+	const listen = EventTarget.prototype.addEventListener, d = document;
+	${MATOMO_HELD}
+	let first = true;
+	const named = () => { if (first) custom.title = d.title; };
+	custom.history_disable = 1;
+	custom.href = location.pathname + location.search;
+	if (d.readyState === 'loading') listen.call(d, 'readystatechange', named, { once: true });
+	else named();
+	const send = (view) => {
+		${MATOMO_SENDS}
+		window.clicky?.log?.(view.url, view.title, 'pageview');
+	};
+	listen.call(d, 'load', (e) => {
+		if (!first || e.target.src !== ${JSON.stringify(script)}) return;
+		// It arrived after the visitor's yes was taken back, in a page that stayed.
+		if (held && root.getAttribute(${JSON.stringify(CONSENT_PURPOSE_ATTRS.analytics)}) !== 'accept') {
+			${CLICKY_STOP}
+			return;
+		}
+		setTimeout(() => {
+			first = false;
+			delete custom.href;
+			delete custom.title;
+			const waiting = ${CLICKY_PAGES} || [];
+			${CLICKY_PAGES} = { push: send };
+			waiting.forEach(send);
+		}, 250);
+	}, true);
+})();</script>
+<script async src="${script}"></script>`;
+    },
+    // Told only once the first page has been reported (its tags), by https://clicky.com/help/custom/manual's call.
+    pageChanges: () => `(view) => (${CLICKY_PAGES} = ${CLICKY_PAGES} || []).push(view)`,
+    // Before the cookies are expired: a report under way would bring them back with its answer. A script that arrives
+    // after this stops itself as it loads (its tags).
+    consent: () => ({ denied: CLICKY_STOP }),
+    origins: [new URL(CLICKY_SCRIPTS).origin, CLICKY_REPORTS],
+    // A goal named here needs no setting up in Clicky, and logs no action. Its report is a keepalive request, which
+    // leaves though the page does.
+    formEvent: () => ({
+      ready: 'window.clicky?.goal',
+      send: `(form) => window.clicky.goal(${JSON.stringify(`${FORM_EVENT_NAME}: `)} + form)`
+    }),
+    // A name of digits alone is a goal's ID to Clicky, so a link given one is told apart.
+    event: () => '(name) => window.clicky?.goal?.(/^[0-9]+$/.test(name) ? `link ${name}` : name)'
   },
   {
     id: 'pinterestTag',

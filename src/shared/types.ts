@@ -2330,6 +2330,8 @@ export interface SiteIntegrations {
   swetrix?: { projectId: string; script?: string; collector?: string };
   /** Vemetric, by the project's token (`data-token`). */
   vemetric?: { token: string };
+  /** Clicky, by the numeric site ID from the site's preferences there. */
+  clicky?: { siteId: string };
   /** Pirsch, by the identification code from its dashboard. */
   pirsch?: { code: string };
   /**
