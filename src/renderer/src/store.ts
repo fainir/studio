@@ -1459,6 +1459,12 @@ export interface State {
    */
   sampleKeep: { keys: string[]; text: string; workspaceKey: string; back?: SampleSpot; undone?: string } | null;
   /**
+   * The opening hours cleared from Site details in this opening of the project, as its pages showed them (#6528): Site
+   * details goes on naming the pages that still say them. Each is looked for in the project as it is now, so hours put
+   * back, or edited away on the page, say nothing.
+   */
+  clearedHours: { texts: string[]; workspaceKey: string } | null;
+  /**
    * The last change to Project health's rules made while it was open (#4553), for the Undo its footer offers in place of
    * a notice's, which can't be reached past the dialog: what it says, the History step its Undo takes back (none once
    * an Undo was refused, when the text says why), and the opening it was made in.
@@ -1773,6 +1779,7 @@ const live = create<State>((set) => ({
   altReviews: [],
   carriedAlts: [],
   sampleKeep: null,
+  clearedHours: null,
   healthRuleReceipt: null,
   sampleReview: null,
   firstSteps: null,

@@ -9,8 +9,11 @@ import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import {
+  clearedHoursNote,
+  clearingHoursNote,
   detailPlaces,
   fillBusinessDetails,
+  hoursCleared,
   placeNote,
   publisherDetailNotes,
   publishesLocalBusiness,
@@ -395,6 +398,82 @@ describe('the site’s business details on its pages', () => {
     s = apply(s, identity({ kind: 'Organization' }));
     expect(s.site.identity?.openingHours).toBeUndefined();
     expect(details(s)[3][0]).toBe(FLORIST_HOURS);
+  });
+
+  describe('clearing the last of the opening hours (#6528)', () => {
+    const NOTE = 'By appointment only. Email before coming to the studio.';
+    const WEEKDAYS = 'Monday to Friday, 9am – 5pm';
+    const noted = () => apply(business(), identity({ kind: 'LocalBusiness', hoursNote: NOTE }));
+    const hoursRow = (s: ProjectState) => details(s)[3][0];
+    const setHoursRow = (s: ProjectState, value: string) =>
+      apply(s, {
+        type: 'instance.setProp',
+        owner: { kind: 'page', id: contactPage(s).id },
+        nodeId: contactSection(s).id,
+        prop: 'items',
+        value: rows(contactSection(s), 'items').map((r, i) => (i === 3 ? { ...r, value } : r))
+      } as EditOperation);
+
+    it('says which page keeps the old words, before and after, and how to have it follow again', () => {
+      const s0 = noted();
+      expect(clearingHoursNote(s0, 'hoursNote')).toBe(
+        `“Contact” will go on saying “${NOTE}” and stop following Site details. To change it too, press Escape to keep the note, enter the opening hours, then clear the note.`
+      );
+      // Nothing is cleared by a blank schedule, and nothing is left behind while the site has these hours.
+      expect(clearingHoursNote(s0, 'openingHours')).toBeUndefined();
+      expect(clearedHoursNote(s0, NOTE)).toBeUndefined();
+
+      let s = apply(s0, identity({ hoursNote: null }));
+      expect(clearedHoursNote(s, NOTE)).toBe(
+        `“Contact” still says “${NOTE}” and no longer follows Site details. Put the same hours back here to have it follow again, then enter the new ones before clearing those.`
+      );
+      // As it says: the note put back is followed again.
+      const back = apply(s, identity({ hoursNote: NOTE }));
+      expect(clearedHoursNote(back, NOTE)).toBeUndefined();
+      expect(hoursRow(apply(back, identity({ openingHours: ['Mo-Fr 09:00-17:00'] }), identity({ hoursNote: null })))).toBe(WEEKDAYS);
+
+      s = apply(s, identity({ openingHours: ['Mo-Fr 09:00-17:00'] }));
+      expect(hoursRow(s)).toBe(NOTE);
+      expect(clearedHoursNote(s, NOTE)).toBe(
+        `“Contact” still says “${NOTE}” and no longer follows Site details. Change that text to “${WEEKDAYS}” there, and it follows Site details again.`
+      );
+      s = setHoursRow(s, WEEKDAYS);
+      expect(clearedHoursNote(s, NOTE)).toBeUndefined();
+      expect(hoursRow(apply(s, identity({ openingHours: ['Tu-Sa 10:00-16:00'] })))).toBe('Tuesday to Saturday, 10am – 4pm');
+    });
+
+    it('says nothing when the hours given first are followed, or part of them stays', () => {
+      let s = apply(noted(), identity({ openingHours: ['Mo-Fr 09:00-17:00'] }));
+      expect(clearingHoursNote(s, 'hoursNote')).toBeUndefined();
+      expect(clearingHoursNote(s, 'openingHours')).toBeUndefined();
+      expect(hoursCleared(s.site, { hoursNote: null })).toBeNull();
+      s = apply(s, identity({ hoursNote: null }));
+      expect(hoursRow(s)).toBe(WEEKDAYS);
+      expect(clearedHoursNote(s, NOTE)).toBeUndefined();
+    });
+
+    it('leaves out a text of the page’s own, and the sample, which the next hours replace', () => {
+      // Written on the page before the site came to say the same: the page's own.
+      const own = apply(setHoursRow(apply(business(), identity(FLORIST)), NOTE), identity({ openingHours: [], hoursNote: NOTE }));
+      expect(hoursRow(own)).toBe(NOTE);
+      expect(clearingHoursNote(own, 'hoursNote')).toBeUndefined();
+      expect(clearedHoursNote(apply(own, identity({ hoursNote: null })), NOTE)).toBeUndefined();
+
+      const sample = apply(business(), identity({ kind: 'LocalBusiness', openingHours: ['Mo-Fr 09:00-17:00'] }));
+      expect(hoursRow(sample)).toBe(SAMPLE_CONTACT.hours);
+      expect(clearingHoursNote(sample, 'openingHours')).toBeUndefined();
+      const next = apply(sample, identity({ openingHours: [] }), identity({ hoursNote: NOTE }));
+      expect(hoursRow(next)).toBe(NOTE);
+    });
+
+    it('counts choosing another kind of publisher, which clears the hours', () => {
+      const s0 = apply(business(), identity(FLORIST));
+      expect(hoursCleared(s0.site, { kind: 'Organization' })).toBe(FLORIST_HOURS);
+      expect(hoursCleared(s0.site, { email: null })).toBeNull();
+      expect(clearedHoursNote(apply(s0, identity({ kind: 'Organization' })), FLORIST_HOURS)).toBe(
+        `“Contact” still says “${FLORIST_HOURS}” and no longer follows Site details. Edit the text there if it is out of date.`
+      );
+    });
   });
 
   it('keeps a value of the author’s own that the site’s detail comes to match, until the author edits it', () => {

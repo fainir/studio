@@ -6,7 +6,7 @@ import { useCallback, useEffect, useId, useRef, useState, type MutableRefObject,
 import type { EntityKind, ProjectState, SiteIdentity } from '@shared/types';
 import { languageSelectorSets } from '@generator/index';
 import './SiteStyles.css';
-import { applyOps, useStore } from '../store';
+import { applyOps, setState, useStore } from '../store';
 import { openSiteSettings } from '../lib/site-settings';
 import { editHeaderLogo, shownHeaderLogo } from '../lib/edit-header-logo';
 import { offeredRightTabs } from '../lib/right-rail';
@@ -24,7 +24,7 @@ import { checkSiteUrl, publicUrl, siteMount } from '@shared/public-url';
 import { directionIn, isLanguageCode, siteLanguage, siteLanguageProblem } from '@shared/languages';
 import { inheritedSiteText, otherSiteLanguages, ownSiteTextFor, siteTextLanguage, SITE_TEXT_LIMITS } from '@shared/site-text';
 import { carrySiteName, siteDescriptionNote, siteNameNote, siteNameText } from '@shared/site-name';
-import { publisherDetailNotes, type BusinessDetail } from '@engine/business-details';
+import { clearedHoursNote, clearingHoursNote, hoursCleared, publisherDetailNotes, type BusinessDetail } from '@engine/business-details';
 import {
   ADDRESS_PARTS,
   BUSINESS_TYPES,
@@ -256,6 +256,16 @@ const PROFILES_INFO =
   'Its pages elsewhere that say who it is, such as Instagram, Facebook, LinkedIn or YouTube, or its Google Business Profile.';
 const PROFILES_PLACEHOLDER = 'https://www.instagram.com/…';
 
+/** Remembers the opening hours an edit of the publisher clears, for Site details to name the pages left saying them. */
+function rememberClearedHours(patch: IdentityPatch): void {
+  const { snapshot, clearedHours } = useStore.getState();
+  const hours = snapshot && hoursCleared(snapshot.state.site, patch);
+  if (!hours) return;
+  const { workspaceKey } = snapshot;
+  const texts = clearedHours?.workspaceKey === workspaceKey ? clearedHours.texts : [];
+  if (!texts.includes(hours)) setState({ clearedHours: { workspaceKey, texts: [...texts, hours] } });
+}
+
 /**
  * Who publishes the site (shared/site-identity.ts), as its pages tell search engines and AI answer engines: its kind,
  * name, home page, logo, profiles elsewhere and contact details, and a local business's service areas, hours, prices and place on the
@@ -264,12 +274,16 @@ const PROFILES_PLACEHOLDER = 'https://www.instagram.com/…';
 function IdentityFields({
   state,
   workspaceKey,
-  onPatch
+  onPatch: save
 }: {
   state: ProjectState;
   workspaceKey?: string;
   onPatch: (patch: IdentityPatch) => unknown;
 }) {
+  const onPatch = (patch: IdentityPatch) => {
+    rememberClearedHours(patch);
+    return save(patch);
+  };
   const uid = useId();
   // A select is held by its place, as LockedFields asks of every control that is not a text field or a switch.
   const locked = useLockedFields();
@@ -282,6 +296,26 @@ function IdentityFields({
   // Where the sections, links and footer show each contact detail, which change with it (#1368).
   const shown = publisherDetailNotes(state);
   const shownAt = (detail: BusinessDetail) => shown[detail];
+  // The hours field emptied and not saved yet, and the hours cleared earlier that pages still say (#6528).
+  const [emptied, setEmptied] = useState<'openingHours' | 'hoursNote' | null>(null);
+  const hearHours = useCallback((field: 'openingHours' | 'hoursNote', empty: boolean) => {
+    setEmptied((was) => (empty ? field : was === field ? null : was));
+  }, []);
+  const hearPeriods = useCallback((text: string) => hearHours('openingHours', !text.trim()), [hearHours]);
+  const hearNote = useCallback((dirty: boolean, text: string) => hearHours('hoursNote', dirty && !text.trim()), [hearHours]);
+  const clearing = emptied && kind === 'LocalBusiness' ? clearingHoursNote(state, emptied) : undefined;
+  const cleared = useStore((s) => (s.clearedHours?.workspaceKey === workspaceKey ? s.clearedHours : null));
+  const leftNotes = (cleared?.texts ?? []).map((hours) => clearedHoursNote(state, hours)).filter((n) => n !== undefined);
+  const leftBehind = leftNotes.map((note) => (
+    <span key={note} className="field-warning" role="status">
+      {note}
+    </span>
+  ));
+  const clearingWarning = clearing && (
+    <span className="field-warning" role="status">
+      {clearing}
+    </span>
+  );
   return (
     <section className="ssv-card" aria-labelledby={`${uid}-identity`}>
       <h3 className="ssv-card-title" id={`${uid}-identity`}>
@@ -299,9 +333,14 @@ function IdentityFields({
             identity.geo ||
             identity.businessType)
             ? 'Another kind clears address parts, service areas, hours, prices and map position'
-            : kind === 'Person' || kind === 'LocalBusiness'
+            : kind === 'LocalBusiness'
               ? undefined
-              : LOCAL_BUSINESS_ADDS
+              : (leftBehind.length > 0 || kind !== 'Person') && (
+                  <>
+                    {kind !== 'Person' && LOCAL_BUSINESS_ADDS}
+                    {leftBehind}
+                  </>
+                )
         }
         info={PUBLISHED_BY_INFO}
       >
@@ -449,7 +488,13 @@ function IdentityFields({
             key={key('hours')}
             id="site-identity-hours"
             label="Opening hours"
-            hint="One period per line"
+            hint={
+              <>
+                One period per line
+                {emptied === 'openingHours' && clearingWarning}
+              </>
+            }
+            onText={hearPeriods}
             info={['Days then hours, such as Mon-Fri 9am-5pm, Saturday 10:00-14:00 or Mo-Fr 09:00-17:00.', shownAt('openingHours')]
               .filter(Boolean)
               .join(' ')}
@@ -463,6 +508,14 @@ function IdentityFields({
           />
           <Field
             label="Hours note"
+            hint={
+              (emptied === 'hoursNote' && clearing) || leftBehind.length ? (
+                <>
+                  {emptied === 'hoursNote' && clearingWarning}
+                  {leftBehind}
+                </>
+              ) : undefined
+            }
             info={[
               'Shown with the opening hours, or on its own for a business with no fixed hours, such as By appointment only. Search engines read only the periods.',
               shownAt('openingHours')
@@ -476,6 +529,7 @@ function IdentityFields({
               value={textOf(identity.hoursNote)}
               limit={IDENTITY_LIMITS.hoursNote}
               quietCount
+              onDirty={hearNote}
               onCommit={(v) => onPatch({ hoursNote: v.trim() || null })}
             />
           </Field>
