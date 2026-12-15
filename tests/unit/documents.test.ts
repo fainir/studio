@@ -595,9 +595,7 @@ describe('linking to a document', () => {
     // Assets calls these downloads, not players (#5986), and says so where removing one is refused.
     expect(mediaUses(linked, 'a_talk')).toEqual({ players: 0, links: 1 });
     expect(mediaUses(linked, 'a_tour')).toEqual({ players: 0, links: 1 });
-    expect(() => applyOperations(linked, [{ type: 'asset.remove', assetId: 'a_talk' }])).toThrow(
-      'This recording is used in 1 download link.'
-    );
+    expect(() => applyOperations(linked, [{ type: 'asset.remove', assetId: 'a_talk' }])).toThrow('This recording is used in 1 link.');
     const replaced = applyOperations(linked, [
       { type: 'asset.replace', assetId: 'a_talk', withAssetId: 'a_talk2' },
       { type: 'asset.replace', assetId: 'a_tour', withAssetId: 'a_tour2' }
@@ -806,7 +804,8 @@ describe('documents in an open project', () => {
     const id = r.assetIds[0];
     const before = s.state.assets.assets[id];
     expect(before).toMatchObject({ kind: 'document', originalName: 'Exhibitor Guide.pdf' });
-    const { op } = linkHero(s.state, { type: 'document', target: id });
+    // Set to open in the browser, which replacing the file keeps (#6463).
+    const { op } = linkHero(s.state, { type: 'document', target: id, open: true });
     expect((await s.apply({ operations: [op] }, { label: 'Link the guide', source: 'user' })).ok).toBe(true);
     expect(c.snapshot()!.assetUsage[id]).toBe(1);
     expect(readFileSync(join(dir, 'src/routes/+page.svelte'), 'utf8')).toContain(before.file.replace(/^static/, ''));
@@ -814,7 +813,7 @@ describe('documents in an open project', () => {
     const next = sourceFile('Exhibitor Guide 2027.pdf', pdf('new edition'));
     expect(await c.locateAsset(id, next)).toEqual({
       ok: true,
-      message: 'Every link to Exhibitor Guide 2027 now downloads Exhibitor Guide 2027.pdf.'
+      message: 'Every link to Exhibitor Guide 2027 now goes to Exhibitor Guide 2027.pdf.'
     });
     const after = s.state.assets.assets[id];
     expect(after).toMatchObject({
@@ -824,7 +823,9 @@ describe('documents in an open project', () => {
       hash: sha(pdf('new edition'))
     });
     expect(readFileSync(join(dir, after.file)).equals(pdf('new edition'))).toBe(true);
-    expect(readFileSync(join(dir, 'src/routes/+page.svelte'), 'utf8')).toContain('Exhibitor Guide 2027.pdf');
+    const page = readFileSync(join(dir, 'src/routes/+page.svelte'), 'utf8');
+    expect(page).toContain('Exhibitor Guide 2027.pdf');
+    expect(page).not.toMatch(/\sdownload[=\s>]/);
     expect((await s.undo()).ok).toBe(true);
     expect(s.state.assets.assets[id]).toEqual(before);
     // The same file again changes nothing.
