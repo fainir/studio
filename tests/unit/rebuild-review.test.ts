@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { ThemePack } from '@catalogue/pack';
-import type { ComponentDefinition, EditOperation } from '@shared/types';
+import type { Op } from '@shared/ops';
+import type { ComponentDefinition } from '@shared/types';
 import { getTheme, listThemes, registerPacks } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
@@ -155,7 +156,7 @@ describe('a section reviewed in its own theme’s release (#6330)', () => {
       properties: {},
       nodes: [{ kind: 'element', id: 'root', tag: 'section', children: [] }],
       rebuiltFrom: 'broadsheet.hero.split'
-    } as unknown as EditOperation;
+    } as unknown as Op;
     expect(() => applyOperations(s, [made])).toThrow(UNREVIEWED);
     use(broadsheet);
     expect(() => applyOperations(s, [made])).not.toThrow();
