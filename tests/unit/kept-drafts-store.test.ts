@@ -284,3 +284,55 @@ describe('kept drafts on this computer', () => {
     });
   });
 });
+
+describe('kept drafts of a project whose folder moved (#6531)', () => {
+  const moved: KeptProject = { dir: '/projects/delivered/acme', projectId: 'p_1' };
+
+  it('follow it to its new folder, where a store opened again finds them, and leave nothing in the old one', async () => {
+    await new KeptDraftStore(root).put(project, draft('heading', 3, 'Reef trip 578 — 日本語 🌊'));
+    const store = new KeptDraftStore(root);
+    expect(await store.move(project, moved)).toBe(true);
+    expect(await texts(store, moved)).toEqual(['heading:Reef trip 578 — 日本語 🌊']);
+    expect(await texts(store)).toEqual([]);
+    await store.settled();
+    expect(readdirSync(root)).toEqual([`${keptDraftsKey(moved)}.json`]);
+    expect(await texts(new KeptDraftStore(root), moved)).toEqual(['heading:Reef trip 578 — 日本語 🌊']);
+    // And back again, as a folder moved back to its old place is.
+    expect(await store.move(moved, project)).toBe(true);
+    expect(await texts(new KeptDraftStore(root))).toEqual(['heading:Reef trip 578 — 日本語 🌊']);
+  });
+
+  it('keep a newer version, or a drop, the new folder already has, and move the rest', async () => {
+    const store = new KeptDraftStore(root);
+    await store.put(project, draft('heading', 3, 'old place', 1));
+    await store.put(project, draft('intro', 1, 'intro', 2));
+    await store.put(project, draft('footer', 1, 'footer', 3));
+    await store.put(moved, draft('heading', 5, 'new place', 4));
+    await store.drop(moved, 'footer', 1);
+    expect(await store.move(project, moved)).toBe(true);
+    expect(await texts(store, moved)).toEqual(['intro:intro', 'heading:new place']);
+    expect(await texts(store)).toEqual([]);
+  });
+
+  it('never move to another project, or when there is nothing to move', async () => {
+    const store = new KeptDraftStore(root);
+    await store.put(project, draft('heading', 1));
+    expect(await store.move(project, { ...moved, projectId: 'p_2' })).toBe(false);
+    expect(await store.move(project, project)).toBe(false);
+    expect(await store.move(moved, project)).toBe(false);
+    expect(await texts(store)).toEqual(['heading:words 1']);
+  });
+
+  it('stay where they were when the new folder’s file cannot be written', async () => {
+    await new KeptDraftStore(root).put(project, draft('heading', 1));
+    const store = new KeptDraftStore(root);
+    const rename = vi.spyOn(fsp, 'rename').mockRejectedValue(Object.assign(new Error('EACCES'), { code: 'EACCES' }));
+    expect(await store.move(project, moved)).toBe(false);
+    rename.mockRestore();
+    expect(await texts(store, moved)).toEqual([]);
+    expect(await texts(store)).toEqual(['heading:words 1']);
+    await store.settled();
+    expect(await texts(new KeptDraftStore(root))).toEqual(['heading:words 1']);
+    expect(await texts(new KeptDraftStore(root), moved)).toEqual([]);
+  });
+});
