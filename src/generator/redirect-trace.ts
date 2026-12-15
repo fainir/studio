@@ -38,7 +38,7 @@ export function createRedirectTracer(state: ProjectState): (input: string) => Ch
   const withSection = (from: ProjectState, trace: RedirectTrace | null): CheckedTrace | null => {
     if (!trace || (trace.end.kind !== 'page' && trace.end.kind !== 'entry' && trace.end.kind !== 'archive')) return trace;
     // Visitors get no page at a draft, with a redirect to it or without.
-    if (trace.end.kind !== 'archive' && trace.end.draft) return trace;
+    if ((trace.end.kind === 'page' || trace.end.kind === 'entry') && trace.end.draft) return trace;
     // The section the last redirect naming one names: the one the website's redirect page links to. A visitor's own
     // goes along only where none does, and no build follows it.
     const by = trace.hops.findLast((h) => splitRedirectTarget(h.to).hash.length > 1);

@@ -375,7 +375,8 @@ function sectionText(t: CheckedTrace): ReactNode {
             , which the redirect from <code>{s.by}</code> names
           </>
         )}
-        , so visitors land at the top of the page.
+        {/* A text fragment in the visitor's own section can still find its text further down. */}
+        {s.by === undefined && t.hash.includes(':~:') ? '.' : ', so visitors land at the top of the page.'}
       </>
     )
   ) : (

@@ -574,6 +574,9 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
       expect(await end.getAttribute('class')).toContain('is-warning');
       expect(await page.getByRole('button', { name: /^Change the redirect/ }).count()).toBe(0);
     }
+    // A text fragment can still find its text further down, so where visitors land is not said.
+    await address.fill('/about/#visits:~:text=Our%20people');
+    expect((await end.innerText()).trim()).toMatch(/But About has no section with the ID “visits”\.$/);
     await address.fill('/a/?ref=brochure#main');
     expect(await end.getAttribute('class')).toContain('is-ok');
   });

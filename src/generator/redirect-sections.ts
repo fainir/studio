@@ -41,8 +41,8 @@ export function sectionId(hash: string): string | null {
 
 /**
  * The ID a visitor's own section ("#team" in the address they ask for) names, as a browser reads it rather than the
- * build (#6470): without a text fragment (":~:text=…"), each percent-encoded run decoded where it is valid, and "top"
- * in any capitals for the top of the page. Null when there is none.
+ * build (#6470): without a text fragment (":~:text=…"), each percent-encoded run decoded where it is valid. Null when
+ * there is none to look for, or every page has it: the main landmark, and "top" in any capitals for the top of the page.
  */
 export function visitorSectionId(hash: string): string | null {
   const raw = hash.replace(/^#/, '').replace(/:~:[\s\S]*$/, '');
@@ -54,7 +54,7 @@ export function visitorSectionId(hash: string): string | null {
       return run;
     }
   });
-  return /^top$/i.test(id) ? 'top' : id;
+  return /^top$/i.test(id) || LAYOUT_IDS.includes(id) ? null : id;
 }
 
 /**

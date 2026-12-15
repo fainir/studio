@@ -319,8 +319,12 @@ describe('Test an address', () => {
     const draft = run(
       s,
       { type: 'page.update', pageId: aboutId(s), draft: true },
-      { type: 'redirect.add', from: '/summer/', to: '/about/' }
+      { type: 'redirect.add', from: '/summer/', to: '/about/' },
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_kiln', title: 'New kiln', publishedAt: '2026-04-01', draft: true }
     );
+    expect(createRedirectTracer(draft)(`${siteEntries(draft)[0].route}#team`)).toMatchObject({ end: { kind: 'entry', draft: true } });
+    expect(createRedirectTracer(draft)(`${siteEntries(draft)[0].route}#team`)!.section).toBeUndefined();
     expect(createRedirectTracer(draft)('/about/#visits')!.section).toBeUndefined();
     expect(createRedirectTracer(draft)('/summer/#visits')!.section).toBeUndefined();
   });
@@ -342,9 +346,10 @@ describe('Test an address', () => {
     expect(trace('/about/#%74eam')!.section).toMatchObject({ status: 'present', id: 'team' });
     expect(trace('/about/#team:~:text=Our%20people')!.section).toMatchObject({ status: 'present', id: 'team' });
     expect(trace('/about/#:~:text=Our%20people')!.section).toBeUndefined();
-    expect(trace('/about/#TOP')!.section).toMatchObject({ status: 'present' });
+    expect(trace('/about/#TOP')!.section).toBeUndefined();
     expect(trace('/about/#Team')!.section).toMatchObject({ status: 'missing', id: 'Team' });
     expect(visitorSectionId('#a%2Fb%zz')).toBe('a/b%zz');
+    expect(visitorSectionId('#caf%C3%A9')).toBe('café');
   });
 
   it('says a section the visitor asked for on an entry’s page can’t be checked', () => {
@@ -353,7 +358,12 @@ describe('Test an address', () => {
       { type: 'collection.create', collectionId: 'posts' },
       { type: 'entry.create', collectionId: 'posts', entryId: 'en_kiln', title: 'New kiln', publishedAt: '2026-04-01', draft: false }
     );
-    expect(createRedirectTracer(s)(`${siteEntries(s)[0].route}#team`)!.section).toEqual({ status: 'unknown', id: 'team', stops: false });
+    const trace = createRedirectTracer(s);
+    const { route } = siteEntries(s)[0];
+    expect(trace(`${route}#team`)!.section).toEqual({ status: 'unknown', id: 'team', stops: false });
+    // Every page has these, an entry's too.
+    expect(trace(`${route}#main`)!.section).toBeUndefined();
+    expect(trace(`${route}#Top`)!.section).toBeUndefined();
   });
 });
 
