@@ -347,6 +347,52 @@ describe('finding content', () => {
     expect(placedSections(s).find((x) => sectionMatches(x, 'footer'))?.pageId).toBeNull();
   });
 
+  // Another theme's form shows another way to reach the business while it cannot send (issue #6408).
+  it('finds and replaces the other contact route a form shows while it cannot send', () => {
+    const s = fresh();
+    const contact = pageAt(s, '/contact/');
+    const owner = { kind: 'page' as const, id: contact.id };
+    const added = applyOperations(s, [{ type: 'node.insert', owner, componentId: 'contact.form' }]);
+    const st = added.state;
+    const formId = added.results[0].nodeId as string;
+    const form = st.pages[contact.id].nodes[formId] as InstanceNode;
+    Object.assign(st.components[form.definitionId].properties, {
+      fallbackLabel: { type: 'string', label: 'Other way to reach you', default: '' },
+      fallbackLink: { type: 'link', label: 'Other way to reach you: link', default: { type: 'none', target: '' } }
+    } satisfies Record<string, PropSchema>);
+    const set = (from: ProjectState, label: string, link: LinkValue) =>
+      applyOperations(from, [
+        { type: 'instance.setProp', owner, nodeId: formId, prop: 'fallbackLabel', value: label },
+        { type: 'instance.setProp', owner, nodeId: formId, prop: 'fallbackLink', value: link }
+      ]).state;
+    const placed = set(st, 'Call (555) 010-0142', { type: 'tel', target: '+15550100142' });
+
+    const words = findContent(placed, '(555) 010-0142');
+    const link = findContent(placed, '+15550100142');
+    expect([...words, ...link].map((m) => [m.field.label, m.kind, !!m.blocked])).toEqual([
+      ['Other way to reach you', 'text', false],
+      ['Other way to reach you: link', 'link', false]
+    ]);
+    expect(contentTarget(placed, words[0].field, contact.id)).toMatchObject({ section: 'content', focus: 'fallbackLabel' });
+    expect(contentTarget(placed, link[0].field, contact.id)).toMatchObject({ section: 'content', focus: 'fallbackLink' });
+
+    const renamed = apply(placed, words, '(555) 020-0199').after;
+    const after = apply(renamed, findContent(renamed, '+15550100142'), '+15550200199').after;
+    expect((after.pages[contact.id].nodes[formId] as InstanceNode).props).toMatchObject({
+      fallbackLabel: 'Call (555) 020-0199',
+      fallbackLink: { type: 'tel', target: '+15550200199' }
+    });
+
+    // The form shows neither without both words and somewhere to go.
+    for (const none of [
+      set(placed, ' ', { type: 'tel', target: '+15550100142' }),
+      set(placed, 'Call (555) 010-0142', { type: 'none', target: '' })
+    ]) {
+      expect(findContent(none, '(555) 010-0142')).toEqual([]);
+      expect(findContent(none, '+15550100142')).toEqual([]);
+    }
+  });
+
   it('does not list a styled button the site leaves out for having no destination', () => {
     const s = designed();
     const contact = pageAt(s, '/contact/');

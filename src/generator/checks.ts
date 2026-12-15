@@ -2811,7 +2811,11 @@ function shippedCodeShows(state: ProjectState, which: string, props: Record<stri
       'privacyNotice',
       'submitLabel',
       'successMessage',
-      'errorMessage'
+      'errorMessage',
+      // Another way to reach the business, shown while the form cannot send: only with words and somewhere to go.
+      ...(words(props.fallbackLabel) && resolveLink(props.fallbackLink as LinkValue | undefined, { state })
+        ? ['fallbackLabel', 'fallbackLink']
+        : [])
     ]);
   // The table's words around it. Its cells are a table value, edited in the inspector's table editor.
   if (which === 'data.table') return new Set(['eyebrow', 'heading', 'lead', 'caption']);
