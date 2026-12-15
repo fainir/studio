@@ -355,7 +355,8 @@ export const ACTION_SVELTE = `<script>
 	let dialog = $state();
 	let caption = $state();
 	// Whether the caption needs its own scrolling area: Safari and other WebKit browsers leave such an area out of the
-	// Tab order, so it becomes a stop (and the arrow, Page and End keys scroll it) only then.
+	// Tab order, so it becomes a stop (and the arrow, Page and End keys scroll it) only then. Otherwise it is -1, not
+	// left off: a caption holding focus when it stops scrolling would drop focus out of the viewer, arrow keys and all.
 	let captionScrolls = $state(false);
 	let slides = $state([]);
 	let index = $state(0);
@@ -482,7 +483,7 @@ export const ACTION_SVELTE = `<script>
 			</button>
 			<figure class="so-viewer__figure">
 				<img class="so-viewer__img" src={current.src} alt={current.alt} width={current.width} height={current.height} decoding="async" />
-				{#if current.caption}<!-- svelte-ignore a11y_no_noninteractive_tabindex --><figcaption bind:this={caption} class="so-viewer__caption" tabindex={captionScrolls ? 0 : undefined}>{current.caption}</figcaption>{/if}
+				{#if current.caption}<!-- svelte-ignore a11y_no_noninteractive_tabindex --><figcaption bind:this={caption} class="so-viewer__caption" tabindex={captionScrolls ? 0 : -1}>{current.caption}</figcaption>{/if}
 			</figure>
 			{#if slides.length > 1}
 				<div class="so-viewer__nav">
