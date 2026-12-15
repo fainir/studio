@@ -134,6 +134,8 @@ function rewriteHeading(snap: ProjectSnapshot, h: Heading) {
     backToEdit();
     return openEditorDestination({ kind: 'entry', ...h.entry, field: 'title' });
   }
+  if (!h.prop)
+    return keepingPages(() => openEditorDestination({ kind: 'element', owner: { kind: 'page', id: h.pageId }, nodeId: h.nodeId }, 'pages'));
   const field = () =>
     keepingPages(() =>
       openEditorDestination(
@@ -161,16 +163,13 @@ function rewriteHeading(snap: ProjectSnapshot, h: Heading) {
  * says it closed by an event (PagesPanel), and the heading step lasts while what it selected stays selected, or the
  * post whose title it is stays open.
  */
-function stepOpen(id: FirstStepId, s: ReturnType<typeof getState>, selected: ElementRef | null): boolean | null {
+function stepOpen(id: FirstStepId, s: ReturnType<typeof getState>, selected: ElementRef | null, entryId?: string): boolean | null {
   // The route opens under its own step: nothing else is opened to wait for.
   if (id === 'visitors') return null;
   if (id === 'style') return s.dockOpen && s.rightTab === 'styles';
   if (id === 'preview') return s.mode === 'preview';
   if (id === 'publish') return s.modal?.kind === 'export';
-  if (id === 'heading') {
-    if (s.post) return !!s.snapshot && headingTarget(s.snapshot.state)?.entry?.entryId === s.post.entryId;
-    return !!selected && sameRef(s.selection, selected);
-  }
+  if (id === 'heading') return entryId ? s.post?.entryId === entryId : !!selected && sameRef(s.selection, selected);
   return null;
 }
 
@@ -357,9 +356,11 @@ export function FirstSteps() {
     // Seen open, then closed: the step was left. One whose place never opened (refused, say) lets go after a moment.
     let seen = false;
     let selected: ElementRef | null = null;
+    const now = getState().snapshot?.state;
+    const entryId = underway === 'heading' && now ? headingTarget(now)?.entry?.entryId : undefined;
     const check = (s: ReturnType<typeof getState>) => {
       if (underway === 'heading' && !selected && s.selection) selected = s.selection;
-      const open = stepOpen(underway, s, selected);
+      const open = stepOpen(underway, s, selected, entryId);
       if (open === null) return;
       if (open) seen = true;
       else if (seen) setUnderway(null);
@@ -452,6 +453,9 @@ export function FirstSteps() {
               const isDone = done[id];
               const isNext = id === next;
               const isRoute = id === 'visitors' && visitors;
+              // What a heading that isn't one text on the page is made of is said whenever the step can be taken (#6420).
+              const lead = id === 'heading' && !isDone ? headingTarget(state!) : undefined;
+              const hinted = isNext || (!!lead && !!headingScope(state!, lead));
               return (
                 <li key={id}>
                   <button
@@ -464,7 +468,7 @@ export function FirstSteps() {
                     }}
                     disabled={id === 'page' && held}
                     aria-labelledby={`${listId}-${id}`}
-                    aria-describedby={isNext ? `${listId}-${id}-hint` : undefined}
+                    aria-describedby={hinted ? `${listId}-${id}-hint` : undefined}
                     {...(isRoute ? { 'aria-expanded': routeOpen, 'aria-controls': `${listId}-route` } : {})}
                   >
                     <span className="gs-step-mark" aria-hidden="true">
@@ -475,7 +479,7 @@ export function FirstSteps() {
                         {isDone && <span className="sr-only">Done: </span>}
                         {stepTitle(id, record, content, route?.goal)}
                       </span>
-                      {isNext && (
+                      {hinted && (
                         <span id={`${listId}-${id}-hint`} className="gs-step-hint">
                           {isRoute ? visitorStepHint(route) : id === 'heading' ? headingHint(state!) : STEPS[id].hint}
                         </span>

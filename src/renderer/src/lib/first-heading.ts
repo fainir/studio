@@ -5,6 +5,7 @@
  * words selected. Pure, so the unit tests read it without the canvas.
  */
 import { firstStepsDone, headingTarget, type FirstStepsRecord, type Heading } from '@shared/first-steps';
+import { entryNounLower } from '@shared/content';
 import { codeTextDesc, codeTextTarget, type CodeTextTarget } from '@shared/model';
 import type { ProjectSnapshot } from '@shared/api';
 import type { ElementRef, ProjectState } from '@shared/types';
@@ -32,11 +33,15 @@ export function headingCodeText(state: ProjectState, h: Pick<Heading, 'pageId' |
 
 /**
  * What the step says of a heading that isn't one text on the page (#6420), so its author knows what they are about to
- * change before typing: the fields it is made of, or the post whose title it is. Null for an ordinary one.
+ * change before typing: the fields it is made of, the post whose title it is, or the section that fills it in. Null
+ * for an ordinary one.
  */
 export function headingScope(state: ProjectState, h: Heading): string | null {
-  if (h.entry)
-    return `The home page heading is the title of the post “${h.value}”. Opens the post: a new title there shows everywhere the post does.`;
+  if (h.entry) {
+    const noun = entryNounLower(state.collections[h.entry.collectionId]);
+    return `The home page heading is the title of the ${noun} “${h.value}”. Opens the ${noun}: a new title there shows everywhere the ${noun} does.`;
+  }
+  if (!h.prop) return 'The home page heading is filled in by its section, not typed on the page. Selects that section.';
   if (!h.parts) return null;
   const node = state.pages[h.pageId]?.nodes[h.nodeId];
   const def = node?.kind === 'instance' ? state.components[node.definitionId] : undefined;
@@ -46,8 +51,8 @@ export function headingScope(state: ProjectState, h: Heading): string | null {
 
 /**
  * Whether text picked on the canvas is the home page's main heading, while Get started still asks for it to be
- * rewritten: the text is the heading's own (a code section's heading property, any one of them when it has several, or
- * a heading element's words), not another text of the same section, nor one item's, nor a post's title.
+ * rewritten: the text is the heading's own (a code section's heading property, or a heading element's words), not
+ * another text of the same section, nor one item's, nor a heading the step has more to say of first (headingScope).
  */
 export function unwrittenHeading(
   state: ProjectState,
@@ -56,14 +61,14 @@ export function unwrittenHeading(
 ): boolean {
   if (!record) return false;
   const h = headingTarget(state);
-  if (!h || h.entry || firstStepsDone(state, record).heading) return false;
+  if (!h || headingScope(state, h) || firstStepsDone(state, record).heading) return false;
   const { ref, code } = picked;
   if (code)
     return (
       code.owner.kind === 'page' &&
       code.owner.id === h.pageId &&
       code.nodeId === h.nodeId &&
-      (h.parts ?? [h.prop]).includes(code.prop) &&
+      code.prop === h.prop &&
       code.field === undefined &&
       code.itemId === undefined
     );

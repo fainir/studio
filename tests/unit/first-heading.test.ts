@@ -19,7 +19,7 @@ import {
   pressBeginsHeadingEdit,
   unwrittenHeading
 } from '../../src/renderer/src/lib/first-heading';
-import { featuredPost, splitTitle } from './helpers/title-sections';
+import { featuredPost, splitTitle, writtenTitle } from './helpers/title-sections';
 
 const colorIds = (s: ProjectState) => (findTheme(s.site.themeId)?.tokens ?? []).filter((t) => t.group === 'color').map((t) => t.id);
 const recordOf = (s: ProjectState): FirstStepsRecord => ({ start: firstStepsStart(s, colorIds(s)) });
@@ -75,21 +75,30 @@ describe('a new site’s main heading on the canvas', () => {
     const split = splitTitle();
     const h = headingTarget(split)!;
     expect(headingScope(split, h)).toContain('made of 2 fields: First part and Second part.');
-    // A press on either part's words edits those words; one on the line under it does not.
+    // Said first, so a press on one part's words picks the section, as any press does.
     const record = recordOf(split);
     const ref = headingRef(h);
     const code = headingCodeText(split, h)!;
     expect(code.prop).toBe('before');
-    expect(unwrittenHeading(split, record, { ref, code })).toBe(true);
-    expect(unwrittenHeading(split, record, { ref, code: { ...code, prop: 'after' } })).toBe(true);
-    expect(unwrittenHeading(split, record, { ref, code: { ...code, prop: 'title' } })).toBe(false);
+    expect(unwrittenHeading(split, record, { ref, code })).toBe(false);
+    // With words in one part only, that part is the whole heading, and a press begins its edit.
+    const one = splitTitle({ after: '' });
+    const whole = headingTarget(one)!;
+    expect(headingScope(one, whole)).toBeNull();
+    const only = { ref: headingRef(whole), code: headingCodeText(one, whole)! };
+    expect(unwrittenHeading(one, recordOf(one), only)).toBe(true);
+    expect(unwrittenHeading(one, recordOf(one), { ...only, code: { ...only.code, prop: 'title' } })).toBe(false);
+    const filled = writtenTitle('{settings.title}');
+    expect(headingScope(filled, headingTarget(filled)!)).toContain('filled in by its section');
     // A post's title is written in the post, never over the section that shows it.
     const post = featuredPost();
     const led = headingTarget(post)!;
     expect(headingScope(post, led)).toContain(`the title of the post “${led.value}”`);
     expect(headingCodeText(post, led)).toBeNull();
-    expect(unwrittenHeading(post, recordOf(post), { ref: headingRef(led), code: { ...code, prop: 'title' } })).toBe(false);
-    expect(unwrittenHeading(post, recordOf(post), { ref: headingRef(led) })).toBe(false);
+    // The section has a `title` line of its own, which is not the post's.
+    const line = headingCodeText(post, { ...led, entry: undefined })!;
+    expect(line.prop).toBe('title');
+    expect(unwrittenHeading(post, recordOf(post), { ref: headingRef(led), code: line })).toBe(false);
   });
 
   it('begins an edit from the first press on the heading only while the right panel waits, once per opening', () => {

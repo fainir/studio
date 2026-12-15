@@ -9,13 +9,15 @@ import { SCREEN_SIZES } from './responsive-scopes';
 import { ownVisibility } from './layers';
 import { findEntry } from './collections';
 import { codeTitles } from './code-titles';
+import { placementValue } from './prop-rules';
 import { richTextToPlain, type RichText } from './richtext';
 import { effectiveProps, renderedTag, rendersIn, type Scope } from '@generator/checks';
 
 export interface PageTitle {
   /** The node on the page: the heading itself, or the section showing it. */
   nodeId: string;
-  /** `text` for a heading's own words, else the section's property: the first of them when it has `parts`. */
+  /** `text` for a heading's own words, else the section's property: the first of them when it has `parts`. Empty when no
+   *  property holds them (the section's code writes or works them out). */
   prop: string;
   /** The words a visitor reads (headingText), all of them. Empty when the title shows none now. */
   value: string;
@@ -45,19 +47,16 @@ export function headingText(value: unknown): string {
 const own = <T>(record: Record<string, T> | undefined, key: string): T | undefined =>
   record && Object.hasOwn(record, key) ? record[key] : undefined;
 
-/** A placement's value for a property: its own, or the default it follows while it has none (#2831). */
-const valueOf = (n: InstanceNode, def: ComponentDefinition, prop: string): unknown =>
-  Object.hasOwn(n.props, prop) ? n.props[prop] : own(def.properties, prop)?.default;
-
 /** The H1s a page's own content shows, in order. The shared header and footer are not the page's. */
 export function* pageTitles(state: ProjectState, page: PageDoc): Generator<PageTitle> {
   const seen = new Set<string>();
+  const hidden = (n: GraphNode, part?: string) => ownVisibility(state, n, part).hiddenAt.length === SCREEN_SIZES.length;
   function* walk(ids: readonly string[]): Generator<PageTitle> {
     for (const id of ids) {
       const n = own(page.nodes, id);
       if (!n || seen.has(id)) continue;
       seen.add(id);
-      if (ownVisibility(state, n).hiddenAt.length === SCREEN_SIZES.length) continue;
+      if (hidden(n)) continue;
       if (n.kind === 'element') yield* walk(n.children);
       else if (n.kind === 'text') {
         // Text an entry's field fills is not written here.
@@ -74,7 +73,7 @@ export function* pageTitles(state: ProjectState, page: PageDoc): Generator<PageT
   }
   /** A managed design's H1s whose words are one of its properties, and what the placement puts in its slots. */
   function* designed(n: InstanceNode, def: ComponentDefinition, tree: NonNullable<ComponentDefinition['tree']>): Generator<PageTitle> {
-    const props = Object.fromEntries(Object.keys(def.properties).map((name) => [name, valueOf(n, def, name)]));
+    const props = Object.fromEntries(Object.keys(def.properties).map((name) => [name, placementValue(def, n, name)]));
     const scope: Scope = { props, everyState: true };
     const inner = new Set<string>();
     function* within(ids: readonly string[]): Generator<PageTitle> {
@@ -96,8 +95,9 @@ export function* pageTitles(state: ProjectState, page: PageDoc): Generator<PageT
   function* coded(n: InstanceNode, def: ComponentDefinition): Generator<PageTitle> {
     const { titles, lead } = codeTitles(def);
     for (const t of titles) {
-      if (t.level && valueOf(n, def, t.level) !== 'h1') continue;
-      const words = t.props.map((prop) => ({ prop, value: headingText(valueOf(n, def, prop)) }));
+      if (t.level && placementValue(def, n, t.level) !== 'h1') continue;
+      if (t.part && hidden(n, t.part)) continue;
+      const words = t.props.map((prop) => ({ prop, value: headingText(placementValue(def, n, prop)) }));
       const said = words.filter((w) => w.value);
       if (said.length) {
         const value = said.map((w) => w.value).join(' ');
@@ -106,25 +106,22 @@ export function* pageTitles(state: ProjectState, page: PageDoc): Generator<PageT
       }
       const led = t.item || (lead && lead.level === t.level && t.props.includes(lead.heading)) ? listed(n, def) : undefined;
       if (led) yield led;
-      else if (words.length) yield { nodeId: n.id, prop: words[0].prop, value: '' };
+      else if (!t.item) yield { nodeId: n.id, prop: words[0]?.prop ?? '', value: headingText(t.text) };
     }
   }
-  /** The title of the first entry a section lists. */
+  /**
+   * The title of the first entry a section lists; none when it lists nothing. Told of no property when it can't be said
+   * whose it is: the section has more than one such list, or the words are not an entry's own title.
+   */
   function listed(n: InstanceNode, def: ComponentDefinition): PageTitle | undefined {
     const lists = Object.keys(def.properties).filter((name) => def.properties[name].type === 'list');
-    if (!lists.length) return undefined;
-    const props = effectiveProps(state, def, n, { props: {} }, undefined, undefined, undefined, page);
-    for (const name of lists) {
-      for (const item of Array.isArray(props[name]) ? (props[name] as Array<Record<string, unknown>>) : []) {
-        const value = headingText(item?.title);
-        if (!value) continue;
-        const found = typeof item.id === 'string' ? findEntry(state, item.id) : undefined;
-        // An item the section holds itself, or words of the entry other than its title.
-        if (!found || headingText(found.entry.title) !== value) break;
-        return { nodeId: n.id, prop: 'title', value, entry: { collectionId: found.collection.settings.id, entryId: found.entry.id } };
-      }
-    }
-    return undefined;
+    const props = lists.length ? effectiveProps(state, def, n, { props: {} }, undefined, undefined, undefined, page) : {};
+    const rows = lists.flatMap((name) => (props[name] as Array<Record<string, unknown>>)?.find?.((row) => headingText(row?.title)) ?? []);
+    if (!rows.length) return undefined;
+    const value = headingText(rows[0].title);
+    const found = rows.length === 1 && typeof rows[0].id === 'string' ? findEntry(state, rows[0].id) : undefined;
+    if (!found || headingText(found.entry.title) !== value) return { nodeId: n.id, prop: '', value: '' };
+    return { nodeId: n.id, prop: 'title', value, entry: { collectionId: found.collection.settings.id, entryId: found.entry.id } };
   }
   yield* walk(page.rootIds);
 }

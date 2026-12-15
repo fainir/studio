@@ -54,7 +54,7 @@ export const splitTitle = (props: Record<string, unknown> = {}) =>
   );
 
 /** A title at a level property of its own, beside a smaller heading. */
-export const promisedTitle = () =>
+export const promisedTitle = (props: Record<string, unknown> = {}) =>
   ledBy(
     'business',
     `<section>
@@ -66,7 +66,32 @@ export const promisedTitle = () =>
       heading: words('Heading', 'Which key opens the blue door?'),
       promiseLevel: level('Promise level', 'h1'),
       promise: words('Promise', 'Useful things, sent on Fridays')
-    }
+    },
+    props
+  );
+
+/** A title a section's code writes around a line of its own named `heading`, at the level branch a wrapper is in. */
+export const writtenTitle = (inner: string, props: Record<string, unknown> = {}) =>
+  ledBy(
+    'business',
+    `<section>
+	{#if headingLevel === 'h1'}
+		<div><h1 class={so_o?.heading} data-caption = {note}>${inner}<!-- {note} --></h1></div>
+	{:else if headingLevel === 'h2'}<h2>${inner}</h2>{/if}
+	<p>{heading}</p>
+</section>`,
+    {
+      headingLevel: level('Heading level', 'h1'),
+      heading: words('Heading', 'Where we can help'),
+      note: words('Note', 'Since 1998'),
+      settings: {
+        type: 'object',
+        label: 'Settings',
+        fields: { title: words('Title', '') },
+        default: { title: 'Harbour stories' }
+      } as PropSchema
+    },
+    props
   );
 
 /** The Journal kit's own list of posts, as a section's property. */
@@ -82,8 +107,16 @@ const feed = () => {
   throw new Error('The Journal kit lists no posts on its home page.');
 };
 
-/** A story whose post's title is the page's, under a small label of the section's own. */
-export const featuredPost = () => {
+/** The home page's posts, in the order its list shows them: newest first. */
+export const listedPosts = (s: ProjectState) =>
+  Object.values(s.collections)
+    .flatMap((c) =>
+      Object.values(c.entries).map((e) => ({ collectionId: c.settings.id, entryId: e.id, title: e.title, date: e.date ?? '' }))
+    )
+    .sort((a, b) => b.date.localeCompare(a.date));
+
+/** A story whose post's title is the page's, under a small label of the section's own. `also`: another list of posts it declares first. */
+export const featuredPost = (also = false) => {
   const { def, props } = feed();
   return ledBy(
     'journal',
@@ -91,7 +124,12 @@ export const featuredPost = () => {
 	<svelte:element this={headingLevel} data-so-text={so_text?.('heading')}>{heading}</svelte:element>
 	{#each items as item (item.id)}<svelte:element this={titleLevel}><SoLink link={item.pageLink}>{item.title}</SoLink></svelte:element>{/each}
 </section>`,
-    { ...def.properties, titleLevel: level('Title level', 'h1') },
+    {
+      ...(also ? { recent: def.properties[Object.keys(def.properties).find((k) => def.properties[k].type === 'list')!] } : {}),
+      ...def.properties,
+      title: words('Title', 'A line of its own'),
+      titleLevel: level('Title level', 'h1')
+    },
     { ...props, heading: 'Crossings', headingLevel: 'h2' }
   );
 };

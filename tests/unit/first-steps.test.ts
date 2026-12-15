@@ -19,7 +19,7 @@ import {
   type FirstStepsRecord
 } from '@shared/first-steps';
 import { shownFirstSteps } from '../../src/renderer/src/lib/first-steps-shown';
-import { featuredPost, postsLead, promisedTitle, splitTitle } from './helpers/title-sections';
+import { featuredPost, listedPosts, postsLead, promisedTitle, splitTitle, writtenTitle } from './helpers/title-sections';
 
 const fresh = () => createStarterState('business', 'Harbour Lane Studio', false);
 const colorIds = (s: ProjectState) => (findTheme(s.site.themeId)?.tokens ?? []).filter((t) => t.group === 'color').map((t) => t.id);
@@ -377,7 +377,9 @@ describe('Get started on a home page that holds its title in groups (#6420)', ()
     expect(record.start.heading).toEqual({ pageId, nodeId: 'n_title', prop: 'text', value: TITLE });
     expect(headingTarget(s)).toMatchObject({ pageId, nodeId: 'n_title', prop: 'text', value: TITLE });
     // The services grid below it is an H2: writing it is not rewriting the main heading.
-    const grid = s.pages[pageId].rootIds.find((id) => (s.pages[pageId].nodes[id] as { props?: Record<string, unknown> }).props?.heading)!;
+    const grid = s.pages[pageId].rootIds.find(
+      (id) => (s.pages[pageId].nodes[id] as { props?: Record<string, unknown> }).props?.headingLevel === 'h2'
+    )!;
     const h2 = applyOperations(s, [
       { type: 'instance.setProp', owner, nodeId: grid, prop: 'heading', value: 'Stories from the harbour' }
     ]).state;
@@ -461,6 +463,36 @@ describe('Get started on a home page that holds its title in groups (#6420)', ()
     expect(headingTarget(s)).toMatchObject({ nodeId: 'n_lead', prop: 'promise', value: 'Useful things, sent on Fridays' });
     expect(firstStepsDone(setProp(s, 'heading', 'Stories from the harbour'), record).heading).toBe(false);
     expect(firstStepsDone(setProp(s, 'promise', 'Stories from the harbour'), record).heading).toBe(true);
+    const swapped = promisedTitle({ headingLevel: 'h1', promiseLevel: 'h2' });
+    expect(headingTarget(swapped)).toMatchObject({ prop: 'heading', value: 'Which key opens the blue door?' });
+  });
+
+  it('never lets a smaller heading stand in for a title no field holds, and reads one only from what it shows', () => {
+    const fixed = writtenTitle('{settings.title}');
+    const record = recordOf(fixed);
+    // No field to write: the step goes to the section, and the line named `heading` under it ticks nothing.
+    expect(record.start.heading).toBeUndefined();
+    expect(headingTarget(fixed)).toMatchObject({ nodeId: 'n_lead', prop: '', value: '' });
+    expect(firstStepsDone(setProp(fixed, 'heading', 'Stories from the harbour'), record).heading).toBe(false);
+    // Handed to something else to show, the heading is still the property its level is named after.
+    expect(headingTarget(writtenTitle('{@render words(heading)}'))).toMatchObject({ prop: 'heading', value: 'Where we can help' });
+    const inField = headingTarget(writtenTitle('{heading}'))!;
+    expect(inField).toMatchObject({ prop: 'heading', value: 'Where we can help' });
+    expect(inField.parts).toBeUndefined();
+    // Words the section's own code writes are read as they are.
+    expect(headingTarget(writtenTitle('Harbour stories'))).toMatchObject({ nodeId: 'n_lead', prop: '', value: 'Harbour stories' });
+    // Shown at another level, or with its heading hidden, the section holds no title.
+    expect(headingTarget(writtenTitle('Harbour stories', { headingLevel: 'h2' }))?.value).not.toBe('Harbour stories');
+    const hiding = writtenTitle('Harbour stories');
+    const page = hiding.pages[hiding.site.homePageId];
+    const node = { ...page.nodes.n_lead, overrides: { heading: { base: { hidden: true } } } };
+    const hidden = {
+      ...hiding,
+      pages: { ...hiding.pages, [page.id]: { ...page, nodes: { ...page.nodes, n_lead: node } } }
+    } as ProjectState;
+    expect(headingTarget(hidden)?.value).not.toBe('Harbour stories');
+    // A section with two lists of posts does not say whose title it shows.
+    expect(headingTarget(featuredPost(true))).toMatchObject({ nodeId: 'n_lead', prop: '', value: '' });
   });
 
   it.each([
@@ -469,21 +501,24 @@ describe('Get started on a home page that holds its title in groups (#6420)', ()
   ])('goes to the post whose title leads the page: %s', (_, make) => {
     const s = make();
     const record = recordOf(s);
-    const target = headingTarget(s)!;
-    expect(target.entry).toBeDefined();
-    const { collectionId, entryId } = target.entry!;
-    expect(target.value).toBe(s.collections[collectionId].entries[entryId].title);
+    const [{ collectionId, entryId, title }, next] = listedPosts(s);
+    expect(headingTarget(s)).toMatchObject({ value: title, entry: { collectionId, entryId } });
     expect(firstStepsDone(s, record).heading).toBe(false);
     const rename = (title: string, id = entryId) => applyOperations(s, [{ type: 'entry.update', collectionId, entryId: id, title }]).state;
     expect(firstStepsDone(rename('Stories from the harbour'), record).heading).toBe(true);
     // Another post renamed, or a sample post left to lead once this one is gone, is no title written.
-    const other = Object.keys(s.collections[collectionId].entries).find((id) => id !== entryId)!;
-    expect(firstStepsDone(rename('Stories from the harbour', other), record).heading).toBe(false);
+    expect(firstStepsDone(rename('Stories from the harbour', next.entryId), record).heading).toBe(false);
     const gone = applyOperations(s, [{ type: 'entry.remove', collectionId, entryId }]).state;
-    expect(headingTarget(gone)?.entry?.entryId).not.toBe(entryId);
+    expect(headingTarget(gone)).toMatchObject({ value: next.title, entry: { entryId: next.entryId } });
     expect(firstStepsDone(gone, record).heading).toBe(false);
-    // Content mode writes posts: the step stays.
+    // Content mode writes posts, so the step stays, but for one a sync writes.
     expect(shownFirstSteps(locked(s), true)).toContain('heading');
+    const posts = s.collections[collectionId];
+    const synced = {
+      ...s,
+      collections: { ...s.collections, [collectionId]: { ...posts, settings: { ...posts.settings, sourceId: 'src' } } }
+    };
+    expect(shownFirstSteps(locked(synced as ProjectState), true)).not.toContain('heading');
   });
 
   it('does not tick for the label over a featured post, nor take a post for the title under a section’s own', () => {
