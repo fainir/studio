@@ -17,10 +17,13 @@ import {
   formConnectionProblem,
   formProviders,
   formServiceSetup,
+  newsletterPasted,
   newsletterSubmission
 } from '@shared/form-contract';
 import { formDestinationProps } from '@engine/form-destinations';
 import { guestDestinationChange } from '@engine/guest-edits';
+import { unkeptProp } from '@shared/draft-copies';
+import { checkEditBatch } from '@shared/live/capabilities';
 import { applyOperations } from '@pipeline/apply';
 import { websiteFormProblems } from '@pipeline/validate';
 import { RUNTIME_DIR, generateLibrary, generateProject } from '@generator/index';
@@ -120,6 +123,10 @@ describe('the Kit connection', () => {
       `${embed(ACTION)}\n${embed('https://app.kit.com/forms/2/subscriptions')}`,
       `<!-- ${embed(ACTION)} -->`,
       `<a href="${ACTION}">Subscribe</a>`,
+      `<script>const example = '<form action="${ACTION}"></form>';</script>`,
+      `<style>/* <form action="${ACTION}"> */</style>`,
+      `<textarea><form action="${ACTION}"></textarea>`,
+      `<div data-example='<form action="${ACTION}">'></div>`,
       '<script async data-uid="81607928f0" src="https://studio.kit.com/81607928f0/index.js"></script>'
     ]) {
       const { def, node } = site(typed);
@@ -129,7 +136,20 @@ describe('the Kit connection', () => {
       expect(submission(typed), typed).toBeUndefined();
     }
     const { def, node } = site('');
-    expect(formConnectionProblem(def, node.props as Record<string, unknown>, {})).toBe(NEWSLETTER_PROVIDERS.get('kit')!.settings[0].missing);
+    expect(formConnectionProblem(def, node.props as Record<string, unknown>, {})).toBe(
+      NEWSLETTER_PROVIDERS.get('kit')!.settings[0].missing
+    );
+  });
+
+  it('saves a pasted embed code as its address, however long the code is', () => {
+    // Kit's own code carries its styles with it, far past what a setting may hold.
+    const long = embed(ACTION).replace('<button', `<style>${'.formkit-field { margin: 0 }\n'.repeat(400)}</style><button`);
+    expect(long.length).toBeGreaterThan(4096);
+    expect(newsletterPasted('kit', 'kitForm', `\n${long}\n`)).toBe(ACTION);
+    for (const typed of ['8708244', ACTION, embed('https://evil.example/forms/1/subscriptions')])
+      expect(newsletterPasted('kit', 'kitForm', typed), typed).toBeUndefined();
+    expect(newsletterPasted('buttondown', 'buttondownUsername', embed(ACTION))).toBeUndefined();
+    expect(newsletterPasted('endpoint', 'kitForm', long)).toBeUndefined();
   });
 
   it('is found by the checks before publishing until its form is there', () => {
@@ -157,6 +177,12 @@ describe('the Kit connection', () => {
       { type: 'instance.setProp', owner: home, nodeId, prop: 'kitForm', value: '999' } as EditOperation
     ]).state;
     expect(guestDestinationChange(state, changed)).toMatch(/Only the host can change where/);
+    expect(
+      checkEditBatch('collaborator', {
+        operations: [{ type: 'instance.setProp', owner: home, nodeId, prop: 'kitForm', value: '999' }]
+      })
+    ).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
+    expect(unkeptProp('kitForm')).toBe(true);
   });
 
   it('writes the website’s destination, found by the pasted embed code, and pages that still compile', async () => {

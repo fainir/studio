@@ -9,8 +9,16 @@ import type { PostingNewsletterProvider } from '@shared/form-contract';
 const FORM_ID = /^[1-9]\d*$/;
 /** A form's subscription address, on Kit's host or the one it had as ConvertKit. */
 const SUBSCRIPTIONS = /^https:\/\/(app\.(?:kit|convertkit)\.com)\/forms\/([1-9]\d*)\/subscriptions\/?$/;
-/** Each opening `<form>` tag's attributes, a `>` inside a quoted value included. */
-const FORM_TAG = /<form(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
+/** A tag's attributes, a `>` inside a quoted value included. */
+const ATTRIBUTES = String.raw`((?:[^>"']|"[^"]*"|'[^']*')*)`;
+/**
+ * Embed code, read a piece at a time: a comment, an element whose text is not markup (a script, a style), or an opening
+ * or closing tag, so a form only written inside one of the first two, or inside another tag's attribute, is none.
+ */
+const PIECE = new RegExp(
+  String.raw`<!--[\s\S]*?(?:-->|$)|<(script|style|textarea|title|template)(?=[\s/>])${ATTRIBUTES}>[\s\S]*?(?:</\1(?=[\s/>])[^>]*>|$)|<(/?[a-z][^\s/>]*)${ATTRIBUTES}>`,
+  'gi'
+);
 /** One attribute of a tag: its name, and its value however it is quoted. */
 const ATTRIBUTE = /([^\s"'=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 
@@ -24,13 +32,15 @@ function subscriptionAddress(text: string): string | undefined {
 
 /** Where the one form in pasted embed code posts to, or undefined: no form, several, or one that posts elsewhere. */
 function embedAddress(html: string): string | undefined {
-  // A commented-out form is not the one the code shows.
-  const forms = [...html.replace(/<!--[\s\S]*?(?:-->|$)/g, '').matchAll(FORM_TAG)];
+  const forms = [...html.matchAll(PIECE)].filter((piece) => piece[3]?.toLowerCase() === 'form');
   if (forms.length !== 1) return undefined;
   // The first `action`, as a browser reads a tag that says it twice.
-  const action = [...forms[0][1].matchAll(ATTRIBUTE)].find((a) => a[1].toLowerCase() === 'action');
+  const action = [...forms[0][4].matchAll(ATTRIBUTE)].find((a) => a[1].toLowerCase() === 'action');
   return action ? subscriptionAddress((action[2] ?? action[3] ?? action[4] ?? '').trim()) : undefined;
 }
+
+/** Where pasted embed code posts to, or undefined for text that is not embed code, or code that posts elsewhere. */
+const fromEmbedCode = (text: string): string | undefined => (text.startsWith('<') ? embedAddress(text) : undefined);
 
 export const KIT: PostingNewsletterProvider = {
   id: 'kit',
@@ -49,8 +59,9 @@ export const KIT: PostingNewsletterProvider = {
         'Use your Kit form’s HTML embed code, its numeric form ID, or the address it posts to, such as https://app.kit.com/forms/1234567/subscriptions.',
       read(text) {
         if (FORM_ID.test(text)) return addressOf('app.kit.com', text);
-        return text.startsWith('<') ? embedAddress(text) : subscriptionAddress(text);
-      }
+        return text.startsWith('<') ? fromEmbedCode(text) : subscriptionAddress(text);
+      },
+      fromEmbedCode
     }
   ],
   action: (values) => values.kitForm,

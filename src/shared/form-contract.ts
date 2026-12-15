@@ -295,6 +295,11 @@ export interface NewsletterSetting {
   invalid: string;
   /** The setting as the provider takes it, from its trimmed text (a username from a pasted address, say), or undefined when it can't be one. */
   read(text: string): string | undefined;
+  /**
+   * The address pasted embed code holds, from its trimmed text, which is what a paste of it saves (the code itself can
+   * be longer than a setting may be). Undefined for any other paste, which goes into the setting as it is.
+   */
+  fromEmbedCode?(text: string): string | undefined;
   /** Whether the form sends without it (a Mailchimp form ID, say). Left empty, it is read as ''. */
   optional?: boolean;
 }
@@ -798,6 +803,18 @@ export function newsletterDestination(
   const resolved = provider && resolveDestination(def, props, provider, registry);
   return resolved?.status === 'connected' ? { destination: resolved.destination, texts: resolved.texts } : undefined;
 }
+
+/** What a paste into a newsletter provider's setting saves in its place, where it is the provider's embed code. */
+export const newsletterPasted = (
+  provider: string,
+  prop: string,
+  text: string,
+  registry: NewsletterRegistry = NEWSLETTER_PROVIDERS
+): string | undefined =>
+  registry
+    .get(provider)
+    ?.settings.find((s) => s.prop === prop)
+    ?.fromEmbedCode?.(text.trim());
 
 /** Whether a placed form's newsletter settings are bound from outside, so only where it renders says where it sends. */
 export function newsletterBound(

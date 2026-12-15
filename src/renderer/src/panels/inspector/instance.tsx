@@ -62,6 +62,7 @@ import {
   hintsEveryField,
   type FormServiceSetup,
   formServiceSetup,
+  newsletterPasted,
   namesFormFields,
   TURNSTILE_PROP,
   siteKeyTooLong,
@@ -1407,6 +1408,29 @@ export function InstanceInspector({
                     <LevelReachField key={key} source="field" state={state} group={levelGroup.group} outline={levelGroup.outline}>
                       {shown}
                     </LevelReachField>
+                  );
+                // A provider's embed code pasted into its setting saves the address it posts to (Kit's, #5793).
+                const newsletter = service?.newsletter;
+                if (newsletter?.props.includes(key) && !isBinding(node.props[key]))
+                  return (
+                    <div
+                      key={key}
+                      style={{ display: 'contents' }}
+                      onPasteCapture={(e) => {
+                        const input = e.target as HTMLInputElement;
+                        if (readOnly || input.readOnly) return;
+                        const address = newsletterPasted(newsletter.provider, key, e.clipboardData.getData('text'));
+                        if (!address) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        // As for a pasted map place: what was typed and not saved yet gives way to the paste.
+                        if (input.value !== String(node.props[key] ?? ''))
+                          input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+                        void claim(key, {}, () => set(key, address));
+                      }}
+                    >
+                      {shown}
+                    </div>
                   );
                 return shown;
               }}
