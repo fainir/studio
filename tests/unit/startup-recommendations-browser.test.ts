@@ -412,12 +412,9 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
       [studio, 'Studio'],
       [cafe, 'Café']
     ] as const) {
-      expect(await c.getByRole('button', { name: 'Preview', exact: true }).isEnabled()).toBe(true);
+      expect(await c.getByRole('button', { name: `Preview ${name}`, exact: true }).isEnabled()).toBe(true);
       expect(await c.getByRole('button', { name: `Start with ${name}`, exact: true }).isEnabled()).toBe(true);
     }
-    expect(await cafe.getByRole('button', { name: 'Preview' }).getAttribute('aria-describedby')).toBe(
-      await cafe.locator('.design-name strong').getAttribute('id')
-    );
   });
 
   it('starts a site from a card on naming it, with the design, its style and the name suggested', async () => {
@@ -430,7 +427,9 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     // Back closes it: the card is where the design was chosen.
     await newProject().getByRole('button', { name: 'Back', exact: true }).click();
     await newProject().waitFor({ state: 'detached' });
-    await expect.poll(() => page.evaluate<string | undefined>('document.activeElement?.textContent?.trim()')).toBe('Start with Studio');
+    await expect
+      .poll(() => page.evaluate<string | null | undefined>('document.activeElement?.getAttribute("aria-label")'))
+      .toBe('Start with Studio');
     // Again, and made: from the installed theme, in the style recommended, under the name suggested.
     await card('Studio').getByRole('button', { name: 'Start with Studio', exact: true }).click();
     await newProject().waitFor();
@@ -522,10 +521,10 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     await expect
       .poll(() =>
         page.evaluate<string | undefined>(
-          'document.activeElement?.closest(".finder-rec")?.dataset.design + " " + document.activeElement?.textContent?.trim()'
+          'document.activeElement?.closest(".finder-rec")?.dataset.design + " " + document.activeElement?.getAttribute("aria-label")'
         )
       )
-      .toBe('foundation/studio Preview');
+      .toBe('foundation/studio Preview Studio');
     // Escape goes Home from it too, the focus back on the same Preview.
     await card('Studio').getByRole('button', { name: 'Preview' }).click();
     await preview.waitFor();
@@ -535,10 +534,10 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     await expect
       .poll(() =>
         page.evaluate<string | undefined>(
-          'document.activeElement?.closest(".finder-rec")?.dataset.design + " " + document.activeElement?.textContent?.trim()'
+          'document.activeElement?.closest(".finder-rec")?.dataset.design + " " + document.activeElement?.getAttribute("aria-label")'
         )
       )
-      .toBe('foundation/studio Preview');
+      .toBe('foundation/studio Preview Studio');
     await card('Studio').getByRole('button', { name: 'Preview' }).click();
     await preview.waitFor();
     await preview.getByRole('button', { name: 'Start with Studio', exact: true }).click();
@@ -713,7 +712,7 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     await expect
       .poll(() =>
         page.evaluate<string | undefined>(
-          'document.activeElement?.closest(".finder-rec")?.dataset.design + " " + document.activeElement?.textContent?.trim()'
+          'document.activeElement?.closest(".finder-rec")?.dataset.design + " " + document.activeElement?.getAttribute("aria-label")'
         )
       )
       .toBe('harbor/cafe Start with Café');
@@ -748,7 +747,7 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     await expect
       .poll(() =>
         page.evaluate<string | undefined>(
-          'document.activeElement?.closest(".finder-rec")?.dataset.design + " " + document.activeElement?.textContent?.trim()'
+          'document.activeElement?.closest(".finder-rec")?.dataset.design + " " + document.activeElement?.getAttribute("aria-label")'
         )
       )
       .toBe('harbor/cafe Start with Café');

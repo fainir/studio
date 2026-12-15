@@ -228,6 +228,8 @@ export function DesignCard({
   starter,
   variation,
   lead,
+  stylePreview,
+  swipe = true,
   children,
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -236,6 +238,10 @@ export function DesignCard({
   variation?: string;
   /** The page its picture shows rather than Home (DesignPicture). */
   lead?: string;
+  /** The design pictured in the style it would be made in, a style preview where it has no cover in it (DesignPicture). */
+  stylePreview?: boolean;
+  /** Its page swipes under the pointer: not where a press does something other than preview it (a carousel's next). */
+  swipe?: boolean;
 }) {
   const [hovered, setHovered] = useState(false);
   useEffect(() => {
@@ -256,7 +262,15 @@ export function DesignCard({
       onPointerLeave={() => setHovered(false)}
       onPointerCancel={() => setHovered(false)}
     >
-      <DesignPicture theme={theme} starter={starter} variation={variation} lead={lead} anyStyle flick={hovered && !props.disabled} />
+      <DesignPicture
+        theme={theme}
+        starter={starter}
+        variation={variation}
+        lead={lead}
+        anyStyle
+        stylePreview={stylePreview}
+        flick={hovered && swipe && !props.disabled}
+      />
       {children}
     </button>
   );
