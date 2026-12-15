@@ -1340,12 +1340,14 @@ export class ExportCoordinator {
       const sourcesNote = heldEditSourcesNote(snap.state, sources);
       if (sourcesNote) warn(sourcesNote);
       if (!clean) warn(...(await missingEditSourceWarnings(folder, snap.state)));
-      for (const { file, route, draft, markdown } of clean ? [] : withheldStaticFiles(folder, snap.state))
+      for (const { file, route, draft, scheduled, markdown } of clean ? [] : withheldStaticFiles(folder, snap.state)) {
+        const held = `${scheduled ? 'the scheduled entry' : 'the draft'} ${draft}`;
         warn(
           markdown
-            ? `${file} is served at ${route} as the Markdown copy of the draft ${draft}, so a build of the exported project publishes it there. Remove or move the file before building.`
-            : `${file} is served at ${route}, the address of the draft ${draft}, so a build of the exported project publishes it there. Remove or move the file before building.`
+            ? `${file} is served at ${route} as the Markdown copy of ${held}, so a build of the exported project publishes it there. Remove or move the file before building.`
+            : `${file} is served at ${route}, the address of ${held}, so a build of the exported project publishes it there. Remove or move the file before building.`
         );
+      }
       const kept = clean
         ? locationRemovedNote(clean.located, 'The exported project')
         : locationKeptNote(await locatedPhotos(folder, snap.state));

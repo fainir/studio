@@ -23,7 +23,7 @@ import { parseRedirectImport } from '@shared/redirect-import';
 import { planRedirectImport } from '@engine/redirect-import';
 import { cellText } from '../../src/renderer/src/lib/entry-table';
 import { entryListView } from '../../src/renderer/src/lib/entry-list';
-import { draftLinksStop, draftSourceNotes, leaveOutDrafts } from '../../src/main/export';
+import { draftLinksStop, draftSourceNotes, heldDraftAssetsNote, leaveOutDrafts, withheldRoutes } from '../../src/main/export';
 import { linkableDue, linkableEntries, linkableLabel } from '../../src/renderer/src/lib/linkable-entries';
 import { publicationPlan } from '@generator/checks';
 import { ValidationCache } from '@engine/validation-cache';
@@ -305,6 +305,35 @@ describe('a link to a scheduled entry', () => {
     expect(draftLinksStop(linked('en_kiln', 'en_kiln'))!.message).toBe(
       `2 links on published pages go to ${TITLE}, which is scheduled: the website leaves it out until ${when}. Change the links, or wait until then and export again.`
     );
+  });
+
+  it('is kept in the exported project as a scheduled entry, not as a draft (#6504)', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(BEFORE);
+    const left = 'kept in the project to edit in SiteOrigin Studio, and left out of its website build.';
+    const one = scheduledSite();
+    expect(draftSourceNotes(one)).toEqual([`The scheduled entry ${TITLE} is ${left}`]);
+    const two = run(one, create('en_glaze', 'Glaze day', { publishAt: AT }));
+    const [note] = draftSourceNotes(two);
+    expect(note).toMatch(/^The scheduled entries .+ and .+ are kept/);
+    expect(note).not.toMatch(/draft/i);
+    const mixed = run(two, create('en_secret', 'Secret plans', { draft: true }));
+    expect(draftSourceNotes(mixed)[0]).toMatch(/^The draft Secret plans and the scheduled entries .+ and .+ are kept/);
+    expect(draftSourceNotes(linked()).at(1)).toBe(
+      "These links on published pages go to scheduled entries, which the exported project's own build leaves out. Change them, or export again after the scheduled times, before building it:"
+    );
+  });
+
+  it('keeps its files and address back under its own name (#6504)', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(BEFORE);
+    const held = (s: ProjectState) => heldDraftAssetsNote(s, ['static/assets/kiln.jpg']);
+    expect(held(scheduledSite())).toMatch(/^Files only scheduled entries use are kept in/);
+    const mixed = run(scheduledSite(), create('en_secret', 'Secret plans', { draft: true }));
+    expect(held(mixed)).toMatch(/^Files only drafts and scheduled entries use are kept in/);
+    const routes = withheldRoutes(mixed, publishedState(mixed));
+    expect(routes).toContainEqual({ route: '/blog/kiln-opening-night/', draft: TITLE, scheduled: true });
+    expect(routes).toContainEqual({ route: '/blog/secret-plans/', draft: 'Secret plans' });
   });
 
   it('names a draft apart from it, though the draft has a time too', () => {

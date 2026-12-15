@@ -79,7 +79,8 @@ import {
   generateProject,
   redirectFile
 } from '@generator/index';
-import { siteEntries, isDraftEntry, scheduleClock } from '@shared/collections';
+import { siteEntries, isDraftEntry, scheduleClock, type SiteEntry } from '@shared/collections';
+import { projectDrafts, withheldEntries } from '@shared/export-summary';
 import { scheduleNow } from '@shared/generation-day';
 import { liveRedirects } from '@shared/redirects';
 import { creditedAuthorsOnly, publishedState } from '@engine/published-state';
@@ -1214,7 +1215,10 @@ export function heldDraftAssetsNote(state: ProjectState, files: readonly string[
   if (!files.length) return null;
   const byFile = assetsByFile(state);
   const names = [...new Set(files.map((f) => byFile.get(f)?.name ?? basename(f)))].sort((a, b) => a.localeCompare(b));
-  return `Files only drafts use are kept in ${DRAFT_ASSETS_DIR}/ rather than static/assets/, so a build of the exported project leaves them out: ${listNames(names)}. Opening the project in SiteOrigin Studio puts them back.`;
+  const { pages, entries } = projectDrafts(state);
+  const { drafts, scheduled } = withheldEntries(entries);
+  const users = !scheduled.length ? 'drafts' : pages || drafts.length ? 'drafts and scheduled entries' : 'scheduled entries';
+  return `Files only ${users} use are kept in ${DRAFT_ASSETS_DIR}/ rather than static/assets/, so a build of the exported project leaves them out: ${listNames(names)}. Opening the project in SiteOrigin Studio puts them back.`;
 }
 
 export interface MissingInExport {
@@ -2409,30 +2413,35 @@ export function fileAtAddress(roots: readonly string[], address: string): string
 export function withheldStaticFiles(
   dir: string,
   state: ProjectState
-): Array<{ file: string; route: string; draft: string; markdown?: true }> {
+): Array<{ file: string; route: string; draft: string; scheduled?: true; markdown?: true }> {
   const live = publishedState(state);
   if (live === state) return [];
-  const out: Array<{ file: string; route: string; draft: string; markdown?: true }> = [];
-  for (const { route, draft } of withheldRoutes(state, live)) {
+  const out: Array<{ file: string; route: string; draft: string; scheduled?: true; markdown?: true }> = [];
+  for (const { route, draft, scheduled } of withheldRoutes(state, live)) {
+    const named = scheduled ? { draft, scheduled } : { draft };
     // An old address with no page of its own is matched as it is spelled: a page's at another spelling is not its file.
     const files = isFolderAddress(route)
       ? [`static${route}index.html`, `static${route.replace(/\/$/, '')}.html`].filter((file) => isPlainFile(join(dir, file)))
       : filesAtAddress(join(dir, 'static'), route).map((file) => relative(dir, file).split(sep).join('/'));
-    for (const file of files) out.push({ file, route, draft });
+    for (const file of files) out.push({ file, route, ...named });
     // A Markdown copy of the page there (left from before it was a draft, say) publishes its words for AI agents.
     const copy = `static${markdownMirrorRoute(route)}`;
     if (isPlainFile(join(dir, copy)) && (isFolderAddress(route) || spelledExactly(dir, join(dir, copy))))
-      out.push({ file: copy, route: markdownMirrorRoute(route), draft, markdown: true });
+      out.push({ file: copy, route: markdownMirrorRoute(route), ...named, markdown: true });
   }
   return out;
 }
 
 /**
  * The addresses the website keeps back, each with the draft it would show: every draft page's and draft entry's own,
- * and each old address that leads to one. `live` is the published state of `state`. `answered` marks one the website's
+ * and each old address that leads to one. `live` is the published state of `state`. `scheduled` marks one that shows an
+ * entry scheduled for later rather than a draft. `answered` marks one the website's
  * own page answers at instead (route/index.html): a collection's archive page, or an old address kept working there.
  */
-export function withheldRoutes(state: ProjectState, live: ProjectState): Array<{ route: string; draft: string; answered?: true }> {
+export function withheldRoutes(
+  state: ProjectState,
+  live: ProjectState
+): Array<{ route: string; draft: string; scheduled?: true; answered?: true }> {
   if (live === state) return [];
   const kept = new Set(liveRedirects(live).map((r) => r.from.toLowerCase()));
   const keptPages = redirectPages(live).map((r) => r.from.toLowerCase());
@@ -2441,16 +2450,18 @@ export function withheldRoutes(state: ProjectState, live: ProjectState): Array<{
   // archive's, so only another file at that address (a copy of the draft as route.html) would publish the draft.
   // So does the page of an old address kept at a draft page's address, sending visitors on until it is published (#1363).
   const answered = new Set([...archivePages(live).map((p) => p.route.toLowerCase()), ...keptPages]);
-  const routes: Array<{ route: string; draft: string }> = [
+  // An entry left out though it is out of drafts is waiting for its time.
+  const waiting = (e: SiteEntry | undefined) => (e?.entry.draft === false ? { scheduled: true as const } : {});
+  const routes: Array<{ route: string; draft: string; scheduled?: true }> = [
     ...Object.values(state.pages)
       .filter((p) => !Object.hasOwn(live.pages, p.id))
       .map((p) => ({ route: p.route, draft: p.title })),
     ...siteEntries(state)
       .filter((e) => !shown.has(e.route.toLowerCase()))
-      .map((e) => ({ route: e.route, draft: e.entry.title })),
+      .map((e) => ({ route: e.route, draft: e.entry.title, ...waiting(e) })),
     ...liveRedirects(state)
       .filter((r) => !kept.has(r.from.toLowerCase()))
-      .map((r) => ({ route: r.from, draft: r.title }))
+      .map((r) => ({ route: r.from, draft: r.title, ...waiting(r.entry) }))
   ];
   return routes.map((r) => (answered.has(r.route.toLowerCase()) ? { ...r, answered: true as const } : r));
 }
@@ -2487,27 +2498,41 @@ export async function answeredAddressFile(
   return null;
 }
 
-/** Notes for an editable project with drafts: they are kept to edit, and its own build leaves them out. */
+/**
+ * Notes for an editable project with drafts or scheduled entries: they are kept to edit, and its own build leaves them
+ * out. Each is named as what it is (#6504).
+ */
 export function draftSourceNotes(state: ProjectState): string[] {
-  const { drafts, draftLinks } = publicationPlan(state);
-  // Draft collection entries are kept the same way.
-  const names = [
-    ...drafts.map((p) => p.title),
-    ...siteEntries(state)
-      .filter((e) => isDraftEntry(e.entry))
-      .map((e) => e.entry.title)
+  const { drafts, draftEntries, draftLinks } = publicationPlan(state);
+  const entries = withheldEntries(draftEntries);
+  const named = (one: string, many: string, titles: string[]) =>
+    titles.length ? [`${titles.length === 1 ? one : many} ${listNames(titles)}`] : [];
+  // Draft collection entries are kept as draft pages are.
+  const draftNames = [...drafts.map((p) => p.title), ...entries.drafts.map((e) => e.entry.title)];
+  const groups = [
+    ...named('the draft', 'the drafts', draftNames),
+    ...named(
+      'the scheduled entry',
+      'the scheduled entries',
+      entries.scheduled.map((e) => e.entry.title)
+    )
   ];
-  if (!names.length) return [];
+  if (!groups.length) return [];
+  const kept = groups.join(' and ');
   const notes = [
-    `${names.length === 1 ? `The draft ${names[0]} is` : `The drafts ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} are`} kept in the project to edit in SiteOrigin Studio, and left out of its website build.`
+    `${kept[0].toUpperCase()}${kept.slice(1)} ${draftNames.length + entries.scheduled.length === 1 ? 'is' : 'are'} kept in the project to edit in SiteOrigin Studio, and left out of its website build.`
   ];
-  if (draftLinks.length)
+  if (draftLinks.length) {
+    const waiting = withheldTargets(state, draftLinks);
     notes.push(
-      withheldTargets(state, draftLinks).scheduled
-        ? `These links on published pages go to drafts or scheduled entries, which the exported project's own build leaves out. Change them, publish the drafts, or export again after the scheduled times, before building it:`
-        : `These links on published pages go to drafts, which the exported project's own build leaves out. Change them or publish the drafts before building it:`,
+      !waiting.scheduled
+        ? `These links on published pages go to drafts, which the exported project's own build leaves out. Change them or publish the drafts before building it:`
+        : waiting.drafts
+          ? `These links on published pages go to drafts or scheduled entries, which the exported project's own build leaves out. Change them, publish the drafts, or export again after the scheduled times, before building it:`
+          : `These links on published pages go to scheduled entries, which the exported project's own build leaves out. Change them, or export again after the scheduled times, before building it:`,
       ...draftLinks.map((l) => describeDraftLink(state, l))
     );
+  }
   return notes;
 }
 
