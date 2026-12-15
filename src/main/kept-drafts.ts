@@ -230,7 +230,8 @@ export class KeptDraftStore {
           if (!found) throw new Error('The kept drafts file could not be read.');
           let added = false;
           for (const d of found) {
-            if ((k.dropped.get(d.id) ?? -1) >= d.seq || (k.removing.get(d.id) ?? -1) >= d.seq || (k.drafts.get(d.id)?.seq ?? -1) >= d.seq) continue;
+            if ((k.dropped.get(d.id) ?? -1) >= d.seq || (k.removing.get(d.id) ?? -1) >= d.seq || (k.drafts.get(d.id)?.seq ?? -1) >= d.seq)
+              continue;
             k.drafts.set(d.id, d);
             added = true;
           }

@@ -577,6 +577,9 @@ class Flow {
         return this.exec(node.finalizer, scope);
       case 'LabeledStatement':
         return this.exec(node.body, scope);
+      default:
+        // Any other statement shows no image of its own.
+        return;
     }
   }
 
