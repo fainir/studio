@@ -112,13 +112,13 @@ function textOf(schema: PropSchema, what: string): CodeTextField | { problem: st
 const VOID_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
 
 /** One tag of code markup: an opening tag (`<div …>`, `<SoLink … />`) or a closing one (`</div>`), where it starts and ends. */
-type MarkupTag = { at: number; end: number; name: string; text: string; closing: boolean; selfClosing: boolean };
+export type MarkupTag = { at: number; end: number; name: string; text: string; closing: boolean; selfClosing: boolean };
 
 /**
  * Every tag of a code component's source, in order, with comments left out; with `markupOnly`, also what its
  * `<script>` and `<style>` blocks hold, where text that looks like a tag is code or CSS.
  */
-function markupTags(source: string, markupOnly = false): MarkupTag[] {
+export function markupTags(source: string, markupOnly = false): MarkupTag[] {
   const out: MarkupTag[] = [];
   source = source.replace(/<!--[\s\S]*?-->/g, (c) => ' '.repeat(c.length));
   if (markupOnly)
@@ -248,6 +248,24 @@ function eitherParts(tag: MarkupTag, parts: readonly string[]): Set<string> {
 }
 
 /**
+ * Where the element opened by `tags[i]` (markupTags with `markupOnly`) closes: the closing tag that balances it, counting
+ * the same name opened inside it. Undefined for a closing tag, and for an element that holds nothing.
+ */
+export function closeOf(tags: readonly MarkupTag[], i: number): number | undefined {
+  const tag = tags[i];
+  if (tag.closing || tag.selfClosing || VOID_TAGS.has(tag.name)) return undefined;
+  let depth = 1;
+  for (let j = i + 1; j < tags.length; j++) {
+    const t = tags[j];
+    if (t.name !== tag.name) continue;
+    if (t.closing) depth--;
+    else if (!t.selfClosing) depth++;
+    if (depth === 0) return t.at;
+  }
+  return undefined;
+}
+
+/**
  * The other parts a code component's source shows inside its part `partId` (#4934): a part whose tag opens within one
  * of the part's own elements, as written, at any depth. A Split hero's Actions holds its Primary and Secondary button.
  * `only` says every tag of the part is inside, so what the part shows is all shown there. A tag that may be either of
@@ -258,19 +276,8 @@ export function codePartsInside(source: string, partId: string, partIds: readonl
   const tags = markupTags(source, true);
   const ranges: Array<[number, number]> = [];
   tags.forEach((tag, i) => {
-    if (!isPartTag(tag, partId) || tag.selfClosing || VOID_TAGS.has(tag.name)) return;
-    // Where the element closes: the closing tag that balances it, counting the same name opened inside it.
-    let depth = 1;
-    for (let j = i + 1; j < tags.length; j++) {
-      const t = tags[j];
-      if (t.name !== tag.name) continue;
-      if (t.closing) depth--;
-      else if (!t.selfClosing) depth++;
-      if (depth === 0) {
-        ranges.push([tag.end, t.at]);
-        return;
-      }
-    }
+    const close = isPartTag(tag, partId) ? closeOf(tags, i) : undefined;
+    if (close !== undefined) ranges.push([tag.end, close]);
   });
   if (!ranges.length) return [];
   /** Parts with a tag surely theirs inside, in the order they are written; parts with a tag elsewhere or in doubt. */
