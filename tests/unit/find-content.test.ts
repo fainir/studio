@@ -2697,6 +2697,7 @@ describe('the rows of an entry’s list field (#6407)', () => {
       ['a row with no ID', (rows) => rows.push({ label: 'Hidden' })],
       ['an ID used twice', (rows) => rows.push({ ...rows[0] })],
       ['a cell of another kind', (rows) => (rows[1].value = 5)],
+      ['a picture marked with a word', (rows) => (rows[1].picture = { assetId: null, alt: '', decorative: 'yes' })],
       ['a cell the list does not have', (rows) => (rows[1].extra = 'Kept')]
     ];
     for (const [what, harm] of damage) {

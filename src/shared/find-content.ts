@@ -1136,6 +1136,8 @@ function listProblem(state: ProjectState, schema: ListFieldSchema, stored: unkno
         Object.entries(schema.fields).every(([k, cell]) => {
           const held = own(was[i], k);
           if (held !== undefined && !isCellValue(cell, held)) return false;
+          // A picture marked neither decorative nor not (a hand edit) is refused with the list, though it reads as a picture.
+          if (cell.type === 'image' && !['undefined', 'boolean'].includes(typeof (row[k] as ImageValue).decorative)) return false;
           return JSON.stringify(normalizeScalar(cell, row[k], state, cell.label, held)) === JSON.stringify(row[k]);
         })
       )
