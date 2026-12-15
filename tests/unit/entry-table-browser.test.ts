@@ -809,7 +809,7 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     expect(Math.abs(editing.open!.left - editing.wrap!.left)).toBeLessThanOrEqual(1);
     await page.keyboard.press('Escape');
     // Narrower than the title and a wide cell together: the cell is shown from its start, beside the title.
-    await page.addStyleTag({ content: '#root, #writer { width: 440px; }' });
+    await page.addStyleTag({ content: '#root, #writer { width: 460px; }' });
     await frames();
     await cell(ORDER[4], lead).focus();
     for (let col = lead - 1; col >= role; col--) {
@@ -877,7 +877,7 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
 
   it('comes back to a wide cell scrolled across to read the rest of it, and pins only the way in when there is no room (#5723)', async () => {
     // Room beside the pins for less than Role is wide.
-    await page.addStyleTag({ content: '#root, #writer { width: 440px; }' });
+    await page.addStyleTag({ content: '#root, #writer { width: 460px; }' });
     await mount(team(true));
     await toTable();
     const role = await colOf('Role');
@@ -926,7 +926,7 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
   });
 
   it('keeps a cell being changed in view as the title is pinned and let go of with the sheet’s width (#5723)', async () => {
-    await page.addStyleTag({ content: '#root, #writer { width: 440px; }' });
+    await page.addStyleTag({ content: '#root, #writer { width: 460px; }' });
     await mount();
     await toTable();
     const years = await colOf('Years');
@@ -944,7 +944,7 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     expect(loose.focus!.left).toBeGreaterThanOrEqual(loose.open!.right - 1);
     expect(loose.focus!.right).toBeLessThanOrEqual(loose.wrap!.right + 1);
     // Wide enough again: the title pinned once more, never over the editor.
-    await page.addStyleTag({ content: '#root, #writer { width: 440px; }' });
+    await page.addStyleTag({ content: '#root, #writer { width: 460px; }' });
     await expect.poll(() => cell(ORDER[3], 1).getAttribute('class')).toMatch(/entry-table-pin/);
     await frames();
     const again = await across(ORDER[3]);
@@ -967,7 +967,7 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     const whole = await across(ORDER[2]);
     expect(whole.focus!.right).toBeLessThanOrEqual(whole.wrap!.right + 1);
     // Wide enough to pin the title, Role wider than the room beside it: its start shows, never only its end.
-    await page.addStyleTag({ content: '#root, #writer { width: 440px; }' });
+    await page.addStyleTag({ content: '#root, #writer { width: 460px; }' });
     await expect.poll(() => cell(ORDER[2], 1).getAttribute('class')).toMatch(/entry-table-pin/);
     await frames();
     const pinned = await across(ORDER[2]);
@@ -1006,7 +1006,7 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
   });
 
   it('brings an editor left open by a refusal clear of the title when Tab goes back into it (#5723)', async () => {
-    await page.addStyleTag({ content: '#root, #writer { width: 440px; }' });
+    await page.addStyleTag({ content: '#root, #writer { width: 460px; }' });
     await mount();
     await toTable();
     const years = await colOf('Years');
@@ -1080,7 +1080,7 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
   });
 
   it('brings a wide cell out from under the title when the find’s Down moves into it (#5723)', async () => {
-    await page.addStyleTag({ content: '#root, #writer { width: 440px; }' });
+    await page.addStyleTag({ content: '#root, #writer { width: 460px; }' });
     await mount();
     await toTable();
     const role = await colOf('Role');
