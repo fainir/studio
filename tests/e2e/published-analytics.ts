@@ -994,6 +994,7 @@ async function betterloopWithdrawalWalk(browser: Browser, root: string, scripts:
     await tab.locator('[data-so-consent="accept"]').click();
     await settled(tab, ledger, 1);
     assert.equal(ledger.pageviews.length, 1, 'the SDK was running before withdrawal');
+    assert.ok(await tab.evaluate("sessionStorage.getItem('_fp_sid')"), 'the SDK keeps a session ID while it runs');
 
     tab.on('dialog', (dialog) => void dialog.dismiss());
     await tab.evaluate("addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = ''; })");
@@ -1002,15 +1003,18 @@ async function betterloopWithdrawalWalk(browser: Browser, root: string, scripts:
     await settled(tab, ledger, 1);
     const before = ledger.requests.length;
     const reportsBefore = ledger.reports.length;
-    // Queue an event in the click's capture phase, before the actual consent control handles it.
-    await tab.evaluate(`document.addEventListener('click', (event) => {
+    // Fill the SDK's queue to one short of the 50 that send it at once, as Reject is pressed, before its click: the
+    // SDK records clicks in the capture phase, ahead of the consent script, so the click on Reject must not be the
+    // 50th event that sends the queue the withdrawal is about to discard.
+    await tab.evaluate(`document.addEventListener('mousedown', (event) => {
       if (!event.target.closest('[data-so-consent="reject"]')) return;
-      window.Betterloop.track('Buffered before withdrawal');
+      for (let i = 0; i < 49; i++) window.Betterloop.track('Buffered before withdrawal');
       window.betterloopBuffered = true;
     }, { capture: true, once: true })`);
     await tab.locator('[data-so-consent="reject"]:visible').click();
     await tab.waitForFunction("document.documentElement.getAttribute('data-so-consent-analytics') === 'reject'");
-    assert.equal(await tab.evaluate('window.betterloopBuffered === true'), true, 'the event was queued before the consent handler ran');
+    assert.equal(await tab.evaluate('window.betterloopBuffered === true'), true, 'the events were queued before the consent handler ran');
+    assert.equal(await tab.evaluate("sessionStorage.getItem('_fp_sid')"), null, 'withdrawal forgets the session ID');
     assert.equal(await tab.locator('#so-betterloop-sdk').getAttribute('data-key'), null);
     await tab.evaluate("window.Betterloop.track('Control after withdrawal')");
     await click(tab, '/about/');
@@ -1023,7 +1027,7 @@ async function betterloopWithdrawalWalk(browser: Browser, root: string, scripts:
     );
     assert.deepEqual(ledger.requests.slice(before), [], 'no analytics requests after withdrawal');
     assert.deepEqual(errors, []);
-    step('betterloop: withdrawal discards the queued event and stops further collection');
+    step('betterloop: withdrawal discards a nearly full queue and stops further collection');
   } finally {
     await context.close();
   }

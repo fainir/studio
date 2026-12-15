@@ -365,7 +365,8 @@ describe('the analytics services', () => {
 
   it('sets up Betterloop from a public write key and only loads it where site analytics can run', () => {
     const writeKey = 'bl_0123456789abcdefghijklmn';
-    const tag = `<script defer id="so-betterloop-sdk" src="${BETTERLOOP_SCRIPT}" data-key="${writeKey}"></script>`;
+    // Its script ignores clicks on the consent controls, so a Reject can never be the click that sends a full queue.
+    const tag = `<script defer id="so-betterloop-sdk" src="${BETTERLOOP_SCRIPT}" data-key="${writeKey}" data-exclude-selectors="[data-so-consent]"></script>`;
     const s = run(fresh(), integrations({ betterloop: { writeKey: ` ${writeKey} ` } }));
     expect(s.site.integrations).toEqual({ betterloop: { writeKey } });
     expect(integration('betterloop').category).toBe('cookieless');
@@ -401,20 +402,24 @@ describe('the analytics services', () => {
     runInNewContext(denied, { window, document, sessionStorage });
     expect(calls).toEqual(['removeAttribute data-key', 'shutdown {"discard":true}']);
     expect([...stored.keys()]).toEqual(['visitor-own']);
-    // Before its script has run, there is nothing to shut down, and storage that throws stops nothing else.
+    // Storage that throws (blocked by the browser) stops nothing else.
     const throwing = {
       removeItem: () => {
         throw new Error('blocked');
       }
     };
-    expect(() => runInNewContext(denied, { window: {}, document, sessionStorage: throwing })).not.toThrow();
+    calls.length = 0;
+    runInNewContext(denied, { window, document, sessionStorage: throwing });
+    expect(calls).toEqual(['removeAttribute data-key', 'shutdown {"discard":true}']);
+    // Before its script has run there is nothing to shut down, and nothing fails.
+    expect(() => runInNewContext(denied, { window: {}, document, sessionStorage })).not.toThrow();
   });
 
   it('keeps legacy Betterloop write keys and refuses API keys or pasted HTML', () => {
-    const oldKey = 'fp_0123456789abcdefghijklmn';
-    expect(run(fresh(), integrations({ betterloop: { writeKey: oldKey } })).site.integrations).toEqual({
-      betterloop: { writeKey: oldKey }
-    });
+    for (const writeKey of ['fp_0123456789abcdefghijklmn', 'bl_' + 'a'.repeat(61)])
+      expect(run(fresh(), integrations({ betterloop: { writeKey } })).site.integrations, writeKey).toEqual({
+        betterloop: { writeKey }
+      });
     for (const writeKey of ['bl_', 'blk_0123456789abcdefghijklmn', 'bl_abc"><script>', 'bl_' + 'a'.repeat(62)]) {
       expect(() => run(fresh(), integrations({ betterloop: { writeKey } })), writeKey).toThrow();
     }

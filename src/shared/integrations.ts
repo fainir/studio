@@ -72,8 +72,10 @@
  *   once a minute at most when that is also the last one it counted. It also records clicks on links off the site by
  *   itself, apart from its goals (as exit clicks), so a counted link's goal is sent for those too.
  * - Betterloop: its browser script with the project's public write key (data-key), as
- *   https://betterloopai.com/docs/install#sveltekit describes. It tracks pathname changes itself. On withdrawal
- *   discard its queued events and clear the key from any script that has not finished loading.
+ *   https://betterloopai.com/docs/install#sveltekit describes. It tracks pathname changes itself, and records clicks
+ *   (by their place on the page, without their text), errors and page speed. It ignores clicks on the consent banner
+ *   and Privacy settings, so a Reject can never be the event that sends what it has queued. On withdrawal discard its
+ *   queued events, forget its session ID and clear the key from any script that has not finished loading.
  * - Pinterest Tag (#5791): Pinterest's tag (pintrk) with the tag ID, loading https://s.pinimg.com/ct/core.js, as
  *   https://help.pinterest.com/en/business/article/install-the-pinterest-tag describes, without its <noscript> image,
  *   which would report a visit before any consent. It is advertising. It does not follow page changes made without a
@@ -1968,9 +1970,10 @@ export const INTEGRATIONS: readonly Integration[] = [
     category: 'cookieless',
     rank: 12,
     terms: ['analytics', 'stats', 'tracking', 'events', 'cookieless', 'privacy', 'site monitoring'],
-    summary: 'Pageviews, counted links, successful forms and site performance.',
+    summary: 'Pageviews, clicks, errors and page speed, with counted links and sent forms as events.',
     links: { service: 'https://betterloopai.com/', setting: 'https://betterloopai.com/docs/install#sveltekit' },
     setup: 'Add the published site’s origin in your Betterloop project’s settings, then check for a pageview in Setup.',
+    handover: 'it records pageviews, clicks, errors and page speed',
     fields: [
       {
         key: 'writeKey',
@@ -1980,10 +1983,15 @@ export const INTEGRATIONS: readonly Integration[] = [
         max: 64,
         missing: 'Enter the public write key from your Betterloop project’s Setup.',
         text: trimmed,
-        problem: (v) => (BETTERLOOP_WRITE_KEY.test(v) ? null : 'A Betterloop write key starts with bl_ or the older fp_ prefix.')
+        problem: (v) =>
+          BETTERLOOP_WRITE_KEY.test(v)
+            ? null
+            : 'A Betterloop write key starts with bl_ (or the older fp_), followed by letters, digits, _ or -.'
       }
     ],
-    tags: (s) => `<script defer id="${BETTERLOOP_ID}" src="${BETTERLOOP_SCRIPT}" data-key="${s.writeKey}"></script>`,
+    // The key is letters, digits, _ and - alone, so it needs no escaping.
+    tags: (s) =>
+      `<script defer id="${BETTERLOOP_ID}" src="${BETTERLOOP_SCRIPT}" data-key="${s.writeKey}" data-exclude-selectors="[data-so-consent]"></script>`,
     consent: () => ({
       denied: `document.getElementById('${BETTERLOOP_ID}')?.removeAttribute('data-key');
 			try { sessionStorage.removeItem(${JSON.stringify(BETTERLOOP_SESSION)}); } catch {}
