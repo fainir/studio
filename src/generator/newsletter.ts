@@ -199,16 +199,20 @@ export function newsletterDestination(provider, settings) {
 
 /**
  * The names a form's fields are posted under, by position: the first Email field under the provider's name for an
- * email address, the field sent as "name" under its name for the subscriber's name where it takes one, and every other
- * field under its own key (\`keys\`, with the fields' \`types\` in the same order). The keys as they are for a provider's
+ * email address, the field sent as "name" under its name for the subscriber's name where it takes one, a field whose key
+ * is one the provider reads under another name (a last name's) under that name, and every other field under its own key (\`keys\`, with the fields' \`types\` in the same order). The keys as they are for a provider's
  * own form, or no destination.
  */
 export function newsletterNames(destination, keys, types) {
 	const names = [...(keys ?? [])];
 	if (!destination || destination.mode === 'provider-form') return names;
 	const email = [...(types ?? [])].indexOf('email');
+	const others = destination.names.others ?? {};
+	names.forEach((key, i) => {
+		if (i !== email && own(others, key)) names[i] = others[key];
+	});
 	if (email >= 0) names[email] = destination.names.email;
-	const name = destination.names.name ? names.findIndex((key, i) => key === 'name' && i !== email) : -1;
+	const name = destination.names.name ? (keys ?? []).findIndex((key, i) => key === 'name' && i !== email) : -1;
 	if (name >= 0) names[name] = destination.names.name;
 	return names;
 }
