@@ -2443,6 +2443,8 @@ export interface RenderedContent {
   richLinks?: boolean;
   /** Words a computed list shows (a post card): changed in the entry they come from. */
   computed?: boolean;
+  /** Words shown only while the component cannot work (a form's other contact route): not words for the site's search. */
+  standby?: true;
   /**
    * The alternative text of an image (renderedContent's `alts`): `value` is its words, and this the image as stored,
    * which a change writes back whole with its new words.
@@ -3120,7 +3122,8 @@ export function renderedContentKnown(
         schema: PropSchema,
         at: string,
         custom: boolean,
-        computed: boolean
+        computed: boolean,
+        standby?: boolean
       ) =>
         push({
           nodeId: reportId,
@@ -3129,6 +3132,7 @@ export function renderedContentKnown(
           ...(source ? { source: { kind: 'prop', ...source } } : { at }),
           ...(custom ? { custom: true } : {}),
           ...(computed ? { computed: true } : {}),
+          ...(standby ? { standby: true as const } : {}),
           ...(inDef ? { direct: false } : {}),
           ...(schema.type === 'richtext' ? { rich: true, richLinks: codeTakesBlocks(schema) } : {})
         });
@@ -3144,7 +3148,8 @@ export function renderedContentKnown(
         const schema = schemas[key];
         const v = Object.hasOwn(values, key) ? values[key] : (schema as { default?: unknown }).default;
         if (custom) guard(source);
-        if (schema.type === 'string' || schema.type === 'richtext') add('text', v, source, schema, at, custom, computed);
+        if (schema.type === 'string' || schema.type === 'richtext')
+          add('text', v, source, schema, at, custom, computed, isFormContract(which) && key === 'fallbackLabel');
         if (schema.type !== 'link' || !isLinkValue(v) || !resolveLink(v, { state })) return;
         // A shipped component's own markup decides (above). Other code: a link named by a label property shows only
         // while that label has words, as the shipped header does.

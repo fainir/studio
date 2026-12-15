@@ -373,6 +373,8 @@ describe('finding content', () => {
       ['Other way to reach you', 'text', false],
       ['Other way to reach you: link', 'link', false]
     ]);
+    // The site's search never quotes it: the page shows it only while the form cannot send.
+    expect(pageText(placed, placed.pages[contact.id])).not.toContain('(555) 010-0142');
     expect(contentTarget(placed, words[0].field, contact.id)).toMatchObject({ section: 'content', focus: 'fallbackLabel' });
     expect(contentTarget(placed, link[0].field, contact.id)).toMatchObject({ section: 'content', focus: 'fallbackLink' });
 
