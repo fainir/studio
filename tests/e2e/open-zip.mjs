@@ -55,6 +55,21 @@ const sent = await snapshot();
 const sentPages = sent.state.site.pageOrder.map((id) => sent.state.pages[id].route);
 const sentLibrary = library(sent.dir, sent);
 assert.ok(Object.keys(sentLibrary).length >= 3, `the Business starter brings its sample images (${Object.keys(sentLibrary).length})`);
+// Its sample content is reviewed, all but the first item kept as it is (#6374).
+const samples = (snap) =>
+  snap.diagnostics
+    .filter((d) => d.code.startsWith('SAMPLE_'))
+    .map((d) => `${d.code}|${d.owner?.kind ?? ''}:${d.owner?.id ?? ''}|@${d.site ?? ''}`);
+const [unreviewed, ...reviewed] = await eventually(async () => {
+  const found = samples(await snapshot());
+  assert.ok(found.length > 1, 'Project health names the sample content');
+  return found;
+});
+await win.evaluate(({ keys, key }) => window.builder.project.saveLocalState({ keptSampleContent: keys }, key), {
+  keys: reviewed,
+  key: sent.workspaceKey
+});
+await eventually(async () => assert.deepEqual(samples(await snapshot()), [unreviewed], 'what was kept is no longer named'));
 await answerChoosers(app, [{ dialog: 'save', path: zip }]);
 const exported = await withTimeout(
   win.evaluate(() => window.builder.project.exportSource('zip')),
@@ -87,6 +102,7 @@ assert.deepEqual(
   'every page arrived'
 );
 assert.deepEqual(library(first, opened), sentLibrary, 'every image arrived, byte for byte');
+await eventually(async () => assert.deepEqual(samples(await snapshot()), [unreviewed], 'only the sample content not reviewed is named'));
 assert.equal(sha(zip), zipHash, 'the ZIP file is not changed');
 // The working copy's own website tools run: its preview shows the home page.
 await win.frameLocator('.frame-box iframe').locator('h1').first().waitFor({ timeout: 120000 });

@@ -204,6 +204,7 @@ import { dedicatedBytes } from './thread-protocol';
 import { fileTrouble, findMissingAssetFiles, IMPORTED_MEDIA_FILE, IMPORTED_WHOLE_FILE, libraryName } from './project/asset-files';
 import { DRAFT_ASSETS_DIR } from './project/draft-assets';
 import { CODE_MARKERS_FILE } from './project/held-code-markers';
+import { SAMPLE_REVIEWS_FILE } from './project/held-sample-reviews';
 import { ownServerHook } from './project/server-hook';
 import {
   BUILD_FAILED_UNPLACED,
@@ -551,6 +552,8 @@ export function sourcePathKept(root: string, p: string): boolean {
   if (excludedTop(top) || excludedTop(conflictCopyOf(top)) || excludedTop(bracketedCopyOf(top)) || /\.tmp$/.test(p)) return false;
   // The mark of a project handed over (#2405) is for the folder it is in: each editable export writes its own.
   if (rel.toLowerCase() === HANDOVER_MARKER) return false;
+  // So is the sample content its author reviewed (#6374), until an opening takes it in.
+  if (rel.split(sep).join('/').toLowerCase() === SAMPLE_REVIEWS_FILE) return false;
   // Wrangler's local state (#1126), beside any Worker or Pages Function in the project: its local databases and
   // bundles hold what `.dev.vars` gave them.
   if (rel.split(sep).some((part) => [part, conflictCopyOf(part)].some((name) => name?.toLowerCase() === '.wrangler'))) return false;
@@ -2685,7 +2688,9 @@ export async function projectInventory(
       : { hash: sha(await readExportFile(abs)), stamp: null, trusted: false };
   const files: Array<{ top: string; f: string }> = [];
   for (const top of ['src', 'static', 'siteorigin'])
-    for (const f of (await listFiles(join(dir, top))).filter((n) => !n.endsWith('.tmp')).sort()) files.push({ top, f });
+    for (const f of (await listFiles(join(dir, top))).filter((n) => !n.endsWith('.tmp')).sort())
+      // Never copied (sourcePathKept), and removed by an opening once it is taken in: no change to the project.
+      if (`${top}/${f.split(sep).join('/')}` !== SAMPLE_REVIEWS_FILE) files.push({ top, f });
   // A few files at a time, so the disk's waits overlap (one at a time when each is read whole); the fingerprint is put
   // together in the same order as ever.
   const found = await inBatches(files, ({ top, f }) => hashOf(join(dir, top, f)), opts.cache ? 16 : 1);

@@ -3653,6 +3653,13 @@ export class ProjectSession extends EventEmitter {
   get samplesKept(): object {
     return this.keptSamples;
   }
+  /** The sample content kept as it is now, by key: a new set whenever that changes, never changed in place. */
+  get keptSampleKeys(): ReadonlySet<string> {
+    return this.keptSamples.kept;
+  }
+  reviewedSamples(state: ProjectState, kept: ReadonlySet<string>): string[] {
+    return sessionCommands.reviewedSamples(this.host, state, kept);
+  }
   missingCode(): Diagnostic[] {
     return sessionCommands.missingCode(this.host);
   }

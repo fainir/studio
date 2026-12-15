@@ -11,6 +11,7 @@ import { pinScreenshotIds } from '@shared/comment-pins';
 import { app, dialog, shell, type OpenDialogOptions } from 'electron';
 import { firstStepsStart } from '@shared/first-steps';
 import { readStartupBrief, type StartupBrief } from '@shared/startup-brief';
+import { clearSampleReviews, heldSampleReviews } from '../project/held-sample-reviews';
 import { sampleFixtures } from '@pipeline/sample-content';
 import { constants as fsConstants, existsSync, promises as fs, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
@@ -256,6 +257,8 @@ import { isShopView, offersVisitorShop, type ShopView } from '@shared/shop-view'
  * are unknown, so none are removed as unnamed (#4538).
  */
 const workspaceUnread = new WeakSet<ProjectSession>();
+/** The openings that took in the sample content the project's sender kept (#6374), still to be saved with their own. */
+const reviewsTaken = new WeakSet<ProjectSession>();
 
 const INSTANCE_ID = randomUUID();
 
@@ -2858,6 +2861,14 @@ export class ProjectLifecycle {
         workspace = {};
         workspaceUnread.add(session);
       }
+      // What the sender of an exported project kept of its sample content (#6374) is kept here too, from the first
+      // snapshot on; attachShown saves it with this workspace.
+      const reviewed = await heldSampleReviews(dir);
+      if (reviewed.length) {
+        const own = Array.isArray(workspace.keptSampleContent) ? workspace.keptSampleContent : [];
+        workspace = { ...workspace, keptSampleContent: [...new Set([...own, ...reviewed])] };
+        reviewsTaken.add(session);
+      }
       // How its sources last synced (#1859), read now so its first snapshot says so.
       const read = await readSourceSyncStatus(session.local(SOURCE_SYNC_FILE));
       if (read.unread) this.peers.sources.syncStatusUnread.add(session);
@@ -3239,6 +3250,7 @@ export class ProjectLifecycle {
     this.locatedChecks.clear();
     this.localDirty = false;
     session.keepSamples(workspace.keptSampleContent, workspace.sampleFixtures);
+    if (reviewsTaken.has(session)) this.saveTakenReviews(session);
     // Canvas screenshots no conversation or unsent message names any more go (#4538): those removed before they were
     // sent, and those of deleted conversations. Never in a project open read-only, which must stay untouched, and none
     // when the unsent messages could not be read.
@@ -7293,6 +7305,24 @@ export class ProjectLifecycle {
     }
     this.localDirty = false;
     return this.localWrites;
+  }
+
+  /**
+   * Save the workspace holding the sample content the project's sender kept (#6374), then remove the file it came in.
+   * The file stays for the next opening until the workspace is surely on disk: in a project open read-only, when the
+   * workspace's own file could not be read, or when the write fails.
+   */
+  private saveTakenReviews(s: ProjectSession) {
+    if (s.readOnly || workspaceUnread.has(s)) return;
+    this.localWrites = this.localWrites
+      .then(async () => {
+        if (!(await s.stillOwner()) || this.context.session !== s) return;
+        // The lock is read again just before each: another app may take the project over meanwhile.
+        const owned = () => s.stillOwner();
+        const saved = await atomicWrite(s.local('workspace.json'), JSON.stringify(this.localState), { beforeReplace: owned });
+        if (saved && (await owned())) await clearSampleReviews(s.dir);
+      })
+      .catch(() => undefined);
   }
 
   /** The open project in the opening `key`, while it is not closing; otherwise why not. */
