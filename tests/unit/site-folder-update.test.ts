@@ -273,13 +273,18 @@ describe('a recorded website folder', () => {
       if (String(path).endsWith('.siteorigin-tmp')) throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
       return rm(path, options);
     });
+    // The page was edited since, so the update keeps it and forgets it: the folder is still looked in.
+    writeFileSync(join(site, 'blog/spring/index.html'), 'spring, edited');
     const withdrawn = { 'index.html': 'home A' };
-    expect((await update(userData, site, withdrawn)).done).toEqual({ recorded: true, leftovers: [left] });
+    const first = await update(userData, site, withdrawn);
+    expect(first.plan.kept).toEqual(['blog/spring/index.html']);
+    expect(first.done).toEqual({ recorded: true, leftovers: [left] });
+    // Recorded holding nothing of the website's, so it never vouches for a file there.
+    expect((await recordedSiteFolder(userData, site, 'pr_1'))!.files).toEqual({ 'index.html': expect.any(Array), [left]: [] });
     expect((await update(userData, site, withdrawn)).done).toEqual({ recorded: true, leftovers: [left] });
     vi.restoreAllMocks();
     expect((await update(userData, site, withdrawn)).done).toEqual({ recorded: true, leftovers: [] });
-    expect(contents(site)).toEqual({ 'index.html': 'home A' });
-    expect(existsSync(join(site, 'blog'))).toBe(false);
+    expect(contents(site)).toEqual({ 'blog/spring/index.html': 'spring, edited', 'index.html': 'home A' });
     expect(Object.keys((await recordedSiteFolder(userData, site, 'pr_1'))!.files)).toEqual(['index.html']);
   });
 
