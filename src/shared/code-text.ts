@@ -202,6 +202,13 @@ export function codePartTags(source: string, partId: string): string[] {
     .map((t) => t.text);
 }
 
+/** The opening tags of the markup alone that are its part `partId` (see codePartTags), each with its name and where it starts. */
+export function codePartTagsAt(source: string, partId: string): Array<{ at: number; name: string; text: string }> {
+  return markupTags(source, true)
+    .filter((t) => isPartTag(t, partId))
+    .map(({ at, name, text }) => ({ at, name, text }));
+}
+
 /** Simple item labels the template actually passes to its images. Key by opening tag offset,
  * as soImageReads does, so one list's logo never describes another list's picture. */
 export function itemImageLabels(source: string): Map<number, string> {
