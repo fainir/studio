@@ -676,7 +676,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     'TikTok Pixel',
     'LinkedIn Insight Tag'
   ];
-  const COOKIELESS = ALL.slice(0, 14);
+  const COOKIELESS = ALL.slice(0, 15);
 
   it('says which purpose each service waits for once an advertising one is added, and how to ask where it loads at once (#5774)', async () => {
     const integrations = { googleAnalytics: { measurementId: 'G-AB12CD34EF' }, googleAds: { conversionId: 'AW-123456789' } };
