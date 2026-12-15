@@ -443,7 +443,10 @@ export function createCatalogueImages(options: CatalogueImagesOptions): Catalogu
       if ((await stat(path)).size !== file.size) return failed('The fixture’s picture is not the one its index lists.');
       return checked(await readFile(path), file) ?? failed('The fixture’s picture is not the one its index lists.');
     } catch {
-      return { state: 'offline', reason: 'The theme catalog fixture has no copy of this picture.' };
+      return {
+        state: 'offline',
+        reason: `The theme catalog fixture has no copy of this ${file.previews ? 'list of previews' : 'picture'}.`
+      };
     }
   }
 

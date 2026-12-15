@@ -165,6 +165,10 @@
     min-block-size: 0;
     gap: 0;
   }
+  /* The stage runs to the view's edges, so a line over it keeps the bar's own inset. */
+  .themes-stage > .np-preview > .kit-previews-note {
+    padding: 8px 16px;
+  }
   /* The bar holds one row at every window width, in three parts: the way back and the design's name, the page and
      device in the middle, where they stay whatever the actions beside them, and the actions at the end, where Close
      always is. On a narrow window the name truncates, Back to designs says Back, and the devices are drawn by their
