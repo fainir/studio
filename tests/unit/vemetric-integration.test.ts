@@ -52,6 +52,7 @@ describe('Vemetric', () => {
       snippet(' data-host="https://hub.riverside.test"'),
       snippet(` data-mask-paths='["/project/*"]'`),
       snippet().replace('</script>', `window.vmtrcOptions = { token: '', maskPaths: ['/project/*'] };\n</script>`),
+      snippet().replace('</script>', `<!--\nwindow.vmtrcOptions = { token: '', maskPaths: ['/project/*'] };\n-->\n</script>`),
       TAG.replace('cdn.vemetric.com', 'cdn.riverside.test'),
       `${TAG}\n${TAG}`
     ])

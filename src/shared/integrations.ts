@@ -792,8 +792,9 @@ function vemetricTokenText(v: unknown): string {
   if (t.length > VEMETRIC_PASTE_MAX) return t;
   const alone = /^data-token\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+))$/i.exec(t);
   if (alone) return alone.slice(1).find(Boolean)?.trim() ?? t;
+  // Looked for in the paste as typed: inside a script, `<!--` lines are no comment, and what they wrap still runs.
+  if (/\bvmtrcOptions\b/.test(t)) return t;
   const code = t.replace(/<!--[\s\S]*?(?:-->|$)/g, '').trim();
-  if (/\bvmtrcOptions\b/.test(code)) return t;
   const tag = SCRIPT_TAG.exec(code.replace(VEMETRIC_QUEUE_PASTE, '').trim());
   const attributes = tag && tagAttributes(tag[1]);
   if (!attributes || !/^(?:https:)?\/\/cdn\.vemetric\.com\/main\.js$/i.test(attributes.get('src') ?? '')) return t;
