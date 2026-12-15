@@ -2528,7 +2528,7 @@ export function draftSourceNotes(state: ProjectState): string[] {
       !waiting.scheduled
         ? `These links on published pages go to drafts, which the exported project's own build leaves out. Change them or publish the drafts before building it:`
         : waiting.drafts
-          ? `These links on published pages go to drafts or scheduled entries, which the exported project's own build leaves out. Change them, publish the drafts, or export again after the scheduled times, before building it:`
+          ? `These links on published pages go to drafts or scheduled entries, which the exported project's own build leaves out. Change them, or publish the drafts and export again after the scheduled times, before building it:`
           : `These links on published pages go to scheduled entries, which the exported project's own build leaves out. Change them, or export again after the scheduled times, before building it:`,
       ...draftLinks.map((l) => describeDraftLink(state, l))
     );
