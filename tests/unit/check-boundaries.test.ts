@@ -376,8 +376,8 @@ describe('import boundaries', () => {
     const root = mkdtempSync(join(tmpdir(), 'boundaries-cli-'));
     roots.push(root);
     spawnSync('git', ['init', '-q'], { cwd: root });
-    mkdirSync(join(root, 'src/shared'), { recursive: true });
-    writeFileSync(join(root, 'src/shared/api.ts'), 'export const api = 1;\n');
+    mkdirSync(join(root, 'src/shared/api'), { recursive: true });
+    writeFileSync(join(root, 'src/shared/api/outside.ts'), 'export const api = 1;\n');
     const result = spawnSync(process.execPath, [SCRIPT, '--root', root], { encoding: 'utf8' });
     expect(result.status).toBe(1);
     expect(result.stderr).not.toContain('forbidden import edge');
