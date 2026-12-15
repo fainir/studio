@@ -61,6 +61,7 @@ import { CollectionIndexSort } from './CollectionIndexSort';
 import { CollectionIndexDates } from './CollectionIndexDates';
 import { redirectRecords } from '@shared/redirects';
 import { aiActivity, api, applyOps, commitDraft, commitOps, getState, markDraft, renamePage, setState, toast, useStore } from '../store';
+import { requestDraft } from '../lib/page-settings';
 import { PAGE_ADD_DRAFT } from '../lib/pending';
 import { ltrText } from '../lib/i18n';
 import { ltrPath } from '../lib/ltr-path';
@@ -1529,8 +1530,7 @@ export function PagesPanel() {
                     label: 'Make draft',
                     icon: <FilePen />,
                     hint: 'Leave out of website',
-                    onSelect: () =>
-                      void applyOps([{ type: 'page.update', pageId: id, draft: true }], `Make page ${st.pages[id].title} a draft`)
+                    onSelect: () => requestDraft(id, `Make page ${st.pages[id].title} a draft`)
                   }
             ]),
         // The header menu of the page's language: its link is added or taken out here, as one step.

@@ -222,6 +222,8 @@ export const REMOTE_MODALS: ReadonlySet<string> = new Set([
   'find',
   'delete-page',
   'delete-pages',
+  // The Inspector's Keep as draft asks here too.
+  'draft-page',
   'set-home',
   'swap-component',
   'paste-style',

@@ -333,6 +333,8 @@ export type Modal =
   | { kind: 'delete-page'; pageId: string; picked?: true }
   // Pages chosen together in Pages' Select mode (#4654), in the opening they were chosen in.
   | { kind: 'delete-pages'; pageIds: string[]; opening: string }
+  // A page about to be made a draft while the website links to it (#6500): `label` names the step in History.
+  | { kind: 'draft-page'; pageId: string; label: string; opening: string }
   | { kind: 'set-home'; pageId: string }
   | { kind: 'add-translation'; pageId: string }
   | {
