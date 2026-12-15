@@ -1247,7 +1247,7 @@ describe('looking packages up on the npm registry (#4631)', () => {
   it('gives no answer stopped while its consent was read the last time (#4631)', async () => {
     const { c, opening } = await opened();
     vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ objects: [{ package: { name: 'zod', version: '4.1.0' } }] })));
-    const consent = (c as unknown as { lifecycle: { registryConsent: { allowed: (id: string) => Promise<boolean> } } }).lifecycle
+    const consent = (c as unknown as { packageLookups: { registryConsent: { allowed: (id: string) => Promise<boolean> } } }).packageLookups
       .registryConsent;
     const allowed = consent.allowed;
     try {

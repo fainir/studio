@@ -288,7 +288,7 @@ async function open(dir: string, host = fakeHost(), builder = fixtureServerBuild
     sent.push([channel, payload]);
     if (channel === 'hosting:progress') progress.push(payload as HostingProgress);
   };
-  partOf(c, 'lifecycle').startRuntime = async () => undefined;
+  partOf(c, 'runtime').startRuntime = async () => undefined;
   c.hostingProviders = { netlify: host.adapter };
   c.hostingServerBuilder = builder;
   // The full site live at the host is the fake's, answered at once: no request leaves the machine.

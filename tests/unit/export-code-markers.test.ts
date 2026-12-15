@@ -106,7 +106,7 @@ async function projectWithThemeForm(webmcp: boolean) {
   await (await ProjectSession.create(dir, state)).close();
   const c = new Controller(() => null);
   c.send = () => undefined;
-  partOf(c, 'lifecycle').startRuntime = async () => undefined;
+  partOf(c, 'runtime').startRuntime = async () => undefined;
   controllers.push(c);
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
   await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
@@ -181,7 +181,7 @@ describe('a theme code component’s editor markers', () => {
       await c.close();
       const reopened = new Controller(() => null);
       reopened.send = () => undefined;
-      partOf(reopened, 'lifecycle').startRuntime = async () => undefined;
+      partOf(reopened, 'runtime').startRuntime = async () => undefined;
       controllers.push(reopened);
       expect((await reopened.trustAndOpen(out)).ok).toBe(true);
       await vi.waitFor(() => expect(reopened.snapshot()).not.toBeNull());
@@ -210,7 +210,7 @@ describe('a project code component’s editor markers', () => {
     await (await ProjectSession.create(dir, state)).close();
     const c = new Controller(() => null);
     c.send = () => undefined;
-    partOf(c, 'lifecycle').startRuntime = async () => undefined;
+    partOf(c, 'runtime').startRuntime = async () => undefined;
     controllers.push(c);
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
@@ -233,7 +233,7 @@ describe('a section made unique, in an exported project opened again', () => {
   const open = async (dir: string) => {
     const c = new Controller(() => null);
     c.send = () => undefined;
-    partOf(c, 'lifecycle').startRuntime = async () => undefined;
+    partOf(c, 'runtime').startRuntime = async () => undefined;
     controllers.push(c);
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
