@@ -471,6 +471,126 @@ describe('the post draft', () => {
     expect(h.draft.problem).toBeNull();
   });
 
+  describe('a save that failed and was finished later, in Project health (#6352)', () => {
+    /** What the project holds now, as the writer compares the text a failed save sent with it. */
+    const holds = (t: string) => (sent: RichText) => JSON.stringify(sent) === JSON.stringify(para(t));
+
+    it('takes the finished save as saved, with nothing to try again and no conflict', async () => {
+      const h = harness();
+      h.type('First sentence');
+      const first = h.draft.flush();
+      h.saves[0].answer({ kind: 'failed', message: 'The disk is full.' });
+      expect(await first).toBe(false);
+      expect(h.draft.problem).toEqual({ kind: 'failed', message: 'The disk is full.' });
+      expect(h.draft.recovered(holds('First sentence'))).toBe(true);
+      expect(h.draft.dirty).toBe(false);
+      expect(h.draft.problem).toBeNull();
+      expect(await h.draft.flush()).toBe(true);
+      expect(h.saves).toHaveLength(1);
+    });
+
+    it('matches the text as the save sent it, and saves what was typed after it, which the project never had', async () => {
+      const h = harness();
+      h.type('First');
+      void h.draft.flush();
+      // As the project stores it (the writer normalizes before sending).
+      h.saves[0].answer({ kind: 'failed', message: 'The disk is full.', sent: para('First.') });
+      await h.settled();
+      // More typing is refused too while the interrupted save is unfinished.
+      h.type('First and more');
+      h.tick();
+      h.saves[1].answer({ kind: 'failed', message: 'An earlier save did not finish.' });
+      await h.settled();
+      expect(h.draft.recovered(holds('First'))).toBe(false);
+      expect(h.draft.recovered(holds('First.'))).toBe(true);
+      expect(h.draft.dirty).toBe(true);
+      expect(h.draft.problem).toBeNull();
+      const saved = h.draft.flush();
+      expect(h.saves[2].body).toEqual(para('First and more'));
+      h.saves[2].answer({ kind: 'applied' });
+      expect(await saved).toBe(true);
+      // Only the save that landed counts: a later one is not taken as landed too.
+      expect(h.draft.recovered(holds('First and more'))).toBe(false);
+    });
+
+    it('takes the newest of several failed saves the project holds, and keeps the steps after it', async () => {
+      const h = harness();
+      h.type('One');
+      void h.draft.flush();
+      h.saves[0].answer({ kind: 'failed', message: 'full' });
+      await h.settled();
+      h.type('Two');
+      h.tick();
+      h.saves[1].answer({ kind: 'failed', message: 'full' });
+      await h.settled();
+      h.type('Three');
+      h.draft.checkpoint(true, false);
+      expect(h.draft.recovered(holds('Two'))).toBe(true);
+      void h.draft.flush();
+      expect(h.saves[2].steps.map((t) => t.body)).toEqual([para('Three')]);
+    });
+
+    it('leaves a change made somewhere else as a change, and forgets failed saves once one lands or the text is shown again', async () => {
+      const h = harness();
+      h.type('Mine');
+      void h.draft.flush();
+      h.saves[0].answer({ kind: 'failed', message: 'full' });
+      await h.settled();
+      expect(h.draft.recovered(holds('Theirs'))).toBe(false);
+      expect(h.draft.problem).toEqual({ kind: 'failed', message: 'full' });
+      h.draft.reset();
+      expect(h.draft.recovered(holds('Mine'))).toBe(false);
+      h.type('Again');
+      h.tick();
+      h.saves[1].answer({ kind: 'failed', message: 'full' });
+      await h.settled();
+      const retried = h.draft.retry();
+      h.saves[2].answer({ kind: 'applied' });
+      expect(await retried).toBe(true);
+      expect(h.draft.recovered(holds('Again'))).toBe(false);
+      // A refused text never reached the project, and is never taken as landed.
+      h.type('Too long');
+      h.tick();
+      h.saves[3].answer({ kind: 'failed', message: 'too long', refused: true });
+      await h.settled();
+      expect(h.draft.recovered(holds('Too long'))).toBe(false);
+    });
+
+    it('takes back a conflict raised against the text from before the finished save', async () => {
+      const h = harness();
+      h.type('Mine');
+      void h.draft.flush();
+      h.saves[0].answer({ kind: 'failed', message: 'full' });
+      await h.settled();
+      // Try again is checked against the text before the save that has just been finished: a conflict, it seems.
+      const tried = h.draft.retry();
+      h.saves[1].answer({ kind: 'changed' });
+      expect(await tried).toBe(false);
+      expect(h.draft.problem).toEqual({ kind: 'changed' });
+      expect(h.draft.recovered(holds('Mine'))).toBe(true);
+      expect(h.draft.problem).toBeNull();
+      expect(h.draft.dirty).toBe(false);
+    });
+
+    it('checks a save again that answers a conflict after the finished save was recognised, rather than stopping', async () => {
+      const h = harness();
+      h.type('Mine');
+      void h.draft.flush();
+      h.saves[0].answer({ kind: 'failed', message: 'full' });
+      await h.settled();
+      h.type('Mine and more');
+      const saving = h.draft.flush();
+      // The project's text changes to the finished save while this one is being checked against the text before it.
+      expect(h.draft.recovered(holds('Mine'))).toBe(true);
+      h.saves[1].answer({ kind: 'changed' });
+      await h.settled();
+      expect(h.draft.problem).toBeNull();
+      expect(h.saves[2].body).toEqual(para('Mine and more'));
+      h.saves[2].answer({ kind: 'applied' });
+      expect(await saving).toBe(true);
+    });
+  });
+
   it('starts a new undo step when asked (the writer was left, an Undo ran), saving what it holds as the step before', async () => {
     const h = harness();
     h.type('Before leaving');

@@ -2,8 +2,9 @@
  * Undo pressed in the post writer, and Undo presses waiting their turn while the writer saves (#4058). The writer's
  * own save of the typing an Undo takes back first never drops that Undo; a save the author starts some other way
  * (Replace saved text) is a change started, and drops the presses made before it. A table with nothing typed in it is
- * no change of the post's text, and Undo takes it away before reaching anything of the project's (#6301). The real
- * writer and store run in a real browser, over a stand-in for the preload bridge whose Undo waits for the test.
+ * no change of the post's text, and Undo takes it away before reaching anything of the project's (#6301). A save that
+ * failed and was finished later in Project health is the writer's own, never a change made somewhere else (#6352). The
+ * real writer and store run in a real browser, over a stand-in for the preload bridge whose Undo waits for the test.
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -53,12 +54,19 @@ const ENTRY = [
   // Each text the writer sends to be saved, in order: its step's words, bold ones in braces.
   'window.sent = [];',
   'window.held = false;',
+  // The disk is full: every save fails, the first with its journal in place, which `finish` saves (Project health's Retry).
+  'window.fault = false;',
+  'window.journal = null;',
   'window.edit = async (batch) => {',
   '  window.edits++;',
   "  for (const o of batch.operations) window.sent.push((o.body ?? []).map((b) => (b.spans ?? []).map((x) => (x.strong ? '{' + x.text + '}' : x.text)).join('')).join('|'));",
   '  if (window.held) await new Promise((r) => (window.releaseEdit = r));',
   '  else await new Promise((r) => setTimeout(r, 30));',
   '  const s = useStore.getState().snapshot;',
+  '  if (window.fault) {',
+  '    window.journal ??= batch.operations;',
+  "    return { ok: false, revision: s.revision, error: { code: 'FAILED', message: 'There is no room left on the disk.' } };",
+  '  }',
   "  if (batch.expectedRevision !== undefined && batch.expectedRevision !== s.revision) return { ok: false, revision: s.revision, error: { code: 'STALE_REVISION', message: 'Stale' } };",
   // An edit that changes nothing is no step of History, as main has it.
   '  const same = applyOperations(s.state, batch.operations);',
@@ -84,6 +92,9 @@ const ENTRY = [
   '  sent: () => window.sent,',
   '  hold: (on) => (window.held = on),',
   '  release: () => window.releaseEdit(),',
+  '  fault: (on) => (window.fault = on),',
+  // Room on the disk again, and the save left unfinished finished from its journal.
+  '  finish: () => { window.fault = false; const ops = window.journal; window.journal = null; land(ops); },',
   // A control changed somewhere else in the editor (the editor's input listener).
   '  changeElsewhere: () => noteInput(),',
   // The post's text saved somewhere else (a guest, the AI) while the writer holds typing of its own.
@@ -340,6 +351,40 @@ describe.skipIf(!browserInstalled)('Undo pressed while the post writer saves (#4
     await page.keyboard.press('Meta+z');
     await expect.poll(undos).toBe(1);
     expect(await tables()).toBe(1);
+  });
+
+  it('takes a save finished in Project health as saved, with no conflict and nothing to try again (#6352)', async () => {
+    await so('fault', true);
+    await typed(' Recovered.');
+    await page.getByRole('button', { name: 'Try again' }).waitFor();
+    const edits = await so<number>('edits');
+    await so('finish');
+    await expect.poll(() => page.locator('#writer .post-problem').count()).toBe(0);
+    await expect.poll(() => so<boolean>('drafted')).toBe(false);
+    expect(await so('body')).toBe('The first post. Recovered.');
+    // Nothing more was sent: the writer's text is what the project holds.
+    await page.waitForTimeout(700);
+    expect(await so<number>('edits')).toBe(edits);
+  });
+
+  it('saves what was typed after a save Project health finished, over it and not as a conflict (#6352)', async () => {
+    await so('fault', true);
+    await typed(' One.');
+    await page.getByRole('button', { name: 'Try again' }).waitFor();
+    await page.keyboard.type(' Two.');
+    const edits = await so<number>('edits');
+    // Refused too, while the first save is unfinished.
+    await expect.poll(() => so<number>('edits')).toBe(edits + 1);
+    await page.getByRole('button', { name: 'Try again' }).waitFor();
+    await so('finish');
+    expect(await so('body')).toBe('The first post. One.');
+    await expect.poll(() => so('body')).toBe('The first post. One. Two.');
+    await expect.poll(() => so<boolean>('drafted')).toBe(false);
+    expect(await page.getByRole('button', { name: 'Replace saved text' }).count()).toBe(0);
+    expect(await page.locator('#writer .post-problem').count()).toBe(0);
+    // The caret stays where the author left it.
+    await page.keyboard.type(' Three.');
+    await expect.poll(() => so('body')).toBe('The first post. One. Two. Three.');
   });
 
   it('drops the Undo waiting its turn once Replace saved text starts the author’s save', async () => {

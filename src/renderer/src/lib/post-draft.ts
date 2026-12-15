@@ -20,8 +20,11 @@ export type DraftSaveOutcome =
   | { kind: 'changed' }
   | { kind: 'gone' }
   | { kind: 'closed' }
-  /** `refused`: the text itself was turned down (not valid), before any of it was saved. */
-  | { kind: 'failed'; message?: string; refused?: boolean };
+  /**
+   * `refused`: the text itself was turned down (not valid), before any of it was saved. `sent`: the text as the save sent
+   * it to the project (its last step), which the project may yet hold if the save finishes later (see recovered).
+   */
+  | { kind: 'failed'; message?: string; refused?: boolean; sent?: RichText };
 
 /** What stops the text from being saved, until it is dealt with. */
 export type DraftProblem =
@@ -54,6 +57,8 @@ export interface PostDraftDeps {
 }
 
 export const POST_SAVE_DELAY = 600;
+/** The most saves that failed without being refused a draft remembers (see recovered): the first and the newest. */
+const UNSURE_KEPT = 16;
 /** Steady typing is saved at least this often, so a crash loses seconds of text rather than the whole stretch. */
 export const POST_SAVE_MAX_WAIT = 3000;
 
@@ -79,6 +84,13 @@ export class PostDraft {
   private epoch = 0;
   /** The post is not in the project (see markGone): whatever a save on its way answers, that is the problem. */
   private absent = false;
+  /**
+   * Saves that failed without being refused since the last one that landed, oldest first, each with the text it sent and
+   * the change it covered: one may land after all, when Project health finishes an interrupted save (#6352).
+   */
+  private unsure: Array<{ body: RichText; gen: number }> = [];
+  /** Bumped by recovered: a save checked before it may answer `changed` for the writer's own recovered text. */
+  private recoveries = 0;
 
   constructor(private readonly deps: PostDraftDeps) {}
 
@@ -198,10 +210,34 @@ export class PostDraft {
     this.cancelTimer();
     this.epoch++;
     this.dropQueued();
+    this.unsure = [];
     this.stepNow++;
     this.saved = this.gen;
     this.problemNow = null;
     this.emit();
+  }
+
+  /**
+   * The project now holds text one of the saves that failed without being refused had sent (Project health finished an
+   * interrupted save, #6352): `match` says which, newest first. What that save covered is saved, its failure (or a
+   * conflict a check raised against the text from before it) no longer stands, and anything typed after it stays unsaved,
+   * to be saved as usual once the caller has moved the check's starting point to the project's text and flushes. False
+   * when none of them matches.
+   */
+  recovered(match: (body: RichText) => boolean): boolean {
+    if (this.closed) return false;
+    const found = this.unsure.findLast((u) => match(u.body));
+    if (!found) return false;
+    // A save finished later is the earliest one still unfinished: none of those after it reached the project.
+    this.unsure = [];
+    this.recoveries++;
+    this.saved = Math.max(this.saved, found.gen);
+    this.queued = this.queued.filter((q) => q.gen > this.saved);
+    if (!this.queued.length) this.single = false;
+    if (this.problemNow?.kind === 'failed' || this.problemNow?.kind === 'changed') this.problemNow = null;
+    if (!this.dirty) this.cancelTimer();
+    this.emit();
+    return true;
   }
 
   /** Stop: no timer runs and nothing more is saved (the writer went away after its last flush). */
@@ -228,6 +264,7 @@ export class PostDraft {
       if (live) steps.push({ body: this.deps.read(), step: this.stepNow });
       const gen = live ? this.gen : last!.gen;
       const epoch = this.epoch;
+      const recoveries = this.recoveries;
       let outcome: DraftSaveOutcome;
       this.savingNow = true;
       this.emit();
@@ -242,6 +279,8 @@ export class PostDraft {
       if (this.closed) return false;
       if (epoch !== this.epoch) continue;
       if (outcome.kind === 'applied' || outcome.kind === 'unchanged') {
+        // Nothing unfinished is left once a save lands: no save that failed before it is still to finish.
+        this.unsure = [];
         // Only what was read is saved: text typed while it was on its way goes in the next turn of the loop. A step ended
         // while this was on its way, with nothing typed since it was read, is what was saved.
         this.saved = Math.max(this.saved, gen);
@@ -255,6 +294,15 @@ export class PostDraft {
       if (outcome.kind === 'closed') {
         this.close();
         return false;
+      }
+      // Checked against the text from before a save of the writer's own that landed meanwhile (recovered): checked again
+      // from the project's text now. What it covered, if anything is left, goes again.
+      if (outcome.kind === 'changed' && recoveries !== this.recoveries) continue;
+      // It may have landed, or land later (an interrupted save Project health finishes): recovered says when it did.
+      if (outcome.kind === 'failed' && !outcome.refused) {
+        this.unsure.push({ body: outcome.sent ?? steps.at(-1)!.body, gen });
+        // The first is kept: an interrupted save is the first to fail, and those after it fail behind it.
+        if (this.unsure.length > UNSURE_KEPT) this.unsure.splice(1, 1);
       }
       // Several steps refused together, none of them saved: each goes alone, so the ones before the refused one are saved
       // as they were. A save that failed otherwise may have landed after all, and is never sent again in pieces.
