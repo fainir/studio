@@ -581,7 +581,9 @@ export function HealthModal() {
     !!pageIssue,
     unusedTokens.length,
     // Dismissed, the scorecard takes its Dismiss button with it.
+    // Likewise an address given its redirect, its Add 301 redirect (#5795).
     !!migration,
+    migration?.counts.unmapped ?? 0,
     seoAudit?.ok ? seoAudit.findings.length : -1,
     // The last export's findings as the project's rules have them (#4553): one turned off takes its row with it.
     performance ? performance.report.findings.length + performance.report.pages.reduce((n, p) => n + p.findings.length, 0) : -1
@@ -1923,6 +1925,7 @@ export function HealthModal() {
             readOnly={readOnly}
             focusOnOpen={atMigration}
             said={(text, undo) => setStatus(text, { undo })}
+            settling={(at) => (settledAt.current = at === null ? null : { rows: 'migration-url:', at })}
           />
         )}
         {/* For information: after everything to fix or check before publishing. */}

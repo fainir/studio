@@ -34,7 +34,7 @@ import { RedirectAddressTest, RedirectImportDialog } from './RedirectTools';
 import { claimRefusals, commitOps, setState, toast, undoAction, useStore } from '../store';
 import { viewRole } from '../lib/remote-session';
 import { hasMigrationScorecard } from '@generator/migration-parity';
-import { OPEN_SECTION_EVENT } from '../lib/open-section';
+import { OPEN_SECTION_EVENT, type SectionAdd } from '../lib/open-section';
 import { eachStateDay } from '@generator/collection-query';
 
 /** The website's redirects, resolved once for each project state on each day. */
@@ -55,6 +55,8 @@ interface Draft {
   was?: string;
   /** Which opening of the form this is: a save that ends after another form opened leaves that one alone. */
   opened: number;
+  /** The old address a new one was started from elsewhere (startFrom): nothing of the author's until they change it. */
+  given?: string;
 }
 type Finding = { site?: string; message: string; severity: string; code?: string };
 
@@ -273,11 +275,15 @@ export function RedirectsFields({
     kindsRef.current?.closest('.so-redirect')?.scrollIntoView({ block: 'nearest' });
     kindsRef.current?.querySelector<HTMLElement>('[tabindex="0"]')?.focus({ preventScroll: true });
   }, [editing]);
+  // A new redirect asked for from an old address (the WordPress migration scorecard, #5795): which request was the last
+  // started, and how one starts.
+  const addRequest = useRef(0);
+  const startFrom = useRef<(typed: string) => void>(() => {});
   // Project health, Chat and the command menu open this section at a row (lib/site-settings.ts): the whole list shows
   // first, so a row the find box or the filter hides can be reached.
   useEffect(() => {
     const reveal = (e: Event) => {
-      const detail = (e as CustomEvent<{ id?: string; focus?: string }>).detail;
+      const detail = (e as CustomEvent<{ id?: string; focus?: string; add?: SectionAdd }>).detail;
       if (detail?.id !== 'site-redirects') return;
       ranks.current.clear();
       // The row it asks for is put in the page, wherever a long list is scrolled: one named by its old address (as
@@ -293,6 +299,11 @@ export function RedirectsFields({
         setFlaggedOnly(false);
         setHeld(new Set());
         setAskedRow(named ?? (/has-error|has-warning/.test(detail.focus ?? '') ? (flaggedFirst.current ?? null) : null));
+        // Asked again for each frame until its form shows: started once, so nothing typed in it since is lost.
+        if (detail.add && detail.add.request !== addRequest.current) {
+          addRequest.current = detail.add.request;
+          startFrom.current(detail.add.value);
+        }
       });
     };
     window.addEventListener(OPEN_SECTION_EVENT, reveal);
@@ -435,10 +446,9 @@ export function RedirectsFields({
       )?.focus()
     );
   const keyOf = (d: Draft) => d.from ?? NEW;
-  /** Close the form; what was typed in it is let go (Cancel, a save). */
+  /** Close the form; what was typed in it is let go (Cancel, a save). One kept beside it stays (startFrom). */
   const close = () => {
     const from = draft?.from ?? null;
-    if (draft) kept.current.delete(keyOf(draft));
     setDraft(null);
     setError({});
     setSaid('');
@@ -453,7 +463,7 @@ export function RedirectsFields({
     if (
       draft &&
       (draft.from !== null ||
-        draft.typed.trim() ||
+        draft.typed.trim() !== (draft.given ?? '') ||
         draft.pageId ||
         draft.entryId ||
         draft.to.trim() ||
@@ -502,6 +512,21 @@ export function RedirectsFields({
       was,
       opened: ++openings.current
     });
+  };
+  startFrom.current = (typed) => {
+    if (locked) return;
+    // A new redirect the author was in the middle of is kept, for Resume new redirect, but not one only given its address.
+    const own = (d: Draft | null | undefined) =>
+      d?.from === null && (d.typed.trim() !== (d.given ?? '') || d.kind !== 'page' || d.pageId || d.entryId || d.to.trim() || d.temporary)
+        ? d
+        : undefined;
+    const mine = own(draft) ?? own(kept.current.get(NEW));
+    // Asked for the one it already is: it is picked up where it was.
+    const same = !!mine && normalizeOldAddress(mine.typed) === normalizeOldAddress(typed);
+    if (same && mine === draft) return;
+    open(null, typed);
+    setDraft((d) => d && { ...d, ...(same ? mine : { given: typed }), opened: d.opened });
+    if (mine && !same) kept.current.set(NEW, mine);
   };
   /** Refuse the form, each field with what is wrong at it, and take the author to the first. */
   const refuse = (found: Errors, kind: Kind) => {

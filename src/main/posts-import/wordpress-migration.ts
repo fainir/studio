@@ -68,13 +68,18 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
   const lower = addressKey;
   const items: WordpressMigrationItem[] = [];
   const urls: WordpressMigrationUrl[] = [];
-  const seen = new Set<string>();
+  const seen = new Map<string, WordpressMigrationUrl>();
   const url = (row: WordpressMigrationUrl) => {
     // Each spelling the old site had is a row of its own, capitals and accents included: an exact-match host answers
     // each apart (#6120).
     const k = `${row.kind}\n${row.from}`;
-    if (seen.has(k)) return;
-    seen.add(k);
+    const first = seen.get(k);
+    if (first) {
+      // Two items had it: the row kept says so, since the other leaves no row of its own (#5795).
+      if (JSON.stringify(first.target) !== JSON.stringify(row.target)) first.contested = true;
+      return;
+    }
+    seen.set(k, row);
     // A reason the review gives in full (one naming a long address) is clipped: the record is never why an import fails.
     if (row.reason && row.reason.length > MAX_MIGRATION_REASON) row.reason = `${row.reason.slice(0, MAX_MIGRATION_REASON - 1)}…`;
     urls.push(row);

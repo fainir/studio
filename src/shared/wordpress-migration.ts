@@ -125,6 +125,11 @@ export interface WordpressMigrationUrl {
    * longer has it (#6100).
    */
   title?: string;
+  /**
+   * Another item of the import had this very address too (#5795), so the one named by `target` is only the first found:
+   * which of them visitors want is the author's to say.
+   */
+  contested?: true;
 }
 
 /** One import's evidence. */
@@ -219,7 +224,8 @@ export const WORDPRESS_MIGRATION_URL = z
     to: z.string().min(1).max(4096).optional(),
     pending: z.literal(true).optional(),
     reason: z.string().min(1).max(MAX_MIGRATION_REASON).optional(),
-    title: z.string().min(1).max(MAX_MIGRATION_TITLE).optional()
+    title: z.string().min(1).max(MAX_MIGRATION_TITLE).optional(),
+    contested: z.literal(true).optional()
   })
   .strict()
   .refine((u) => u.status !== 'unmapped' || !u.pending, 'An address that is not kept waits for nothing.')
