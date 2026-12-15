@@ -322,7 +322,8 @@ async function backupContents(
 /** The kinds of library item whose files findMissingAssetFiles looks at. */
 const HELD_KINDS: ReadonlySet<string> = new Set(['image', 'document', 'video', 'audio', 'font']);
 
-const MISMATCH = (folder: string) => `The backup written to ${folder} didn’t match the one checked, so it wasn’t kept. Back up again.`;
+const CHANGED = (final: string) =>
+  `${final} changed as it was saved, so it doesn’t count as a backup and the older backups are kept. Back up again.`;
 
 /**
  * The file at `file` as it is, when it holds exactly the `size` bytes hashed to `digest` and stayed the same file while
@@ -384,6 +385,7 @@ export async function writeBackup(opts: {
     const { lacking, held } = await backupContents(check, opened.state, opened.raw);
     signal?.throwIfAborted();
     const digest = await sha256(zip);
+    const size = (await fs.stat(zip)).size;
     // Into the folder under a name no backup has, then compared with what was checked, then named.
     // The folder as it is now, just before anything goes in it.
     await opts.beforeWrite?.();
@@ -398,7 +400,8 @@ export async function writeBackup(opts: {
       } finally {
         await written.close();
       }
-      if ((await sha256(tmp)) !== digest) throw new Error(MISMATCH(folder));
+      if ((await sha256(tmp)) !== digest)
+        throw new Error(`The backup written to ${folder} didn’t match the one checked, so it wasn’t kept.`);
       signal?.throwIfAborted();
       // Never over a file already there.
       if (
@@ -424,11 +427,12 @@ export async function writeBackup(opts: {
     // Read again under its name, as it will be counted and kept, before it counts: a file emptied, cut short or replaced
     // as it was named is no backup, and older backups never make way for it (#6477). It is left as it is, unrecorded:
     // what is there by then may be another's.
-    const size = (await fs.stat(zip)).size;
-    const st = await delivered(final, size, digest).catch((e: unknown) => {
-      throw new Error(reachProblem(folder, e));
+    const st = await delivered(final, size, digest).catch(async (e: unknown) => {
+      // Gone from a folder still there: changed like any other, not a drive to connect.
+      const gone = (e as NodeJS.ErrnoException)?.code === 'ENOENT' && !(await folderProblem(folder));
+      throw new Error(gone ? CHANGED(final) : reachProblem(folder, e));
     });
-    if (!st) throw new Error(MISMATCH(folder));
+    if (!st) throw new Error(CHANGED(final));
     return {
       folder,
       name,

@@ -509,7 +509,7 @@ describe('a backup ZIP file', () => {
       });
       try {
         await expect(writeBackup({ folder, name: 'storefront-backup-b.zip', capture: capture(project), scratch })).rejects.toThrow(
-          /didn’t match the one checked/
+          /changed as it was saved, so it doesn’t count as a backup/
         );
       } finally {
         spy.mockRestore();
@@ -519,6 +519,27 @@ describe('a backup ZIP file', () => {
       expect(readdirSync(folder).sort()).toEqual([earlier.name, 'storefront-backup-b.zip']);
       expect(digest(join(folder, earlier.name))).toBe(earlier.sha256);
     });
+
+  it('is not kept when its file changes as it is read back', async () => {
+    const project = await makeProject();
+    const folder = temp('folder');
+    const final = join(folder, 'x.zip');
+    const real = fsp.lstat.bind(fsp);
+    let looks = 0;
+    // Read back whole as it was, then a byte added before it is looked at again.
+    const spy = vi.spyOn(fsp, 'lstat').mockImplementation((async (p: string, ...rest: unknown[]) => {
+      if (String(p) === final && existsSync(final) && ++looks === 2) writeFileSync(final, 'x', { flag: 'a' });
+      return (real as (...a: unknown[]) => Promise<unknown>)(p, ...rest);
+    }) as typeof fsp.lstat);
+    try {
+      await expect(writeBackup({ folder, name: 'x.zip', scratch: temp('scratch'), capture: capture(project) })).rejects.toThrow(
+        /changed as it was saved/
+      );
+    } finally {
+      spy.mockRestore();
+    }
+    expect(looks).toBe(2);
+  });
 
   it('is not kept when what was copied is no project at all', async () => {
     const folder = temp('folder');
