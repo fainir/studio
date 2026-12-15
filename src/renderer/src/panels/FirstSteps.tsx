@@ -1,6 +1,6 @@
 import './FirstSteps.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronRight } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, SquarePen } from 'lucide-react';
 import {
   firstStepsDone,
   firstStepsFolded,
@@ -13,6 +13,7 @@ import {
   type VisitorGoal
 } from '@shared/first-steps';
 import { visitorSetUp, type VisitorRoute } from '@pipeline/visitor-action';
+import { isSampleFinding } from '@pipeline/sample-content';
 import { getState, saveLocal, setState, toast, useStore } from '../store';
 import { openSection } from '../components/ui';
 import { leaveStudio, openSiteStyles, selectPage, setMode } from '../lib/actions';
@@ -20,6 +21,7 @@ import { openEditorDestination } from '../lib/open-destination';
 import { openInsertSearch } from '../lib/insert-focus';
 import { contentMode } from '../lib/content-mode';
 import { shownFirstSteps } from '../lib/first-steps-shown';
+import { healthDiagnostics } from '../lib/sample-review';
 import { keepingPages } from '../lib/small-window-pages';
 import { headingCodeText, headingElement, headingRef, headingScope, requestHeadingEdit } from '../lib/first-heading';
 import { sameRef, type ElementRef } from '@shared/types';
@@ -36,7 +38,9 @@ import { VisitorRoutePanel, visitorStepHint, visitorStepTitle } from './VisitorR
  * (shared/first-steps), never by hand. The list folds to its heading, and Hide puts it away for good: in this project,
  * and for the projects made after it. It is not a tour: nothing points at the editor or waits on the author.
  * Content mode shows only the steps it allows, and counts only those (#4957). A site that shows a contact or signup
- * form has a route to make it work in place of adding a page (#5878, VisitorRoute), which opens under its step.
+ * form has a route to make it work in place of adding a page (#5878, VisitorRoute), which opens under its step. Under
+ * the steps, while the website still shows sample content, is a way to its review in Project health (#6367): no step of
+ * its own, so it is never counted, ticked or asked for.
  */
 
 const STEPS: Record<FirstStepId, { title: string; hint: string }> = {
@@ -302,6 +306,43 @@ export function GetStartedStatus() {
   );
 }
 
+/** How much sample content Project health lists for the author to replace or keep: none in a project open read-only. */
+function useSamplesLeft(): number {
+  return useStore((s) =>
+    s.firstSteps && !s.firstSteps.hidden && s.snapshot && !s.snapshot.readOnly
+      ? healthDiagnostics(s.snapshot.state, s.snapshot.diagnostics, s.keptSamples).filter(isSampleFinding).length
+      : 0
+  );
+}
+
+/** The way to the sample content review, which carries on where the author left it (HealthModal). */
+function SampleReviewRow({ count, id }: { count: number; id: string }) {
+  return (
+    <div className="gs-samples">
+      <button
+        type="button"
+        className="gs-step"
+        aria-labelledby={id}
+        aria-describedby={`${id}-hint`}
+        onClick={() => setState({ modal: { kind: 'health', section: 'samples' } })}
+      >
+        <span className="gs-samples-icon" aria-hidden="true">
+          <SquarePen />
+        </span>
+        <span className="gs-step-text">
+          <span id={id} className="gs-step-title">
+            Review sample content
+          </span>
+          <span id={`${id}-hint`} className="gs-step-hint">
+            Optional. {count === 1 ? '1 sample item' : `${count} sample items`} to replace or keep.
+          </span>
+        </span>
+        <ChevronRight className="gs-step-go" aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
 export function FirstSteps() {
   const record = useStore((s) => s.firstSteps);
   const state = useStore((s) => s.snapshot?.state);
@@ -309,6 +350,7 @@ export function FirstSteps() {
   const held = useStore((s) => !!s.snapshot?.readOnly);
   const content = useStore((s) => contentMode(s.snapshot));
   const listId = useId();
+  const samples = useSamplesLeft();
   const route = useVisitorRoute(record, state, content);
   const visitors = offersRoute(route, record);
   const done = record && state ? firstStepsDone(state, record, !!route && visitorSetUp(route.stage)) : null;
@@ -334,13 +376,13 @@ export function FirstSteps() {
     // In a short sidebar the card's body scrolls: the button is brought into it, the sidebar itself left where it is.
     to?.scrollIntoView({ block: 'nearest' });
   }, [allDone]);
-  // Content mode turned on or off takes controls with it (a step, or Hide this list), and the list folding itself
-  // takes them all: focus that was on one of them goes to the heading. Read as the list is drawn again, while the
-  // control is still there.
+  // Content mode turned on or off takes controls with it (a step, or Hide this list), as does the last sample item
+  // replaced or kept (the way to their review), and the list folding itself takes them all: focus that was on one of
+  // them goes to the heading. Read as the list is drawn again, while the control is still there.
   const cardRef = useRef<HTMLElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const focusWasHere = !!cardRef.current?.contains(document.activeElement);
-  const shownKey = `${steps.join()}${folded ? ':folded' : ''}`;
+  const shownKey = `${steps.join()}${samples ? ':samples' : ''}${folded ? ':folded' : ''}`;
   useLayoutEffect(() => {
     const active = document.activeElement;
     // A control taken away leaves focus on the page; one folded away is still focused until the browser notices.
@@ -497,6 +539,7 @@ export function FirstSteps() {
             })}
           </ol>
         )}
+        {samples > 0 && <SampleReviewRow count={samples} id={`${listId}-samples`} />}
       </div>
     </section>
   );
