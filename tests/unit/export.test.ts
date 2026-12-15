@@ -1217,6 +1217,37 @@ describe('source export helpers', () => {
     expect(existsSync(join(dest, '.npmrc'))).toBe(false);
   });
 
+  it("never keeps a removed picture for the starter's marks in the project file (#6461)", async () => {
+    for (const authoring of [false, true]) {
+      const state = createStarterState('blank', 'Test', false);
+      const src = temp();
+      for (const f of [
+        'static/assets/portrait-f28fd9d1.jpg',
+        'static/assets/portrait-f28fd9d1-480w.jpg',
+        'static/assets/named-ad137ed9.jpg'
+      ])
+        write(src, f, f);
+      // The starter's marks hold each sample picture's hash, the page and part marks hashes of their own; none is a file.
+      const manifest = {
+        schemaVersion: 1,
+        projectId: 'p',
+        name: 'Site ad137ed9',
+        starterPages: { about: 'sha256:00f28fd9d100' },
+        starterParts: { header: 'sha256:11f28fd9d111' },
+        starterSite: { content: 'sha256:a', components: 'sha256:b', pictures: { gone: 'f28fd9d1aaaaaaaa' } }
+      };
+      write(src, 'siteorigin.project.json', JSON.stringify(manifest, null, 2));
+      const dest = join(temp(), 'out');
+      await copyProjectSource(src, dest);
+      expect((await leaveOutRetiredAssets(dest, state, { authoring })).sort(), String(authoring)).toEqual([
+        'static/assets/portrait-f28fd9d1-480w.jpg',
+        'static/assets/portrait-f28fd9d1.jpg'
+      ]);
+      // The project file's own words still count: a picture its other fields name stays.
+      expect(existsSync(join(dest, 'static/assets/named-ad137ed9.jpg'))).toBe(true);
+    }
+  });
+
   it('leaves out of a duplicate only the imported files no record lists and nothing it carries names (#1378)', async () => {
     const state = createStarterState('blank', 'Test', false);
     // Documents are named for the hash of their bytes, as the importer names them.
