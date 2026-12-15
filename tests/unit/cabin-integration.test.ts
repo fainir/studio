@@ -70,28 +70,30 @@ describe('Cabin Analytics', () => {
 
   it('is never loaded or reported to by SiteOrigin Studio’s hidden windows', () => {
     for (const url of [SCRIPT, 'https://ping.withcabin.com/cache?riverside.test', 'https://ping.withcabin.com/hello?r=&w=1280'])
-      expect(quietRequest(url, 'xhr'), url).toBe(true);
+      for (const type of ['script', 'xhr']) expect(quietRequest(url, type), url).toBe(true);
     expect(quietRequest('https://ping.withcabin.com/duration', 'other')).toBe(true);
   });
 
   it('reports nothing more once a yes is taken back, though its script stays running', () => {
     const s = run(fresh(), cabin({}), { type: 'site.update', privacyConsent: true } as EditOperation);
     const sent: string[] = [];
-    const window: Record<string, unknown> = { cabin: { event: async (name: string) => void sent.push(name) } };
+    const script = () => ({ event: async (name: string) => void sent.push(name), blockMe: () => {} });
     const denied = consentDenials(s.site, 'analytics').join('\n');
     // oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
     const withdraw = new Function('window', denied) as (w: unknown) => void;
-    withdraw(window);
-    // Its script reads the switch, then deletes it: it stays, however often both happen, and after a second withdrawal.
-    for (let page = 0; page < 2; page++) {
-      expect(window.disableCabin).toBe(true);
-      Reflect.deleteProperty(window, 'disableCabin');
+    // Its script loaded or still loading, with or without a switch the page's own code set.
+    for (const window of [{ cabin: script() }, { disableCabin: true }, { disableCabin: false }] as Array<Record<string, unknown>>) {
       withdraw(window);
+      // As its script does, on loading and on each page: it sets window.cabin, and reads the switch then deletes it.
+      Reflect.set(window, 'cabin', script());
+      for (let page = 0; page < 2; page++) {
+        Reflect.deleteProperty(window, 'disableCabin');
+        expect(window.disableCabin).toBe(true);
+      }
+      expect(() => withdraw(window)).not.toThrow();
+      void (window.cabin as ReturnType<typeof script>).event('Book');
     }
-    void (window.cabin as { event(name: string): Promise<void> }).event('Book');
     expect(sent).toEqual([]);
-    // Before its script has run there is no window.cabin to quiet, and nothing fails.
-    expect(() => withdraw({})).not.toThrow();
   });
 
   it('shows a held removal or addition without a setting to name', () => {

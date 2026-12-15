@@ -535,7 +535,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     const form = page.locator('#integration-cabin-add');
     expect(await form.locator('input').count()).toBe(0);
     // With nothing to type in, focus goes to the button that adds it.
-    await expect.poll(() => page.evaluate(() => document.activeElement?.textContent)).toBe('Add Cabin Analytics');
+    await expect.poll(() => page.evaluate('document.activeElement?.textContent')).toBe('Add Cabin Analytics');
     expect(await form.getByRole('button', { name: /^Installation guide/ }).count()).toBe(1);
     await form.getByRole('button', { name: 'Add Cabin Analytics' }).click();
     expect(await patches()).toEqual([{ integrations: { cabin: {} } }]);

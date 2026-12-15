@@ -1978,11 +1978,15 @@ export const INTEGRATIONS: readonly Integration[] = [
       send: `(form) => window.cabin.event(${JSON.stringify(`${FORM_EVENT_NAME}: `)} + form)`
     }),
     event: () => '(name) => window.cabin?.event(name)',
-    // Its own switch for leaving a page out (window.disableCabin), which its script deletes as it reads it: held, so
-    // no later page or time on page is reported. Its events do not ask it, so they go nowhere too.
+    // Its own switch for leaving a page out (window.disableCabin), which its script deletes as it reads it: locked on,
+    // over one the page already set, so no later page or time on page is reported. Its events do not ask it, so
+    // window.cabin is held too, against a script still loading; blockMe, a visitor's own opt-out, stays.
     consent: () => ({
-      denied: `if (!window.disableCabin) Object.defineProperty(window, 'disableCabin', { get: () => true });
-\t\t\tif (window.cabin) window.cabin.event = async () => {};`
+      denied: `try { Object.defineProperty(window, 'disableCabin', { configurable: false, get: () => true }); } catch { Reflect.set(window, 'disableCabin', true); }
+\t\t\ttry {
+\t\t\t\tconst quiet = { event: async () => {}, blockMe: window.cabin?.blockMe ?? (() => {}) };
+\t\t\t\tObject.defineProperty(window, 'cabin', { configurable: false, get: () => quiet, set: () => {} });
+\t\t\t} catch {}`
     })
   },
   {
