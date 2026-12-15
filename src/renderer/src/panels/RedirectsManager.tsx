@@ -56,7 +56,7 @@ interface Draft {
   entryId: string;
   assetId: string;
   to: string;
-  /** The document `to` began with the address of as the form opened, and that address: its file may be replaced since. */
+  /** The document `to` begins with the address of, and that address: its file may be replaced while the form is put by. */
   file?: { id: string; at: string };
   temporary: boolean;
   revision?: number;
@@ -121,6 +121,12 @@ const nounOf = (r: SiteRedirect) => KIND_NOUN[r.pageId !== undefined ? 'page' : 
 
 /** Why `to` can't be where a redirect goes, or null: the address of a library file is the save's to judge. */
 const typedProblem = (state: ProjectState, to: string) => (libraryTarget(state, to) ? null : redirectTargetProblem(to));
+
+/** The document the address `to` is of, as a draft keeps it. */
+function fileIn(state: ProjectState, to: string): Draft['file'] {
+  const t = libraryTarget(state, to);
+  return t && documentAddress(t.file) ? { id: t.file.id, at: to.trim().slice(0, to.trim().length - t.suffix.length) } : undefined;
+}
 
 /** `d` with its document's address as it is now, where that is still what its address begins with. */
 function withFileNow(state: ProjectState, d: Draft): Draft {
@@ -519,7 +525,7 @@ export function RedirectsFields({
           (back.kind === 'post' && back.entryId === r.entryId) ||
           (back.kind === 'document' && back.assetId === r.assetId));
       setError(bad ? { to: bad } : gone ? { target: `The ${nounOf(r)} it sent visitors to no longer exists. Choose another.` } : {});
-      setDraft({ ...back, opened: ++openings.current });
+      setDraft({ ...back, revision, opened: ++openings.current });
       return;
     }
     // A document with a query or section after its address opens as that address, where both can be read and changed: the
@@ -974,7 +980,7 @@ export function RedirectsFields({
             value={draft.to}
             placeholder="/blog/ or https://shop.example.com/"
             spellCheck={false}
-            onChange={(e) => (clear('to'), setDraft({ ...draft, to: e.target.value }))}
+            onChange={(e) => (clear('to'), setDraft({ ...draft, to: e.target.value, file: fileIn(state, e.target.value) }))}
           />
         </Field>
       )}

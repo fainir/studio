@@ -218,6 +218,17 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
     );
     await page.locator('[data-from="/fees-2024.pdf"] .so-redirect-edit').click();
     expect(await typed.inputValue()).toBe('/assets/fees-0a1b2c3d.pdf#page=2');
+    // Typed over, it is that document's all the same; saved, it goes as the address the document has now.
+    await typed.fill('/assets/fees-0a1b2c3d.pdf#page=3');
+    await page.locator('[data-from="/fees-2023.pdf"] .so-redirect-edit').click();
+    await show(state);
+    await page.locator('[data-from="/fees-2024.pdf"] .so-redirect-edit').click();
+    expect(await typed.inputValue()).toBe('/assets/fees-be568d04.pdf#page=3');
+    await page.getByRole('button', { name: 'Save', exact: false }).last().click();
+    await expect.poll(saves).toBe(2);
+    expect(await page.evaluate('window.saves[1].batch.operations')).toEqual([
+      { type: 'redirect.update', from: '/fees-2024.pdf', to: '/assets/fees-be568d04.pdf#page=3', temporary: false }
+    ]);
   });
 
   it('says a refused destination at Address, whatever the words of its refusal (#5964)', async () => {

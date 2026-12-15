@@ -57,8 +57,10 @@ export function publishedGalleryFiles(state: ProjectState): Set<string> {
   const out = new Set<string>();
   for (const r of liveRedirects(live)) if (r.asset) out.add(r.asset.file);
   // A document given back the file an old address had answers there itself, so that file is the website's too.
-  for (const r of redirectRecords(live)) if (r.assetId !== undefined) out.add(libraryFileAt(live, r.from)?.file ?? '');
-  out.delete('');
+  for (const r of redirectRecords(live)) {
+    const own = r.assetId === undefined ? undefined : libraryFileAt(live, r.from);
+    if (own && own.id === r.assetId) out.add(own.file);
+  }
   for (const c of Object.values(live.collections ?? {}))
     if (c) for (const e of Object.values(c.entries ?? {})) for (const file of entryKeptFiles(live, c, e)) out.add(file);
   return out;

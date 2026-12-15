@@ -63,9 +63,11 @@ export function publishedState(state: ProjectState): ProjectState {
       }
     ];
   });
-  // A redirect to a document stays where a library file has its address now: the website keeps that file (published-files.ts).
+  // A redirect from where its document's own file is now stays: the website keeps that file by it (published-files.ts).
   redirects.push(
-    ...redirectRecords(state).filter((r) => r.assetId !== undefined && !isParkedRedirect(r) && !!libraryFileAt(state, r.from))
+    ...redirectRecords(state).filter(
+      (r) => r.assetId !== undefined && !isParkedRedirect(r) && libraryFileAt(state, r.from)?.id === r.assetId
+    )
   );
   // An imported old address set aside (#5961) is no redirect of the website, but goes with the project while what it
   // leads to does.

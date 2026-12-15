@@ -104,6 +104,13 @@ describe('a redirect to a document', () => {
     expect([...publishedGalleryFiles(publishedState(drafted))]).toContain(`static${OLD}`);
   });
 
+  it('does not ship another library file that takes the old address', () => {
+    const s = add(site(), { assetId: 'a_fees' });
+    const taken = structuredClone(s);
+    taken.assets.assets.a_photo.file = `static${OLD}`;
+    expect([...publishedGalleryFiles(taken)]).not.toContain(`static${OLD}`);
+  });
+
   it('keeps its document and section in the website’s copy of a project with drafts', () => {
     const s = run(
       add(site(), { to: `${NOW}#page=2` }),
