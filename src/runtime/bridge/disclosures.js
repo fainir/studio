@@ -12,8 +12,8 @@ import { declineHidden } from './hidden-reveal.js';
 // component state's class) is left as it is. Preview closes again what the bridge opened, so the page's own state and
 // what it shows agree again for the visitor's presses.
 
-/** Panels the bridge opened: button -> { panel, was: the button's and panel's attributes before it did }. */
-const opened = new Map();
+/** button -> { panel, was: the button's and panel's attributes before the bridge's first press, now: aria-expanded as set }. */
+const toggled = new Map();
 
 const PANEL_ATTRS = ['hidden', 'inert'];
 
@@ -32,8 +32,8 @@ function panelOf(button) {
  */
 export function toggleDisclosure(target) {
   const button = target.closest && target.closest('button, [role="button"]');
-  // A tab says which panel it shows by being selected, whatever else it says (#6457).
-  if (!button || button.hasAttribute('data-so-overlay-peek') || button.getAttribute('role') === 'tab') return false;
+  // A tab shows its panel by being selected, whatever it says of being expanded.
+  if (!button || button.matches('[data-so-overlay-peek], [role="tab"]')) return false;
   const panel = panelOf(button);
   if (!panel) return false;
   const open = button.getAttribute('aria-expanded') === 'true';
@@ -41,39 +41,36 @@ export function toggleDisclosure(target) {
   if (declineHidden(panel, 'hidden') && !open) return true;
   // Collapsed, and hidden some other way than the attribute: not a panel the bridge knows how to show.
   if (!open && !panel.hasAttribute('hidden')) return false;
-  for (const [b, r] of opened) if (!b.isConnected || !r.panel.isConnected) opened.delete(b);
-  const r = opened.get(button);
-  if (open && r && r.panel === panel) {
-    // One the bridge opened: closed again exactly as the page had it.
-    opened.delete(button);
-    putBack(button, r);
-  } else if (open) {
-    // One the page opened (in Preview, before Edit): closed, and left closed, as the page may close it too meanwhile.
-    button.setAttribute('aria-expanded', 'false');
-    for (const a of PANEL_ATTRS) panel.setAttribute(a, '');
-  } else {
-    opened.set(button, { panel, was: { expanded: 'false', ...Object.fromEntries(PANEL_ATTRS.map((a) => [a, panel.getAttribute(a)])) } });
-    button.setAttribute('aria-expanded', 'true');
-    for (const a of PANEL_ATTRS) panel.removeAttribute(a);
-  }
+  for (const [b, r] of toggled) if (!b.isConnected || !r.panel.isConnected) toggled.delete(b);
+  if (!toggled.has(button))
+    toggled.set(button, {
+      panel,
+      was: { expanded: button.getAttribute('aria-expanded'), ...Object.fromEntries(PANEL_ATTRS.map((a) => [a, panel.getAttribute(a)])) }
+    });
+  const r = toggled.get(button);
+  r.panel = panel;
+  r.now = String(!open);
+  button.setAttribute('aria-expanded', r.now);
+  panel.toggleAttribute('hidden', open);
+  // Only where the page had it: the site may open the panel by its hidden attribute alone.
+  panel.toggleAttribute('inert', open && r.was.inert !== null);
   return true;
 }
 
-function putBack(button, r) {
-  button.setAttribute('aria-expanded', r.was.expanded);
-  for (const a of PANEL_ATTRS) {
-    if (r.was[a] === null) r.panel.removeAttribute(a);
-    else r.panel.setAttribute(a, r.was[a]);
-  }
-}
-
 /**
- * Closes again each panel the bridge opened, as the page had it, where the page has not changed it since: Preview
- * shows the page as the site's own state has it.
+ * Closes again each panel the bridge opened, where the page has not changed it since. One the page had open and the
+ * bridge closed stays closed: the page may have closed it too meanwhile, at a press elsewhere.
  */
 export function restoreDisclosures() {
   if (bridge.mode === 'edit') return;
-  for (const [button, r] of opened)
-    if (button.isConnected && button.getAttribute('aria-expanded') === 'true' && !r.panel.hasAttribute('hidden')) putBack(button, r);
-  opened.clear();
+  for (const [button, r] of toggled) {
+    if (r.was.expanded === 'true' || r.now !== 'true' || !button.isConnected) continue;
+    if (button.getAttribute('aria-expanded') !== 'true' || r.panel.hasAttribute('hidden')) continue;
+    button.setAttribute('aria-expanded', r.was.expanded);
+    for (const a of PANEL_ATTRS) {
+      if (r.was[a] === null) r.panel.removeAttribute(a);
+      else r.panel.setAttribute(a, r.was[a]);
+    }
+  }
+  toggled.clear();
 }

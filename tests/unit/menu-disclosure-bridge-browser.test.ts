@@ -150,7 +150,8 @@ describe.skipIf(!browserInstalled)('a header menu arrow in Edit (#6457)', () => 
     await press('arrow-2');
     await expect.poll(() => visible('child-2')).toBe(false);
     expect(await expanded('arrow-2')).toBe('false');
-    expect(await list('sub-2')).toEqual({ hidden: true, inert: true });
+    // Hidden, and not made inert: the site may open it again by its hidden attribute alone.
+    expect(await list('sub-2')).toEqual({ hidden: true, inert: false });
     expect(await siteRuns()).toBe(1);
     // Back in Preview it stays closed, as the site may have closed it too meanwhile (a press elsewhere).
     await post('mode', { mode: 'preview' });
@@ -162,7 +163,7 @@ describe.skipIf(!browserInstalled)('a header menu arrow in Edit (#6457)', () => 
   it('leaves a list the site closed itself during Edit closed in Preview', async () => {
     await press('arrow');
     await expect.poll(() => visible('child')).toBe(true);
-    // The site's own code closes it (its handler for a press elsewhere), then the site opens and closes it once more.
+    // The site's own code closes it (its handler for a press elsewhere).
     await frame.evaluate(
       `(() => { const b = ${q('arrow')}; b.setAttribute('aria-expanded', 'false'); const l = document.getElementById('sub-1'); l.hidden = true; l.inert = true; })()`
     );
