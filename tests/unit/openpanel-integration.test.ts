@@ -40,7 +40,9 @@ const added = (settings: Record<string, unknown> = {}) => run(fresh(), openpanel
 function init(head: string, answer: { value: string | null }) {
   const source = /<script>([\s\S]*?)<\/script>/.exec(head)![1];
   const window: { op?: ((...args: unknown[]) => void) & { q?: unknown[][] } } = {};
-  const document = { documentElement: { getAttribute: (name: string) => (name === CONSENT_PURPOSE_ATTRS.analytics ? answer.value : null) } };
+  const document = {
+    documentElement: { getAttribute: (name: string) => (name === CONSENT_PURPOSE_ATTRS.analytics ? answer.value : null) }
+  };
   // oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
   new Function('window', 'document', source)(window, document);
   const [first] = window.op!.q!;
