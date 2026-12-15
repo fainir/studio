@@ -231,7 +231,7 @@ describe.skipIf(!browserInstalled)('Site styles’ Change theme (#4992)', { time
     await load([foundation], fresh([]));
     const change = page.getByRole('button', { name: 'Change theme' });
     const state = () =>
-      change.evaluate((b) => ({
+      change.evaluate((b: HTMLElement) => ({
         id: b.id,
         expanded: b.getAttribute('aria-expanded'),
         controls: b.getAttribute('aria-controls'),
