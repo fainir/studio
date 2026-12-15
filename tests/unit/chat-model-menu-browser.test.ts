@@ -165,13 +165,10 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
   const menu = () => page.getByRole('menu', { name: 'Model for this chat' });
   const modelButton = (name: string) => page.getByRole('button', { name: `This chat: ${name}. Change this chat’s model`, exact: true });
   /** The texts a control's aria-describedby names, in order. */
-  const described = (el: Locator) =>
-    el.evaluate((b) =>
-      (b.getAttribute('aria-describedby') ?? '')
-        .split(' ')
-        .filter(Boolean)
-        .map((id) => document.getElementById(id)?.textContent?.trim() ?? '')
-    );
+  const described = async (el: Locator) => {
+    const ids = ((await el.getAttribute('aria-describedby')) ?? '').split(' ').filter(Boolean);
+    return Promise.all(ids.map(async (id) => ((await page.locator(`[id="${id}"]`).textContent()) ?? '').trim()));
+  };
 
   beforeEach(() => {
     errors = [];
