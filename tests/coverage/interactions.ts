@@ -5822,6 +5822,27 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'assistant.attachment-privacy',
+    area: 'assistant',
+    intent: 'Find out what is sent of the files and images I attach before I send them',
+    start: 'a provider set up and the Attach files menu open',
+    routes: ['item:Chat:What happens to files and images…'],
+    outcome: 'The Chat guide opens at Context, listing what is sent of text files, images, screenshots and library images, one fact a line',
+    scenario: 'Business starter, a provider set up',
+    proof: [
+      {
+        test: 'tests/unit/chat-model-menu-browser.test.ts',
+        kind: 'unit',
+        step: 'answers what happens to files and images from Attach files, in the Chat guide’s Context topic (#6137)'
+      },
+      {
+        test: 'tests/unit/ai-image-privacy.test.ts',
+        kind: 'unit',
+        step: 'says the same in the Chat guide, where Attach files asks it (#6137)'
+      }
+    ]
+  },
+  {
     id: 'assistant.canvas-screenshot',
     area: 'assistant',
     intent: 'Show the assistant exactly the part of the page I mean by taking a screenshot of it',
@@ -6287,7 +6308,6 @@ export const INTERACTIONS: Interaction[] = [
       'chat:Conversations and branches',
       'chat:New conversation',
       'chat:Edit unsent draft',
-      'chat:Write a draft first',
       'chat:Restore original target',
       'chat:Use current target',
       'chat:Use current design',

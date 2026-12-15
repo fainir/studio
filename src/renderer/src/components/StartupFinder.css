@@ -76,12 +76,6 @@
   .welcome-finder .chat-empty-head {
     padding: 0 10px;
   }
-  /* With the box under it, what the finder does, the starters and the box they fill read as one group at the log's foot:
-     the heading left at the top would part the explanation from its examples by the column's whole height, and three
-     starters stranded at the top over an empty column read as a page, not a conversation. */
-  .welcome-finder .finder-empty.composing {
-    justify-content: flex-end;
-  }
   /* Under a conversation, what sets a model up takes the composer's place. */
   .welcome-finder > .finder-connect {
     flex: none;
