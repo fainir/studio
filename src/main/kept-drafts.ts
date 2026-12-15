@@ -153,7 +153,6 @@ export class KeptDraftStore {
             if ((into.dropped.get(d.id) ?? -1) >= d.seq) gone = true;
             else if (!into.drafts.has(d.id)) into.drafts.set(d.id, d);
           }
-          trimDropped(into);
           if (gone) void this.write(into).catch(() => undefined);
         })(),
         k.dropped.size > 0
@@ -192,7 +191,6 @@ export class KeptDraftStore {
       k.dropped.delete(old.id);
       k.dropped.set(old.id, Math.max(was, old.seq));
     }
-    trimDropped(k);
   }
 
   /**
@@ -220,14 +218,19 @@ export class KeptDraftStore {
         }
         if (added) this.trim(k);
         const drafts = [...k.drafts.values()];
+        const onDisk = new Map(found.map((d) => [d.id, d.seq]));
         // The file already keeps every version that would be written, and nothing else (a drop of a draft it never had).
-        if (found.length === drafts.length && found.every((d) => k.drafts.get(d.id)?.seq === d.seq)) return;
-        if (!drafts.length) await fs.rm(this.file(key), { force: true });
-        else
-          await atomicWrite(this.file(key), JSON.stringify({ dir: k.project.dir, projectId: k.project.projectId, drafts }), {
-            durable: false,
-            mode: 0o600
-          });
+        const same = onDisk.size === found.length && onDisk.size === drafts.length && drafts.every((d) => onDisk.get(d.id) === d.seq);
+        if (!same) {
+          if (!drafts.length) await fs.rm(this.file(key), { force: true });
+          else
+            await atomicWrite(this.file(key), JSON.stringify({ dir: k.project.dir, projectId: k.project.projectId, drafts }), {
+              durable: false,
+              mode: 0o600
+            });
+        }
+        // Only once the file has none of the drafts dropped are the oldest drops forgotten.
+        trimDropped(k);
       } catch (e) {
         // Tried again with the next change.
         k.dirty = true;
@@ -298,7 +301,6 @@ export class KeptDraftStore {
     const was = k.dropped.get(id) ?? -1;
     k.dropped.delete(id);
     k.dropped.set(id, Math.max(was, limit));
-    trimDropped(k);
     // The file is read again before any change: the drop is applied to what it finds then.
     if (!k.ready) return;
     const d = k.drafts.get(id);

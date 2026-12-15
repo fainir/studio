@@ -225,7 +225,7 @@ describe('kept drafts on this computer', () => {
       const text = await keptAside();
       const store = new KeptDraftStore(root);
       expect(await texts(store)).toEqual([]);
-      await store.drop(project, 'heading', 3);
+      await store.drop(project, 'heading', 5);
       writeFileSync(file(), text);
       expect(await store.put(project, draft('text', 1, 'other', 2))).toBe(true);
       expect(await texts(new KeptDraftStore(root))).toEqual(['text:other']);
@@ -328,6 +328,18 @@ describe('kept drafts on this computer', () => {
       await store.settled();
       expect(await texts(new KeptDraftStore(root))).toEqual(['text:Take the last ferry 237.']);
       expect((await listing).map((d) => d.id)).toEqual(['text']);
+    });
+
+    it('never brings back a draft dropped while its file could not be read, after many other drops', async () => {
+      await kept();
+      const fault = failReads();
+      const store = new KeptDraftStore(root);
+      await store.drop(project, 'heading', 3);
+      for (let n = 0; n < 300; n++) await store.drop(project, `other${n}`, 1);
+      fault.restore();
+      await store.list(project);
+      await store.settled();
+      expect(await texts(new KeptDraftStore(root))).toEqual([]);
     });
 
     it('tries again to take a dropped draft out of the file when the drop is asked for again', async () => {
