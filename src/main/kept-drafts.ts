@@ -237,27 +237,18 @@ export class KeptDraftStore {
           const unchanged = async () => (await this.stamp(key)) === stamp;
           const json = JSON.stringify({ dir: k.project.dir, projectId: k.project.projectId, drafts });
           // The file already keeps every version that would be written, and nothing else (a drop of a draft it never had).
-          if (onDisk.size === found.length && onDisk.size === drafts.length && drafts.every((d) => onDisk.get(d.id) === d.seq)) {
-            if (await unchanged()) break;
-          } else if (!drafts.length) {
-            if (await unchanged()) {
-              await fs.rm(this.file(key), { force: true });
-              break;
-            }
-          } else {
-            // A rename held back for a moment (Windows) gives up when the file changes meanwhile: it is read again too.
-            const replaced = await atomicWrite(this.file(key), json, { durable: false, mode: 0o600, beforeReplace: unchanged }).catch(
-              (e: unknown) => {
-                if (e instanceof RenameConflict) return false;
-                throw e;
-              }
-            );
-            if (replaced) break;
-          }
+          const same = onDisk.size === found.length && onDisk.size === drafts.length && drafts.every((d) => onDisk.get(d.id) === d.seq);
+          // A rename held back for a moment (Windows) that meets a change gives up, and the file is read again too.
+          const conflict = (e: unknown) => (e instanceof RenameConflict ? false : Promise.reject(e));
+          if (
+            same || !drafts.length
+              ? (await unchanged()) && (same || (await fs.rm(this.file(key), { force: true }), true))
+              : await atomicWrite(this.file(key), json, { durable: false, mode: 0o600, beforeReplace: unchanged }).catch(conflict)
+          )
+            break;
           if (tries >= 3) throw new Error('The kept drafts file kept changing while it was written.');
         }
-        // Only once the file has none of the drafts dropped are the oldest drops forgotten, and not while a later change,
-        // a drop the file may not have yet, waits to be written.
+        // Only once the file has none of the drafts dropped (and no later drop waits) are the oldest drops forgotten.
         if (!k.dirty) trimDropped(k);
       } catch (e) {
         // Tried again with the next change.
