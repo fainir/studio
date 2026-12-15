@@ -50,7 +50,7 @@ import { Tooltip } from '../components/Tooltip';
 import { ChoiceField, DisclosureMark, DraftInput, Field, RequiredMark, Section, Segmented, SwitchRow } from '../components/ui';
 import { CollectionBrowsing } from './CollectionBrowsing';
 import { contentJumpsOffered, entryAddOffered, entryTitle, openEntryFrom, openSourceCollection, sectionOf } from '../lib/collection-jumps';
-import { entryAt, sectionSources } from '../lib/entry-source';
+import { sectionSources, shownEntryAt } from '../lib/entry-source';
 import { SORT_DIRECTION_WORDS, type SortWordsKind } from '../lib/sort-words';
 import { entryNounLower, isReadOnlyCollection, pluralNoun } from '@shared/content';
 import './PropEditors.css';
@@ -1559,7 +1559,7 @@ export function LoopSourceControls({ state, owner, node }: { state: ProjectState
 export function EntrySourceNote({ state, selection }: { state: ProjectState; selection: ElementRef }) {
   const sample = useStore((s) => (s.templateMode && !s.templateMode.archive ? s.templateMode.entryId : null));
   const offered = useStore(contentJumpsOffered);
-  const at = entryAt(state, selection, sample);
+  const at = shownEntryAt(state, selection, sample);
   if (!at) return null;
   const { name } = at.collection.settings;
   const title = entryTitle(at);

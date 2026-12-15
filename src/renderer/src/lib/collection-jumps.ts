@@ -11,7 +11,7 @@ import { hasArchivePages } from '@shared/collections';
 import { getState, setState, toast, type State } from '../store';
 import { OPEN_ENTRY_NOT_SAVED, contentChoiceCount, noteContentChoice, openInContent, revealSection, selectPage } from './actions';
 import { entryNounLower, isReadOnlyCollection } from '@shared/content';
-import { entryAt, returnTarget, sectionOf, type ContentRequest, type ContentReturn, type EntryAt } from './entry-source';
+import { returnTarget, sectionOf, shownEntryAt, type ContentRequest, type ContentReturn, type EntryAt } from './entry-source';
 import { flushOpenPost, saveOpenPost } from './post-draft';
 import { newEntryAsk } from './new-entry';
 import { guestHeld, isRemoteShell, remoteLeftTabs, shellRole } from './remote-session';
@@ -66,7 +66,7 @@ export function jumpOrigin(s: State, from: { section: ElementRef; item?: Element
     (view.kind !== 'layout' || o.id !== view.collectionId || (o.kind === 'archive') !== view.archive)
   )
     return null;
-  const at = from.item ? entryAt(s.snapshot.state, from.item, t?.entryId ?? null) : null;
+  const at = from.item ? shownEntryAt(s.snapshot.state, from.item, t?.entryId ?? null) : null;
   return { opening, view, section: from.section, ...(from.item && at ? { item: { ref: from.item, entryId: at.entry.id } } : {}) };
 }
 

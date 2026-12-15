@@ -34,7 +34,7 @@ function openContentPanel() {
 }
 
 /** A computed list's row: what it shows, and where selecting it goes. */
-interface ComputedRow {
+export interface ComputedRow {
   id: string;
   title: string;
   meta?: string;
@@ -51,7 +51,7 @@ interface ComputedEmpty {
  * The rows a computed list shows, each a button that opens where that item is changed, or why it shows none. The
  * count says how many of the items that could show are shown; one row (a featured post) is shown without a number.
  */
-function ComputedRows({
+export function ComputedRows({
   label,
   rows,
   total,
@@ -175,7 +175,7 @@ function ComputedRows({
 }
 
 /** A date and a byline as a row's quiet second line: "21 Nov 2026 by Ana Ruiz", or either alone. */
-const rowMeta = (date?: string, byline?: string) => {
+export const rowMeta = (date?: string, byline?: string) => {
   const d = date?.trim();
   const b = byline?.trim();
   return d && b ? `${d} by ${b}` : d || b || undefined;
