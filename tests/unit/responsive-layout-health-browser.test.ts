@@ -201,7 +201,9 @@ describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)'
         viewport,
         width: [390, 834, 1280][i],
         checks: { contrast: { checked: 5, failed: 0, unverified } },
-        findings: unverified ? [{ kind: 'contrast-unverified', message: 'It is over an image.', text: 'Now only the exceptions wait', ref }] : []
+        findings: unverified
+          ? [{ kind: 'contrast-unverified', message: 'It is over an image.', text: 'Now only the exceptions wait', ref }]
+          : []
       }));
     const run = async (name: string, unverified: number) => {
       await section().getByRole('button', { name }).click();
