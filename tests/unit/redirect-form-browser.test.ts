@@ -235,6 +235,25 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
     ]);
   });
 
+  it('stays with its own document when another shares the file and only the section changes (#6465)', async () => {
+    const state = applyOperations(before, [
+      { type: 'asset.add', asset: FEES },
+      { type: 'redirect.add', from: '/fees-2024.pdf', to: '/assets/fees-be568d04.pdf#page=2' },
+      { type: 'redirect.add', from: '/fees-2023.pdf', assetId: FEES.id }
+    ]).state;
+    state.assets.assets = { a_0twin: { ...FEES, id: 'a_0twin', name: 'Twin' }, ...state.assets.assets };
+    await show(state);
+    await page.locator('[data-from="/fees-2024.pdf"] .so-redirect-edit').click();
+    const typed = page.getByRole('textbox', { name: 'Address', exact: true });
+    await typed.fill('/assets/fees-be568d04.pdf#page=3');
+    await page.locator('[data-from="/fees-2023.pdf"] .so-redirect-edit').click();
+    const replaced = structuredClone(state);
+    replaced.assets.assets[FEES.id].file = 'static/assets/fees-0a1b2c3d.pdf';
+    await show(replaced);
+    await page.locator('[data-from="/fees-2024.pdf"] .so-redirect-edit').click();
+    expect(await typed.inputValue()).toBe('/assets/fees-0a1b2c3d.pdf#page=3');
+  });
+
   it('says a refused destination at Address, whatever the words of its refusal (#5964)', async () => {
     await page.getByRole('button', { name: 'Add redirect' }).click();
     const old = page.getByRole('textbox', { name: 'Old address' });

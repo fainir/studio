@@ -123,16 +123,23 @@ const nounOf = (r: SiteRedirect) => KIND_NOUN[r.pageId !== undefined ? 'page' : 
 /** Why `to` can't be where a redirect goes, or null: the address of a library file is the save's to judge. */
 const typedProblem = (state: ProjectState, to: string) => (libraryTarget(state, to) ? null : redirectTargetProblem(to));
 
+/** An address in Assets with the first slash a save gives it. */
+const slashed = (to: string) => (/^assets\//i.test(to) ? `/${to}` : to);
+
+/** Whether `to` is still the address of the document `file`, whatever query or section follows it. */
+const isOf = (file: Draft['file'], to: string) =>
+  !!file && to.trim().startsWith(file.at) && /^($|[?#])/.test(to.trim().slice(file.at.length));
+
 /** The document the address `to` is of, as a draft keeps it. */
 function fileIn(state: ProjectState, to: string): Draft['file'] {
-  const t = libraryTarget(state, to.trim().startsWith('assets/') ? `/${to.trim()}` : to);
+  const t = libraryTarget(state, slashed(to.trim()));
   return t && documentAddress(t.file) ? { id: t.file.id, at: to.trim().slice(0, to.trim().length - t.suffix.length) } : undefined;
 }
 
 /** `d` with its document's address as it is now, where that is still what its address begins with. */
 function withFileNow(state: ProjectState, d: Draft): Draft {
   const now = d.file && documentAddress(redirectDocument(state, d.file.id));
-  if (!now || !/^($|[?#])/.test(d.to.trim().slice(d.file!.at.length)) || !d.to.trim().startsWith(d.file!.at)) return d;
+  if (!now || !isOf(d.file, d.to)) return d;
   return { ...d, to: now + d.to.trim().slice(d.file!.at.length), file: { id: d.file!.id, at: now } };
 }
 
@@ -738,7 +745,7 @@ export function RedirectsFields({
       })())
     : null;
   // The document whose address is typed there: it is what the redirect keeps, said under the field.
-  const typedFile = typedTo ? libraryTarget(state, typedTo.startsWith('assets/') ? `/${typedTo}` : typedTo)?.file : undefined;
+  const typedFile = typedTo ? libraryTarget(state, slashed(typedTo))?.file : undefined;
   const typedDocument = typedFile && documentAddress(typedFile) !== null ? typedFile : undefined;
   const toDocument = draft?.kind === 'document' || !!typedDocument;
   const leftOut = useMemo(() => {
@@ -982,7 +989,14 @@ export function RedirectsFields({
             value={draft.to}
             placeholder="/blog/ or https://shop.example.com/"
             spellCheck={false}
-            onChange={(e) => (clear('to'), setDraft({ ...draft, to: e.target.value, file: fileIn(state, e.target.value) ?? draft.file }))}
+            onChange={(e) => (
+              clear('to'),
+              setDraft({
+                ...draft,
+                to: e.target.value,
+                file: isOf(draft.file, e.target.value) ? draft.file : fileIn(state, e.target.value)
+              })
+            )}
           />
         </Field>
       )}

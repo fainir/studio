@@ -2934,7 +2934,12 @@ export const OPERATION_SCHEMAS = {
       type: z.literal('redirect.update'),
       from: z.string().max(REDIRECT_PATH_MAX).describe('The old address of a redirect the site keeps.'),
       ...REDIRECT_TARGET,
-      temporary: z.boolean().optional().describe('true makes it temporary (HTTP 302), false permanent (301); omitted, it stays as it was.')
+      temporary: z
+        .boolean()
+        .optional()
+        .describe(
+          'true makes it temporary (HTTP 302), false permanent (301); omitted, it stays as it was. One to a document is always temporary.'
+        )
     })
     .describe('Send an old address somewhere else. Give exactly one of pageId, entryId, assetId or to; it replaces where it went.'),
   'shell.localize': z
