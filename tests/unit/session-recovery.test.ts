@@ -476,6 +476,9 @@ describe('an interrupted creation whose file cannot be read as the project opens
     expect(readFileSync(join(dir, pagePath), 'utf8')).toBe(later);
     expect(again.conflicts.map((c) => c.path)).toEqual([pagePath]);
     expect(again.state.pages[pageId].title).toBe('Confirmed local C334');
+    // On record before the journal went, so another crash cannot lose the version it was saving.
+    expect(read(dir, '.siteorigin/conflicts.json')).toBeTruthy();
+    expect(JSON.stringify(read(dir, '.siteorigin/conflicts.json'))).toContain(pagePath);
     expect(existsSync(join(dir, '.siteorigin/journal.json'))).toBe(false);
   }
 
@@ -483,23 +486,27 @@ describe('an interrupted creation whose file cannot be read as the project opens
    * The next read of `rel` in `dir` that interrupted-save recovery makes fails once with `code`; returns how many reads
    * it has failed.
    */
-  function failReadOnce(dir: string, rel: string, code: string, call: 'readFile' | 'readdir' = 'readFile') {
+  function failReadOnce(dir: string, rel: string, code: string | undefined, call: 'readFile' | 'readdir' = 'readFile') {
     const real = (fsp[call] as (...args: unknown[]) => Promise<unknown>).bind(fsp);
     const failed = { count: 0 };
     vi.spyOn(fsp, call).mockImplementation((async (...args: unknown[]) => {
       if (!failed.count && String(args[0]) === join(dir, rel) && new Error().stack?.includes('recoverJournal')) {
         failed.count++;
-        throw Object.assign(new Error('injected read failure'), { code });
+        throw Object.assign(new Error('injected read failure'), code === undefined ? {} : { code });
       }
       return real(...args);
     }) as never);
     return failed;
   }
 
-  it.each(['EIO', 'EPERM'])('never writes over a file it cannot read just now (%s), and offers both versions once it can', async (code) => {
+  it.each([
+    ['EIO', 'EIO'],
+    ['EPERM', 'EPERM'],
+    ['no error code', undefined]
+  ])('never writes over a file it cannot read just now (%s), and offers both versions once it can', async (_, code) => {
     const { dir, pageId, pagePath, later, journal } = await interruptedCreation();
     const failed = failReadOnce(dir, pagePath, code);
-    await expect(reopen(dir)).rejects.toThrow(/could not be read just now/);
+    await expect(reopen(dir)).rejects.toThrow(`because ${pagePath} could not be read just now`);
     expect(failed.count).toBe(1);
     vi.restoreAllMocks();
     // The newer file and the interrupted save both wait for an opening that can read the file.

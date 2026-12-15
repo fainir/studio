@@ -1343,7 +1343,8 @@ export async function recoverJournal(
             { cause: e }
           )
     );
-  const onDisk = (path: string) => session.diskPresent(path).catch((e: NodeJS.ErrnoException) => (passing(e) ? unread(path, e) : null));
+  const onDisk = (path: string) =>
+    session.diskPresent(path).catch((e: NodeJS.ErrnoException) => (typeof e?.code === 'string' && !passing(e) ? null : unread(path, e)));
   const j = await readIfExists(session.local('journal.json'));
   // One that is there but cannot be read is never taken for none: the next save would replace the only copy of what
   // it was saving (#1435). Nor, in a Retry, one that cannot even be looked at.
