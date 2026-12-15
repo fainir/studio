@@ -25,6 +25,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PackageChangeProgress } from '@shared/api';
 import type { ProjectCheckRun } from '@shared/code-workspace';
 import { IPC, type IpcChannel } from '@shared/ipc-contract';
+import { mainSource } from './helpers/main-source';
 
 vi.mock('electron', () => ({
   app: { isPackaged: false, getAppPath: () => process.cwd(), getPath: () => tmpdir(), getVersion: () => '0.0.0' },
@@ -1474,7 +1475,7 @@ describe('checking the project’s packages for updates and advisories (#4632)',
 describe('the IPC of Packages (#4631)', () => {
   // The browser tests stand in for the bridge, and the controller tests call the controller: a method wired to another
   // channel, or a channel the main process never handles, would pass them all.
-  const main = readFileSync('src/main/index.ts', 'utf8');
+  const main = mainSource();
   it.each([
     ['packages', 'controller.projectPackages()'],
     ['reviewPackageChange', 'controller.reviewPackageChange(change, opening, id)'],

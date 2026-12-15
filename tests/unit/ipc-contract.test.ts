@@ -13,6 +13,7 @@ import { checkIpcArgs, IPC, IpcPayloadError, isIpcChannel, type IpcChannel } fro
 import { createBridge } from '../../src/preload/bridge';
 import { createHandle, whenPrepared } from '../../src/main/ipc-handle';
 import { createPacksGate } from '../../src/main/packs/gate';
+import { registeredHandlers } from './helpers/main-source';
 
 type Listener = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown;
 
@@ -66,21 +67,12 @@ function boundary({ authorized = true, verified = true } = {}) {
   };
 }
 
-/** Every `handle('channel', …)` call in the main process's entry, in order. */
-function registered(): string[] {
-  const file = 'src/main/index.ts';
-  const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-  const out: string[] = [];
-  const visit = (node: ts.Node) => {
-    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'handle') {
-      const [channel] = node.arguments;
-      out.push(channel && ts.isStringLiteral(channel) ? channel.text : `<not a literal: ${channel?.getText(source)}>`);
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(source);
-  return out;
-}
+/** The channel of every `handle('channel', …)` call the main process makes as it starts, in order. */
+const registered = (): string[] =>
+  registeredHandlers().map(({ call, source }) => {
+    const [channel] = call.arguments;
+    return channel && ts.isStringLiteral(channel) ? channel.text : `<not a literal: ${channel?.getText(source)}>`;
+  });
 
 describe('the IPC contract', () => {
   it('names every channel the main process registers, each registered once, and no other', () => {

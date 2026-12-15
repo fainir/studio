@@ -11,6 +11,7 @@ import type { ProjectCheckRun } from '@shared/code-workspace';
 import type { CodeIntelQuery, CodeIntelReply } from '@shared/code-intel';
 import { IPC } from '@shared/ipc-contract';
 import { partOf } from './controller-parts';
+import { mainSource } from './helpers/main-source';
 
 const env = vi.hoisted(() => ({ userData: '', trusted: true, toolsReady: true, trashed: [] as string[] }));
 // The project's setup trusted and its website tools set up, unless a test says otherwise: what a test run waits on.
@@ -490,7 +491,7 @@ describe('the code workspace in the controller', () => {
 describe('the code workspace’s IPC for new, renamed and deleted files (#1873)', () => {
   // The browser tests stand in for the bridge, and the controller tests call the controller: a method wired to another
   // channel, or a channel the main process never handles, would pass them all.
-  const main = readFileSync('src/main/index.ts', 'utf8');
+  const main = mainSource();
   it.each([
     ['createCodeFile', 'controller.createCodeFile(opening, path)'],
     ['renameCodeFile', 'controller.renameCodeFile(opening, from, to, expectedHash)'],

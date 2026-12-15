@@ -4,7 +4,7 @@
  * of its answer, and says how each argument is checked when it arrives.
  *
  * The three ends are held to it. The preload builds the bridge's methods from it (src/preload/bridge.ts), so a method
- * cannot call another's channel. The main process registers each handler against it (`handle()` in src/main/index.ts):
+ * cannot call another's channel. The main process registers each handler against it (`handle()` in src/main/app/ipc/):
  * a handler that takes more than its checks prove, or answers with another type than its method's, fails the type
  * check. And every request is checked before its handler runs: one whose arguments are not what its method takes is
  * refused with an `IpcPayloadError`, and nothing of it happens.

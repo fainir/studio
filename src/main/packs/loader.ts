@@ -821,7 +821,7 @@ async function plain(abs: string, kind: 'dir' | 'file'): Promise<Stats> {
 
 /**
  * Where loadPackDir runs its checks of a release's bytes (verify.ts): on the app's task threads once the main process
- * names them at launch (index.ts), and otherwise in this thread, as tests and scripts run it.
+ * names them at launch (app/themes.ts), and otherwise in this thread, as tests and scripts run it.
  */
 export interface PackThreads {
   run: ThreadPool['run'];
