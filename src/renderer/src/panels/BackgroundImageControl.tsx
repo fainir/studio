@@ -736,6 +736,7 @@ export function BackgroundImageControl({
                 previewed={previewed}
                 ratio={ratio}
                 fit="cover"
+                revealKey=""
                 backdrop
                 image={
                   asset

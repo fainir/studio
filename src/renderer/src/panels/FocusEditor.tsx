@@ -52,6 +52,9 @@ export interface FocusImage {
   box?: ElementRef & { partId: string };
 }
 
+/** How long after the author changes the crop it may start and still bring the editor into view. */
+const REVEAL_WAIT_MS = 1000;
+
 const positive = (n: number | undefined): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0;
 
 /** "30", "30%", "30.", ".5" or "12.5 %" as a percentage between 0 and 100; null for anything else. */
@@ -90,6 +93,7 @@ export function FocusEditor({
   bordered = false,
   ratio,
   fit,
+  revealKey,
   image,
   backdrop = false,
   onSet,
@@ -123,6 +127,12 @@ export function FocusEditor({
   ratio: number | null;
   /** The image fit at that size. */
   fit: StyleValue | undefined;
+  /**
+   * What the author changes about the crop, where `ratio` or `fit` can also change without them (a box the canvas
+   * measures after the picture is selected, #6468): only a crop that starts just after this changes brings the
+   * editor into view. Without it, a change to `ratio` or `fit` does.
+   */
+  revealKey?: string;
   image?: FocusImage;
   /**
    * The picture is a background filling its box (Background image), not an image element: the box's shape is the
@@ -248,14 +258,19 @@ export function FocusEditor({
   const cropped = showing && !unreached && fitCrops(fit) && ratio !== null && sourceRatio !== null ? cropAxis(sourceRatio, ratio) : null;
   const crop = cropped && sourceRatio !== null && ratio !== null ? coverCrop(sourceRatio, ratio, point) : null;
   // Choosing a ratio, fit or size that starts a crop grows the editor from a small reference into the full picture:
-  // bring it into view if it grew past the panel's edge. Not when another element is selected or its picture loads.
+  // bring it into view if it grew past the panel's edge. Not when another element is selected, its picture loads or
+  // its box is measured. The crop can start a frame or two after the change (once the canvas measures the box a new
+  // height gives it), so a change waits a moment for one before it is let go.
   const root = useRef<HTMLDivElement>(null);
-  const cropKey = `${scope}|${ratio}|${String(fit)}`;
-  const seen = useRef({ target, cropKey, cropping: !!crop });
+  const cropKey = revealKey ?? `${ratio}|${String(fit)}`;
+  const seen = useRef({ target, cropKey, cropping: !!crop, until: 0 });
   useEffect(() => {
     const was = seen.current;
-    if (crop && !was.cropping && was.target === target && was.cropKey !== cropKey) root.current?.scrollIntoView({ block: 'nearest' });
-    seen.current = { target, cropKey, cropping: !!crop };
+    const now = Date.now();
+    const until = was.target !== target ? 0 : was.cropKey !== cropKey ? now + REVEAL_WAIT_MS : was.until;
+    const reveal = !!crop && !was.cropping && until > now;
+    if (reveal) root.current?.scrollIntoView({ block: 'nearest' });
+    seen.current = { target, cropKey, cropping: !!crop, until: crop ? 0 : until };
   });
 
   const pointAt = (e: React.PointerEvent): FocalPoint => {

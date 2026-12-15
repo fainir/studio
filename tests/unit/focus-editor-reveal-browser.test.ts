@@ -126,16 +126,17 @@ describe.skipIf(!browserInstalled)('the crop editor coming into view', { timeout
       const button = document.getElementById('change').getBoundingClientRect();
       return button.top >= panel.top && button.bottom <= panel.bottom;
     })()`);
-  const cropping = () => page.getByRole('img').count();
+  const cropping = () => page.locator('.focus-pad.is-cropped').count();
 
   // A theme-shaped box: no ratio is set here, so the crop's shape is the box the canvas measures once it has drawn.
+  // The reveal key is what the author controls, which that measurement leaves alone.
   const selected = (src: string): Props => ({
     scope: 'base',
     size: 'desktop',
     value: undefined,
     ratio: null,
-    measuredRatio: true,
     fit: undefined,
+    revealKey: 'as saved',
     image: image(src)
   });
 
@@ -144,7 +145,7 @@ describe.skipIf(!browserInstalled)('the crop editor coming into view', { timeout
     expect(await scrolled()).toBe(0);
     // The canvas measures a wide box a frame later: a crop starts with no change from the author.
     await update({ ratio: 3 });
-    expect(await cropping()).toBeGreaterThan(0);
+    expect(await cropping()).toBe(1);
     expect(await scrolled()).toBe(0);
     expect(await changeInSight()).toBe(true);
   });
@@ -153,21 +154,45 @@ describe.skipIf(!browserInstalled)('the crop editor coming into view', { timeout
     await open({ ...selected(FIRST), ratio: 1 });
     await update({ image: image(SECOND), ratio: null });
     await update({ ratio: 3 });
+    expect(await cropping()).toBe(1);
     expect(await scrolled()).toBe(0);
     expect(await changeInSight()).toBe(true);
   });
 
   it('brings the full picture into view when the author sets a ratio that starts a crop', async () => {
-    await open({ ...selected(FIRST), measuredRatio: false });
+    await open(selected(FIRST));
+    await update({ ratio: 3, revealKey: 'ratio 3' });
+    expect(await cropping()).toBe(1);
+    expect(await scrolled()).toBeGreaterThan(0);
+  });
+
+  it('brings the full picture into view when the author sets a fit that starts a crop', async () => {
+    await open({ ...selected(FIRST), ratio: 3, fit: 'contain' });
+    expect(await cropping()).toBe(0);
+    await update({ fit: 'cover', revealKey: 'cover' });
+    expect(await scrolled()).toBeGreaterThan(0);
+  });
+
+  it('brings it into view when the box a new height gives is measured just after the change', async () => {
+    await open(selected(FIRST));
+    await update({ revealKey: 'height set' });
     expect(await scrolled()).toBe(0);
     await update({ ratio: 3 });
     expect(await scrolled()).toBeGreaterThan(0);
   });
 
-  it('brings the full picture into view when the author sets a fit that starts a crop', async () => {
-    await open({ ...selected(FIRST), measuredRatio: false, ratio: 3, fit: 'contain' });
+  it('lets a change go once the moment has passed', async () => {
+    await open(selected(FIRST));
+    await update({ revealKey: 'padding set' });
+    await page.waitForTimeout(1200);
+    await update({ ratio: 3 });
+    expect(await cropping()).toBe(1);
     expect(await scrolled()).toBe(0);
-    await update({ fit: 'cover' });
+  });
+
+  it('brings it into view on a ratio change when no reveal key is given', async () => {
+    await open({ ...selected(FIRST), revealKey: undefined });
+    await update({ ratio: 3 });
     expect(await scrolled()).toBeGreaterThan(0);
   });
 });
