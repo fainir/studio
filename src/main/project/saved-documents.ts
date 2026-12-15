@@ -1,14 +1,17 @@
 /**
  * The site's documents as SiteOrigin Studio last saved them (#6376), kept so that opening the project can tell which
  * went missing while it was closed: a post, a page, a component or a collection whose file a sync left out, or that was
- * moved away, would otherwise open as if it had never been there, and the next backup would be made without it.
+ * moved away, would otherwise open as if it had never been there, and the next backup would be made without it. So
+ * would the project's brief, to-do list, welcome note or author directory (#6483), each of which is no file while it is
+ * empty: one missing would open as if cleared.
  *
- * The record names each page, component definition, collection's settings and entry with the hash of its text, each
- * text stored in History's blob store (and kept there by a sweep while the record names it). It is written whenever the
- * project is swept (as it opens, at least every 25 saves, and whenever History lets a step go) and as it closes. What
- * it holds is checked against History, so a document History made, changed, removed, undid or redid since the record
- * was written is taken as History has it: a document removed in SiteOrigin Studio stays removed, however long ago the
- * record was written. A document removed with the siteorigin command-line tool since is taken as removed on purpose.
+ * The record names each page, component definition, collection's settings and entry, and each of those four, with the
+ * hash of its text, each text stored in History's blob store (and kept there by a sweep while the record names it). It
+ * is written whenever the project is swept (as it opens, at least every 25 saves, and whenever History lets a step go)
+ * and as it closes. What it holds is checked against History, so a document History made, changed, removed, undid or
+ * redid since the record was written is taken as History has it: a document removed in SiteOrigin Studio stays
+ * removed, however long ago the record was written. A document removed with the siteorigin command-line tool since is
+ * taken as removed on purpose.
  *
  * An opening holds each document missing as a conflict with the version last saved (session-conflicts.ts): the editor
  * shows it as it was, and Project health puts it back or keeps it deleted. A backup made while any is held counts it
@@ -18,6 +21,10 @@
  */
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
+import { AUTHORS_FILE } from '@shared/authors';
+import { BRIEF_FILE } from '@shared/brief';
+import { HANDOVER_FILE } from '@shared/handover-note';
+import { TASKS_FILE } from '@shared/tasks';
 import { collectionPathOf } from './documents';
 import type { HistoryFile } from './session-types';
 
@@ -31,9 +38,28 @@ const PAGE_DOC = /^siteorigin\/pages\/[A-Za-z0-9_-]+\.json$/;
 const COMPONENT_DOC = /^siteorigin\/components\/[A-Za-z0-9][A-Za-z0-9._-]*\/component\.json$/;
 const HASH = /^[a-f0-9]{64}$/;
 
-/** Whether the record keeps `path`: a page, a component's definition, a collection's settings or an entry. */
+/**
+ * The project's own notes the record keeps (#6483), each by the name the editor knows it by. Each is no file while it
+ * is empty, so one missing reads as cleared: the author's tasks, brief, welcome note or the authors its posts credit.
+ */
+const NOTE_NAMES: Readonly<Record<string, string>> = {
+  [BRIEF_FILE]: 'the project brief',
+  [TASKS_FILE]: 'the to-do list',
+  [HANDOVER_FILE]: 'the welcome note',
+  [AUTHORS_FILE]: 'the author directory'
+};
+
+/** Whether `path` is one of the project's notes the record keeps: its brief, to-do list, welcome note or authors. */
+export function isRecordedNote(path: string): boolean {
+  return Object.hasOwn(NOTE_NAMES, path);
+}
+
+/**
+ * Whether the record keeps `path`: a page, a component's definition, a collection's settings or an entry, or the
+ * project's brief, to-do list, welcome note or author directory.
+ */
 export function isRecordedPath(path: string): boolean {
-  return PAGE_DOC.test(path) || COMPONENT_DOC.test(path) || collectionPathOf(path) !== null;
+  return isRecordedNote(path) || PAGE_DOC.test(path) || COMPONENT_DOC.test(path) || collectionPathOf(path) !== null;
 }
 
 /** The record, as written to SAVED_DOCUMENTS_FILE. */
@@ -165,8 +191,12 @@ export async function absentFiles(dir: string, paths: readonly string[]): Promis
   return absent.sort();
 }
 
-/** A held document's name as the author knows it: an entry's or page's title, a component's or collection's name. */
+/**
+ * A held document's name as the author knows it: an entry's or page's title, a component's or collection's name, or
+ * what the project's note is ("the to-do list").
+ */
 function nameOf(path: string, text: string): string {
+  if (isRecordedNote(path)) return NOTE_NAMES[path];
   try {
     const doc = JSON.parse(text) as { title?: unknown; name?: unknown } | null;
     const name = collectionPathOf(path)?.entryId !== undefined || PAGE_DOC.test(path) ? doc?.title : doc?.name;
@@ -176,6 +206,9 @@ function nameOf(path: string, text: string): string {
   }
   return path;
 }
+
+/** `name` as it begins a sentence: a note's name ("the to-do list") capitalised, a title or path as it is. */
+const opening = (name: string) => (name.startsWith('the ') ? `T${name.slice(1)}` : name);
 
 /** `names` as a sentence's list: "A", "A and B", "A, B and C", or the first three and how many more. */
 function listed(names: string[]): string {
@@ -194,7 +227,7 @@ export function missingNote(held: ReadonlyArray<{ path: string; text: string }>,
     const one = held.length === 1;
     const names = listed(held.map((h) => nameOf(h.path, h.text)));
     notes.push(
-      `${one ? `${names} was` : `${held.length} documents SiteOrigin Studio had saved were`} missing from the project folder when it opened${one ? ', though SiteOrigin Studio had saved it' : `: ${names}`}. ${one ? 'It is' : 'They are'} kept as last saved until you choose in Project health: put ${one ? 'it' : 'them'} back, or keep ${one ? 'it' : 'them'} deleted if ${one ? 'it was' : 'they were'} removed on purpose. Until then, automatic backups keep the last backup that has ${one ? 'it' : 'them'}.`
+      `${one ? `${opening(names)} was` : `${held.length} documents SiteOrigin Studio had saved were`} missing from the project folder when it opened${one ? ', though SiteOrigin Studio had saved it' : `: ${names}`}. ${one ? 'It is' : 'They are'} kept as last saved until you choose in Project health: put ${one ? 'it' : 'them'} back, or keep ${one ? 'it' : 'them'} deleted if ${one ? 'it was' : 'they were'} removed on purpose. Until then, automatic backups keep the last backup that has ${one ? 'it' : 'them'}.`
     );
   }
   if (lost) {

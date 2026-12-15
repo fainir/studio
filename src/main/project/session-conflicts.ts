@@ -26,6 +26,7 @@ import { SITE_ICON_PATHS, type SiteIconMaker } from './site-icons';
 import { componentSources } from '../codecheck';
 import { checkSvelteSource, codeContractNames, inOrder } from '../codecheck-offload';
 import { isWebMcpForm } from '@shared/webmcp';
+import { AUTHORS_FILE, newAuthorReferencesProblem } from '@shared/authors';
 import {
   atomicWrite,
   FolderPass,
@@ -608,6 +609,19 @@ export function resolveConflict(
           return { ok: false, message: `${path} is not there to keep. Put the file back, or remove the component.` };
         // A merge is only of a file the project reads as one of its own: one it would pass over settles nothing.
         if (merging && !raw.has(path)) return { ok: false, message: `The merged version of ${path} is not a file the project can use.` };
+        // Nor the author directory kept deleted, or kept as changed outside, while posts or collections still credit
+        // authors it would take away (#6483): every other way the directory changes refuses that too (#4327). Refused
+        // before anything is held or written. Nothing is edited while a file is held, so the credits change once it is
+        // put back.
+        const unnamed = path === AUTHORS_FILE ? newAuthorReferencesProblem(session.state, next) : null;
+        if (unnamed)
+          return {
+            ok: false,
+            message: `${merging ? 'Using the merged version of the author directory' : raw.has(path) ? 'Keeping the external version of the author directory' : 'Keeping the author directory deleted'} would take away authors the site still credits. ${unnamed.replace(
+              'Credit those to someone else in the same change, then remove the author.',
+              'Put the author directory back, then credit those to someone else before you remove the authors.'
+            )}`
+          };
         // Another code component's file deleted meanwhile is held, not taken as empty code (#1540).
         if (await session.holdDeletedCode(next, raw)) {
           await session.saveConflicts();

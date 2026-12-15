@@ -107,6 +107,7 @@ import {
 import {
   absentFiles,
   expectedDocuments,
+  isRecordedNote,
   isRecordedPath,
   MISSING_AT_OPEN,
   missingNote,
@@ -1273,12 +1274,23 @@ export class ProjectSession extends EventEmitter {
       return null;
     });
     // Held, they leave the project unreadable or inconsistent (an entry moved to another collection, its ID there now; a
-    // page the page order no longer lists): let go, so the folder opens as it is, as it did before any was held.
+    // page the page order no longer lists): let go, so the folder opens as it is, as it did before any was held. The
+    // project's notes (its brief, to-do list, welcome note and author directory, #6483) are held still unless they too
+    // leave it so: a page gone with its place in the page order takes no to-do list with it.
     if (!read || (held.length && s.fatalProblems(read.state).length)) {
-      for (const path of held) s.releaseConflict(path);
+      const notes = held.filter(isRecordedNote);
+      for (const path of held) if (!isRecordedNote(path)) s.releaseConflict(path);
+      read = notes.length ? await readProject(dir, { overlay: s.pending }).catch(() => null) : null;
+      if (read && s.fatalProblems(read.state).length) read = null;
+      if (!read) {
+        for (const path of notes) s.releaseConflict(path);
+        read = await readProject(dir, { overlay: s.pending });
+      }
       await s.saveConflicts();
-      missing.note = s.lostDocs.size ? missingNote([], s.lostDocs.size) : null;
-      read = await readProject(dir, { overlay: s.pending });
+      // Said of only those this opening found missing: one held by an earlier opening was said then.
+      const kept = notes.filter((path) => missing.held.includes(path) && s.pending.has(path));
+      const named = kept.map((path) => ({ path, text: s.pending.get(path)! }));
+      missing.note = named.length || s.lostDocs.size ? missingNote(named, s.lostDocs.size) : null;
     }
     if (missing.note) s.recoveryNotes.push(missing.note);
     s.state = read.state;

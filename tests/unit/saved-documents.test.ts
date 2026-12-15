@@ -11,6 +11,10 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
+import { AUTHORS_FILE } from '@shared/authors';
+import { BRIEF_FILE } from '@shared/brief';
+import { HANDOVER_FILE } from '@shared/handover-note';
+import { TASKS_FILE } from '@shared/tasks';
 import { entryDocPath } from '../../src/main/project/documents';
 import { ProjectSession } from '../../src/main/project/session';
 import {
@@ -56,8 +60,12 @@ const record = (over: Partial<SavedDocuments> = {}): SavedDocuments => ({
 });
 
 describe('what the project last saved', () => {
-  it('keeps pages, components, collections and entries, and nothing else', () => {
+  it('keeps pages, components, collections and entries, the brief, to-do list, welcome note and authors, and nothing else', () => {
     expect(isRecordedPath(PAGE)).toBe(true);
+    for (const note of [BRIEF_FILE, TASKS_FILE, HANDOVER_FILE, AUTHORS_FILE]) expect(isRecordedPath(note)).toBe(true);
+    expect(isRecordedPath('siteorigin/published.json')).toBe(false);
+    expect(isRecordedPath('siteorigin/assets.json')).toBe(false);
+    expect(isRecordedPath('siteorigin/tasks.json.bak')).toBe(false);
     expect(isRecordedPath('siteorigin/components/hero/component.json')).toBe(true);
     expect(isRecordedPath('siteorigin/collections/posts/collection.json')).toBe(true);
     expect(isRecordedPath(POST)).toBe(true);
@@ -468,5 +476,155 @@ describe('opening a project whose saved posts went missing', () => {
     const s = await open(dir);
     expect(s.conflicts).toEqual([]);
     expect(entries(s)).toEqual([OTHER]);
+  });
+});
+
+describe('opening a project whose brief, to-do list, welcome note or author directory went missing (#6483)', () => {
+  const NOTES = [BRIEF_FILE, TASKS_FILE, HANDOVER_FILE, AUTHORS_FILE].sort();
+
+  /** The posts project with a brief, two tasks, a welcome note and an author a post credits, saved and closed. */
+  async function withNotes(): Promise<string> {
+    const dir = await project();
+    const s = await open(dir);
+    const steps = [
+      { type: 'brief.update', description: 'A cafe by the harbour.', notes: 'Catering for groups.' },
+      { type: 'task.add', taskId: 'task_menu1', title: 'Photograph the winter menu' },
+      { type: 'task.add', taskId: 'task_order1', title: 'Orders for 36 people K132' },
+      { type: 'handover.update', note: 'Edit the menu under Pages.' },
+      { type: 'author.create', authorId: 'au_sam1', name: 'Sam Harbour' },
+      { type: 'entry.update', collectionId: 'posts', entryId: PUBLISHED, authors: [{ authorId: 'au_sam1' }] }
+    ];
+    for (const op of steps) expect((await s.apply({ operations: [op as never] }, { label: op.type })).ok).toBe(true);
+    await close(s);
+    for (const path of NOTES) expect(existsSync(join(dir, path))).toBe(true);
+    return dir;
+  }
+  const tasks = (s: ProjectSession) => (s.state.tasks?.items ?? []).map((t) => t.title);
+
+  it('holds each as last saved, names it, and puts it back or keeps it deleted as the author chooses', async () => {
+    const dir = await withNotes();
+    const saved = new Map(NOTES.map((path) => [path, readFileSync(join(dir, path), 'utf8')]));
+    for (const path of NOTES) rmSync(join(dir, path));
+    let s = await open(dir);
+    expect(held(s).sort()).toEqual(NOTES);
+    // Held as a document with two versions to choose between: backups wait for the choice (#6419).
+    expect(s.conflicts.every((c) => c.kind === 'canonical')).toBe(true);
+    // Shown as last saved meanwhile, and counted for backups, so the last backup that has them is kept.
+    expect(tasks(s)).toEqual(['Photograph the winter menu', 'Orders for 36 people K132']);
+    expect(s.state.brief?.description).toBe('A cafe by the harbour.');
+    expect(s.state.handover?.note).toBe('Edit the menu under Pages.');
+    expect(Object.keys(s.state.authors?.authors ?? {})).toEqual(['au_sam1']);
+    expect(s.missingHeld()).toEqual(NOTES);
+    expect(s.recoveryNotes.join(' ')).toContain(
+      '4 documents SiteOrigin Studio had saved were missing from the project folder when it opened: the author directory, the project brief, the welcome note and 1 more.'
+    );
+
+    expect(await s.resolveConflict(TASKS_FILE, 'restore')).toEqual({ ok: true });
+    expect(readFileSync(join(dir, TASKS_FILE), 'utf8')).toBe(saved.get(TASKS_FILE));
+    expect(await s.resolveConflict(AUTHORS_FILE, 'restore')).toEqual({ ok: true });
+    expect(readFileSync(join(dir, AUTHORS_FILE), 'utf8')).toBe(saved.get(AUTHORS_FILE));
+    expect(await s.resolveConflict(BRIEF_FILE, 'keep')).toEqual({ ok: true });
+    expect(s.state.brief).toBeUndefined();
+    expect(await s.resolveConflict(HANDOVER_FILE, 'keep')).toEqual({ ok: true });
+    expect(s.state.handover).toBeUndefined();
+    expect(s.missingHeld()).toEqual([]);
+    await close(s);
+
+    // Settled both ways, nothing is held again.
+    s = await open(dir);
+    expect(s.conflicts).toEqual([]);
+    expect(s.recoveryNotes).toEqual([]);
+    expect(tasks(s)).toEqual(['Photograph the winter menu', 'Orders for 36 people K132']);
+    expect(s.state.brief).toBeUndefined();
+    expect(s.state.handover).toBeUndefined();
+  });
+
+  it('names one alone for the author', async () => {
+    const dir = await withNotes();
+    rmSync(join(dir, TASKS_FILE));
+    const s = await open(dir);
+    expect(held(s)).toEqual([TASKS_FILE]);
+    expect(s.recoveryNotes.join(' ')).toContain(
+      'The to-do list was missing from the project folder when it opened, though SiteOrigin Studio had saved it.'
+    );
+  });
+
+  it('leaves each cleared in SiteOrigin Studio absent, however long ago the record was written', async () => {
+    const dir = await withNotes();
+    let s = await open(dir);
+    await close(s);
+    // The record as the last sweep left it: the clearing that follows is told only by History, as after a crash.
+    const before = readFileSync(join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE), 'utf8');
+    s = await open(dir);
+    const clear = [
+      { type: 'brief.update', description: '', notes: '' },
+      { type: 'task.remove', taskId: 'task_menu1' },
+      { type: 'task.remove', taskId: 'task_order1' },
+      { type: 'handover.update', note: '' },
+      { type: 'entry.update', collectionId: 'posts', entryId: PUBLISHED, authors: null },
+      { type: 'author.remove', authorId: 'au_sam1' }
+    ];
+    for (const op of clear) expect((await s.apply({ operations: [op as never] }, { label: op.type })).ok).toBe(true);
+    await close(s);
+    for (const path of NOTES) expect(existsSync(join(dir, path))).toBe(false);
+    writeFileSync(join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE), before);
+    s = await open(dir);
+    expect(s.conflicts).toEqual([]);
+    expect(s.recoveryNotes).toEqual([]);
+    expect(s.missingHeld()).toEqual([]);
+    expect(s.state.tasks).toBeUndefined();
+    expect(s.state.brief).toBeUndefined();
+  });
+
+  it('never keeps the author directory deleted while posts still credit its authors', async () => {
+    const dir = await withNotes();
+    const saved = readFileSync(join(dir, AUTHORS_FILE), 'utf8');
+    rmSync(join(dir, AUTHORS_FILE));
+    const s = await open(dir);
+    expect(held(s)).toEqual([AUTHORS_FILE]);
+    expect(await s.resolveConflict(AUTHORS_FILE, 'keep')).toEqual({
+      ok: false,
+      message:
+        'Keeping the author directory deleted would take away authors the site still credits. Sam Harbour is still credited by “Opening hours”. Put the author directory back, then credit those to someone else before you remove the authors.'
+    });
+    expect(held(s)).toEqual([AUTHORS_FILE]);
+    expect(s.missingHeld()).toEqual([AUTHORS_FILE]);
+    expect(await s.resolveConflict(AUTHORS_FILE, 'restore')).toEqual({ ok: true });
+    expect(readFileSync(join(dir, AUTHORS_FILE), 'utf8')).toBe(saved);
+    expect(s.missingHeld()).toEqual([]);
+  });
+
+  it('holds the to-do list still when a page that went with its place in the page order lets the rest go', async () => {
+    const dir = await withNotes();
+    let s = await open(dir);
+    expect((await s.apply({ operations: [{ type: 'page.create', pageId: 'pg_menu', title: 'Menu' }] }, { label: 'Add Menu' })).ok).toBe(
+      true
+    );
+    await close(s);
+    const site = JSON.parse(readFileSync(join(dir, 'siteorigin/site.json'), 'utf8')) as { pageOrder: string[] };
+    writeFileSync(join(dir, 'siteorigin/site.json'), JSON.stringify({ ...site, pageOrder: site.pageOrder.filter((p) => p !== 'pg_menu') }));
+    rmSync(join(dir, 'siteorigin/pages/pg_menu.json'));
+    rmSync(join(dir, TASKS_FILE));
+    s = await open(dir);
+    expect(s.state.pages.pg_menu).toBeUndefined();
+    expect(held(s)).toEqual([TASKS_FILE]);
+    expect(tasks(s)).toEqual(['Photograph the winter menu', 'Orders for 36 people K132']);
+    expect(s.missingHeld()).toEqual([TASKS_FILE]);
+    expect(s.recoveryNotes.join(' ')).toContain('The to-do list was missing from the project folder when it opened');
+    await close(s);
+    // Left unsettled, the hold stands as saved: the page stays let go, and nothing is said of the list again.
+    s = await open(dir);
+    expect(held(s)).toEqual([TASKS_FILE]);
+    expect(s.state.pages.pg_menu).toBeUndefined();
+    expect(tasks(s)).toEqual(['Photograph the winter menu', 'Orders for 36 people K132']);
+    expect(s.recoveryNotes.join(' ')).not.toContain('to-do list');
+  });
+
+  it('holds none in a project that never had them', async () => {
+    const dir = await project();
+    await close(await open(dir));
+    const s = await open(dir);
+    expect(s.conflicts).toEqual([]);
+    expect(s.missingHeld()).toEqual([]);
   });
 });
