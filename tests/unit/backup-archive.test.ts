@@ -638,8 +638,8 @@ describe('keeping the number of backups set', () => {
   it('never lets a backup damaged in place since, its size and time as written, displace the last one that has every file (#6433)', async () => {
     const folder = temp('folder');
     const picture = 'static/assets/kitchen-854c5a0c.png';
-    const intact = put(folder, 'd1.zip', 1);
-    const damaged = put(folder, 'd2.zip', 2);
+    const intact = made(put(folder, 'd1.zip', 1), [picture]);
+    const damaged = made(put(folder, 'd2.zip', 2), [picture]);
     // One byte of d2 changed after it was written, its size and modification time kept.
     const written = statSync(join(folder, 'd2.zip'));
     writeFileSync(join(folder, 'd2.zip'), 'd2.zi_');
@@ -658,10 +658,10 @@ describe('keeping the number of backups set', () => {
     const folder = temp('folder');
     const picture = 'static/assets/kitchen-854c5a0c.png';
     const files = [
-      put(folder, 'o0.zip', 0),
-      put(folder, 'o1.zip', 1),
-      put(folder, 'o2.zip', 2),
-      put(folder, 'o3.zip', 3),
+      made(put(folder, 'o0.zip', 0), [picture]),
+      made(put(folder, 'o1.zip', 1), [picture]),
+      made(put(folder, 'o2.zip', 2), [picture]),
+      made(put(folder, 'o3.zip', 3), [picture]),
       { ...put(folder, 'o4.zip', 4), lacking: [picture] }
     ];
     // o3 damaged in place since, its size and time kept: only reading it would tell.
@@ -705,7 +705,7 @@ describe('keeping the number of backups set', () => {
   it('never lets two backups that couldn’t be checked displace the one before them that could (#6433)', async () => {
     const folder = temp('folder');
     const picture = 'static/assets/kitchen-854c5a0c.png';
-    const files = [put(folder, 'u1.zip', 1), put(folder, 'u2.zip', 2), put(folder, 'u3.zip', 3), put(folder, 'u4.zip', 4)];
+    const files = [1, 2, 3, 4].map((n) => made(put(folder, `u${n}.zip`, n), [picture]));
     const newest = { ...put(folder, 'u5.zip', 5), lacking: [picture] };
     // u3 and u4 can't be read now; u2, on the drive, can.
     const real = fsp.lstat.bind(fsp);

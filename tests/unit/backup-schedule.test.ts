@@ -906,6 +906,7 @@ describe('automatic backups', () => {
     await t.backups.attach(t.session, 'o1');
     await t.backups.setFolder('o1', t.folder);
     await t.backups.setSchedule('o1', 24, 1);
+    archive.held = pictures(2);
     expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
     const complete = archive.writes[0]!.name;
     archive.lacking = pictures(2);
