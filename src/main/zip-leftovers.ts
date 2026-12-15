@@ -16,8 +16,6 @@ import { namesList } from './site-folder-update';
 const RECORD = 'zip-exports.json';
 /** The name this module gives a temporary archive: the record is never trusted to name anything else. */
 const TEMPORARY = /\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp$/;
-/** The most kept on the record, newest last: those in a folder that is away (an unplugged drive) wait for it. */
-const KEPT = 100;
 
 /** The archive about to be written couldn't be recorded, so it wasn't: one left behind could never be told from a file of the author's. */
 export class ZipNotRecorded extends Error {
@@ -67,8 +65,9 @@ export class ZipLeftovers {
       const at = folder ? join(folder, basename(tmp)) : tmp;
       const is = await remove(at);
       if (is === 'left') left.push(at);
-      // Not in `folder`, one made in another may still be there.
-      else if (is === 'removed' || (is === 'gone' && at === tmp)) gone.add(tmp);
+      // Missing, it is forgotten only by an export into the folder it was made in: elsewhere it may still be there, and
+      // at launch an unmounted drive can look like an empty folder.
+      else if (is === 'removed' || (is === 'gone' && folder && at === tmp)) gone.add(tmp);
     }
     // A record that can't be saved now names files already gone: the next look forgets them.
     if (gone.size) await this.serial(async () => this.save((await this.read()).filter((t) => !gone.has(t)))).catch(() => undefined);
@@ -92,7 +91,7 @@ export class ZipLeftovers {
   }
 
   private async save(paths: string[]): Promise<void> {
-    await atomicWrite(join(this.userData(), RECORD), `${JSON.stringify(paths.slice(-KEPT), null, 2)}\n`, { mode: 0o600 });
+    await atomicWrite(join(this.userData(), RECORD), `${JSON.stringify(paths, null, 2)}\n`, { mode: 0o600 });
   }
 
   /** Changes to the record one at a time, so two exports never lose each other's. */

@@ -1383,8 +1383,10 @@ export class ExportCoordinator {
       await markHandover(folder);
       // Written once everything has looked over the copy: what was asked for goes out as the snapshot holds it.
       const included = privateNotes ? await writeExportedNotes(folder, snap.state, privateNotes) : null;
+      const said = notes.length;
       const problem = await this.publish(s, folder, dest, format, warn, `${slugify(snap.state.site.name) || 'website'}-source`);
-      if (problem) return { ok: false, message: problem, warnings: [] };
+      // Of what was noted, only what putting it in place said (a copy left in the folder) is true of one that failed.
+      if (problem) return { ok: false, message: problem, warnings: notes.slice(said).map((n) => n.message) };
       this.context.allowReveal(dest);
       await this.notePublished(s, live, warn, undefined, snap.day);
       await this.listExported(s, snap.milestone, warn);

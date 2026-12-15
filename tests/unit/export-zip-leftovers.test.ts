@@ -145,12 +145,24 @@ describe('an editable project ZIP export the app was killed during', () => {
         path === join(out, left) ? Promise.reject(Object.assign(new Error('in use'), { code: 'EPERM' })) : rm(path, o)
       );
     const r = await c.exportSourceTo(zip, 'zip');
-    spy.mockRestore();
     expect(r, r.message).toMatchObject({ ok: true });
     expect(r.warnings.filter((w) => w.includes(left))).toEqual([
       `An earlier ZIP export stopped part way and left a temporary copy beside the ZIP file that SiteOrigin Studio couldn’t remove, which may hold earlier drafts: ${left}. Delete it before handing over or syncing the folder.`
     ]);
     expect(record()).toEqual([join(out, left)]);
+    // One that fails says so too.
+    const rename = fsp.rename.bind(fsp);
+    const refused = vi
+      .spyOn(fsp, 'rename')
+      .mockImplementation(async (from, to) =>
+        to === zip ? Promise.reject(Object.assign(new Error('refused'), { code: 'EACCES' })) : rename(from, to)
+      );
+    const failed = await c.exportSourceTo(zip, 'zip');
+    spy.mockRestore();
+    refused.mockRestore();
+    expect(failed.ok).toBe(false);
+    expect(failed.warnings).toHaveLength(1);
+    expect(failed.warnings[0]).toContain(left);
     expect((await c.exportSourceTo(zip, 'zip')).warnings.join('\n')).not.toContain(left);
     expect(readdirSync(out)).toEqual(['editable.zip']);
   });
@@ -174,8 +186,17 @@ describe('an editable project ZIP export the app was killed during', () => {
     await (await ProjectSession.create(dir, createStarterState('business', 'Handoff', false))).close();
     const c = await openProject(dir);
     const out = temp('out');
-    mkdirSync(join(env.userData, 'zip-exports.json'));
+    // The record reads, and can't be saved.
+    const rename = fsp.rename.bind(fsp);
+    const spy = vi
+      .spyOn(fsp, 'rename')
+      .mockImplementation(async (from, to) =>
+        to === join(env.userData, 'zip-exports.json')
+          ? Promise.reject(Object.assign(new Error('disk full'), { code: 'ENOSPC' }))
+          : rename(from, to)
+      );
     const r = await c.exportSourceTo(join(out, 'editable.zip'), 'zip');
+    spy.mockRestore();
     expect(r).toMatchObject({ ok: false, message: new ZipNotRecorded().message });
     expect(readdirSync(out)).toEqual([]);
   });
@@ -209,6 +230,10 @@ describe('the record of temporary archives', () => {
     const run = nextRun();
     expect(await run.clear()).toEqual([]);
     expect(await run.clear(temp('elsewhere'))).toEqual([]);
+    expect(record()).toHaveLength(1);
+    // An empty folder where a drive was mounted says nothing of what the drive holds.
+    mkdirSync(out);
+    expect(await run.clear()).toEqual([]);
     expect(record()).toHaveLength(1);
     expect(temporary(moved)).toHaveLength(1);
     expect(await run.clear(moved)).toEqual([]);
@@ -248,11 +273,14 @@ describe('the record of temporary archives', () => {
     const starting = run.clear();
     await asked;
     const other = join(temp('other'), 'b.zip');
-    expect(await run.during(other, async () => 'exported')).toBe('exported');
-    expect(await run.clear(join(other, '..'))).toEqual([]);
+    let second = '';
+    expect(await run.during(other, async (tmp) => ((second = tmp), 'exported'))).toBe('exported');
     answer();
     expect(await starting).toEqual([]);
     expect(existsSync(left)).toBe(false);
+    // What was recorded while the drive was waited for stays.
+    expect(record()).toEqual([second]);
+    expect(await run.clear(join(other, '..'))).toEqual([]);
     expect(record()).toEqual([]);
   });
 });
