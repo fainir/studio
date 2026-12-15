@@ -1173,7 +1173,7 @@ describe('the records of every project’s backups', () => {
       failure: null,
       pruneProblem: null,
       pending: true,
-      files: [{ folder: '/Volumes/Backup', name: 'a.zip', size: 1, mtime: 1, sha256: 'ab', at: 1 }]
+      files: [{ folder: '/Volumes/Backup', name: 'a.zip', size: 1, mtime: 1, sha256: 'ab', at: 1, held: [] }]
     };
     const store = new BackupStore(() => file);
     const here = [backupKey('p123', '/sites/storefront'), backupKey('p999', '/sites/storefront')];
