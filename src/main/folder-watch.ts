@@ -256,9 +256,8 @@ class TreeWatch extends EventEmitter implements FolderWatch {
       if (this.closed || this.shared !== watcher) return;
       const name = file === null ? null : String(file);
       // A name outside the tree (Windows tells of the watched folder going by its full path) is about the folder itself.
-      if (name === null || isAbsolute(name) || name === '') return this.tell(this.root, event, null);
-      const path = join(this.root, name);
-      this.tell(dirname(path), event, basename(path));
+      if (name === null || isAbsolute(name) || name === '') return this.tell(this.root, event);
+      this.tell(join(this.root, name), event);
     });
     // As the watch of the folder itself failing: its going, when it has gone, and otherwise the end of the watch.
     watcher.on('error', (e) => {
@@ -271,8 +270,25 @@ class TreeWatch extends EventEmitter implements FolderWatch {
     return watcher;
   }
 
-  /** The shared watch told of a change in `dir`: it reaches the folder as its own watch's would. */
-  private tell(dir: string, event: string, name: string | null) {
+  /**
+   * The shared watch told of a change at `path` (the root: something in the tree, not said what). It reaches the
+   * folder it is in as that folder's own watch would tell of it. In a folder not watched yet (the first read has not
+   * come to it, or it is new) the change itself is reported at once, as no folder's own watch could, and the watched
+   * folder above it looks at the folder on the way to it.
+   */
+  private tell(path: string, event: string) {
+    if (path === this.root) return this.onFolderEvent(this.root, event, null);
+    let dir = dirname(path);
+    let name = basename(path);
+    while (dir !== this.root && !this.folders.has(dir)) {
+      name = basename(dir);
+      dir = dirname(dir);
+    }
+    if (dir !== dirname(path)) this.report(event, path);
+    if (!this.closed) this.onFolderEvent(dir, event, name);
+  }
+
+  private onFolderEvent(dir: string, event: string, name: string | null) {
     const folder = this.folders.get(dir);
     if (!folder) return;
     const { watcher } = folder;

@@ -1188,13 +1188,39 @@ describe('a tree told of changes by one shared watch (#6517)', { timeout: 30_000
     expect(errors).toEqual([]);
   });
 
-  it.skipIf(process.platform === 'win32')('reports changes in nested folders through the real shared watch', async () => {
+  it('reports a change in a folder the first read has not come to yet, and looks at that folder', async () => {
+    const dir = temp();
+    mkdirSync(join(dir, 'a', 'b'), { recursive: true });
+    const made = sharedWatches();
+    const read = holdRead((path) => path === dir);
+    const { events, errors } = start(dir, { tree: true, shared: true });
+    await read.held;
+    // Made and gone again before the read comes to its folder: only the shared watch can tell of it.
+    writeFileSync(join(dir, 'a', 'b', 'brief.txt'), '');
+    made[0].watch.emit('change', 'rename', join('a', 'b', 'brief.txt'));
+    rmSync(join(dir, 'a', 'b', 'brief.txt'));
+    expect(events).toContain(join('a', 'b', 'brief.txt'));
+    read.release();
+    // The folder on the way to it is looked at by the watched folder above it, so a file put there is followed.
+    writeFileSync(join(dir, 'a', 'b', 'later.txt'), 'later');
+    await vi.waitFor(() => expect(events).toContain(join('a', 'b', 'later.txt')), { timeout: 5000 });
+    expect(made).toHaveLength(1);
+    expect(errors).toEqual([]);
+  });
+
+  it.runIf(process.platform === 'darwin')('reports changes in nested folders through the real shared watch', async () => {
     const dir = temp();
     mkdirSync(join(dir, 'a', 'b'), { recursive: true });
     const { events, errors, ready } = start(dir, { tree: true, shared: true });
     await ready;
-    await untilWatching(dir, events);
-    await reported(events, dir, join('a', 'b', 'page.json'));
-    expect(errors).toEqual([]);
+    // The poll's first read of a changed folder is held from now on, so only the shared watch can report.
+    const read = holdRead(() => true);
+    try {
+      await untilWatching(dir, events);
+      await reported(events, dir, join('a', 'b', 'page.json'));
+      expect(errors).toEqual([]);
+    } finally {
+      read.release();
+    }
   });
 });
