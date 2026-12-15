@@ -71,7 +71,8 @@ function located(f: ContentField): Located {
     label: clip(f.label, 120)
   };
   if (f.alt) out.altText = true;
-  if (f.sharedPages) out.sharedPages = f.sharedPages;
+  if (f.sharedPages !== undefined) out.sharedPages = f.sharedPages;
+  if (f.sharedCollections?.length) out.sharedCollections = f.sharedCollections;
   if (f.setting) return { ...out, setting: f.setting };
   if (f.entry)
     return {

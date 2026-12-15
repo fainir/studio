@@ -25,7 +25,7 @@ import {
 import { Facts, Modal, openSection } from '../components/ui';
 import { BlockedNote, BlockedStatus, projectBlock, type Blocked } from '../components/BlockedNote';
 import { api, commitOps, getState, setState, toast, trackHistory, undoAction, undoAvailable, useStore, type PostTextAt } from '../store';
-import { pageOutOfSight, selectPage } from '../lib/actions';
+import { openLayout, pageOutOfSight, selectPage } from '../lib/actions';
 import { openEditorDestination, openEntryField } from '../lib/open-destination';
 import { copyEditableTablesOf, copyEditing, copyGrant } from '../lib/copy-only';
 import { guestReaches, guestReachesOwner, remoteLeftTabs, viewRole } from '../lib/remote-session';
@@ -43,7 +43,7 @@ import {
   type ContentMatch
 } from '@shared/find-content';
 import type { SampleContactKind } from '@shared/sample-contact';
-import { pagesShowing } from '@shared/page-shell';
+import { pagesShowing, shellCollections, shellReachWords } from '@shared/page-shell';
 import { refKey, type ElementRef } from '@shared/types';
 import { Tooltip } from '../components/Tooltip';
 import { findSiteContent, type SiteFind } from '../lib/project-worker/queries/find-content';
@@ -110,7 +110,14 @@ export function openContentMatch(field: ContentField, text?: PostTextAt): Promis
   const target = contentTarget(state, field, s.pageId);
   if (!target) return toast('That content is no longer on the site.', 'error');
   if (s.modal) setState({ modal: null });
-  if (pageOutOfSight(s, target.pageId)) selectPage(target.pageId);
+  if (target.layout) {
+    // A shared part only a collection's pages show opens on that collection's layout (#6351).
+    const { collectionId } = target.layout;
+    if (s.templateMode?.collectionId !== collectionId || s.templateMode.archive) {
+      openLayout(collectionId);
+      if (getState().templateMode?.collectionId !== collectionId) return;
+    }
+  } else if (target.pageId && pageOutOfSight(s, target.pageId)) selectPage(target.pageId);
   setState({ mode: 'edit', selection: target.selection, rightTab: 'inspect', dockOpen: true });
   // Content may have been closed: open it once the new selection's inspector is there (and again, in case it was late).
   // A copy editor's Inspector is its own, with one Content section for whatever it selects.
@@ -230,7 +237,7 @@ function reach(f: ContentField): string {
   if (f.owner.kind === 'template') return 'Every entry’s page';
   if (f.owner.kind === 'archive') return 'Index and category pages';
   if (f.sharedPages === undefined) return 'This page only';
-  return `Shared ${f.owner.id} on ${f.sharedPages} page${f.sharedPages === 1 ? '' : 's'}`;
+  return `Shared ${f.owner.id} on ${shellReachWords(f.sharedPages, f.sharedCollections)}`;
 }
 
 interface MatchGroup {
@@ -249,6 +256,8 @@ interface MatchGroup {
   shell?: string;
   /** For a shared part: how many pages show it. */
   pages?: number;
+  /** For a shared part: the collections whose pages show it too. */
+  collections?: string[];
   matches: ContentMatch[];
 }
 
@@ -267,7 +276,7 @@ function groupsOf(matches: ContentMatch[]): MatchGroup[] {
       author: m.field.setting?.kind === 'author',
       site: m.field.owner.kind === 'site' && m.field.setting?.kind !== 'author',
       layout: m.field.owner.kind === 'template' || m.field.owner.kind === 'archive',
-      ...(shared ? { shell: m.field.owner.id, pages: m.field.sharedPages } : {}),
+      ...(shared ? { shell: m.field.owner.id, pages: m.field.sharedPages, collections: m.field.sharedCollections ?? [] } : {}),
       matches: []
     };
     g.matches.push(m);
@@ -297,7 +306,7 @@ function placesText(groups: MatchGroup[], withReach = false, samePages = false, 
   const authors = groups.filter((g) => g.author).length;
   const site = groups.some((g) => g.site);
   const shared = groups.filter((g) => g.shared);
-  const reachOf = (g: MatchGroup) => (withReach ? ` (shown on ${plural(g.pages ?? 0, 'page')})` : '');
+  const reachOf = (g: MatchGroup) => (withReach ? ` (shown on ${shellReachWords(g.pages ?? 0, g.collections)})` : '');
   // The header and footer read as one place only when they show on the same pages.
   const sharedPlaces =
     shared.length === 2 && samePages
@@ -619,12 +628,9 @@ export function FindReplaceModal({
     () =>
       state
         ? {
-            header: pagesShowing(state, 'header')
-              .map((p) => p.id)
-              .join(),
-            footer: pagesShowing(state, 'footer')
-              .map((p) => p.id)
-              .join()
+            // A collection's pages show both parts (#6351): a choice made for them holds only while they still do.
+            header: [...pagesShowing(state, 'header').map((p) => p.id), ...shellCollections(state, 'header').map((c) => c.id)].join(),
+            footer: [...pagesShowing(state, 'footer').map((p) => p.id), ...shellCollections(state, 'footer').map((c) => c.id)].join()
           }
         : { header: '', footer: '' },
     [state]
@@ -1182,8 +1188,8 @@ export function FindReplaceModal({
     <span className="find-foot-note find-foot-shared">
       {sharedChosen.length === 1 && sharedChosen[0].shell === 'footer' ? <PanelBottom aria-hidden /> : <PanelTop aria-hidden />}
       {sharedChosen.length === 2 && samePages
-        ? `Changes the shared header and footer on ${plural(sharedChosen[0].pages ?? 0, 'page')}.`
-        : `Changes ${sharedChosen.map((g) => `the shared ${g.shell} on ${plural(g.pages ?? 0, 'page')}`).join(' and ')}.`}
+        ? `Changes the shared header and footer on ${shellReachWords(sharedChosen[0].pages ?? 0, sharedChosen[0].collections)}.`
+        : `Changes ${sharedChosen.map((g) => `the shared ${g.shell} on ${shellReachWords(g.pages ?? 0, g.collections)}`).join(' and ')}.`}
     </span>
   ) : null;
   const footId = `${summaryId}-foot`;
