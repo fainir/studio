@@ -2149,7 +2149,7 @@ export const NEW_VERSION_JS = `/**
  *
  * As each move to another page starts, the website is asked which build it serves (SvelteKit's _app/version.json),
  * while the page loads. Once the answer is a newer build, the page the visitor is moving to loads whole, from the
- * website, as it would with a reload. A move within the page (a search or a filter rewriting its address) stays as
+ * website, as it would on a first visit. A move within the page (a search or a filter rewriting its address) stays as
  * it is, and so does every move while the answer has not come within a moment, or cannot come (offline): the next
  * move to another page asks again. The editor's preview, which runs Vite's development server, never asks.
  */
