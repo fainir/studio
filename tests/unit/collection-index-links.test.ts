@@ -192,6 +192,11 @@ describe('links to a collection index', () => {
     expect(() =>
       applyOperations(s, [{ type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: false } }])
     ).toThrow(`6 links go to the Posts index: ${all}. Point them elsewhere before turning the index off.`);
+    // Two posts of one title are two places, told apart by their slugs.
+    const twins = run(s, post('en_again', 'One', ['See [all posts](collection:posts).']));
+    expect(() =>
+      applyOperations(twins, [{ type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: false } }])
+    ).toThrow(/“all posts” in One \(Posts\) with the slug one, .*“all posts” in One \(Posts\) with the slug one-2[,.]/);
     // The collection's own layout holds it too, and is named with the rest.
     const inLayout = structuredClone(s);
     const layout = inLayout.collections.posts.settings.template!;
