@@ -20,7 +20,8 @@ export function useInterruptedUnpacks(): [InterruptedUnpack[], () => Promise<voi
     const read = ++reads.current;
     try {
       const list = await api.projects.interruptedUnpacks();
-      if (read === reads.current) setLeft(list);
+      // Anything but a list (a reply that carries none) leaves Welcome as it is.
+      if (read === reads.current && Array.isArray(list)) setLeft(list);
     } catch {
       // One that can't be read says nothing: Welcome stays as it is.
     }
