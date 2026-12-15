@@ -37,8 +37,8 @@ const NOT_PUBLICATIONS: ReadonlySet<string> = new Set([
   'mcp',
   'media'
 ]);
-/** Far longer than any of the embed codes is. */
-const MAX_PASTE = 4096;
+/** As much as a text setting holds, and far longer than any of the embed codes is. */
+const MAX_PASTE = 2000;
 
 /** The embed codes' elements, each with nothing but space inside it. */
 const ELEMENT = /^<(script|iframe)((?:\s+[a-z-]+(?:\s*=\s*(?:"[^"<>]*"|'[^'<>]*'))?)*)\s*>\s*<\/\1\s*>/i;
@@ -47,12 +47,15 @@ const LOADER = `${FORMS}v3/loader.js`;
 /** The scripts beside a framed form, which size it and note where the visitor came from: the form works without them. */
 const BESIDE: ReadonlySet<string> = new Set([`${FORMS}embed.js`, `${FORMS}attribution.js`]);
 
-/** An element's attributes by name, or undefined when one is there twice. */
+/**
+ * An element's attributes by name, or undefined when one is there twice, or makes it something other than the address
+ * it names: a frame's `srcdoc` shows in place of its `src`, and an `on…` handler is code of its own.
+ */
 function attributesOf(source: string): Map<string, string> | undefined {
   const found = new Map<string, string>();
   for (const m of source.matchAll(/([a-z-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'))?/gi)) {
     const name = m[1].toLowerCase();
-    if (found.has(name)) return undefined;
+    if (found.has(name) || name === 'srcdoc' || name.startsWith('on')) return undefined;
     found.set(name, (m[2] ?? m[3] ?? '').trim());
   }
   return found;

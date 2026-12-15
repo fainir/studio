@@ -164,6 +164,8 @@ describe('the Beehiiv connection', () => {
       LOADER_CODE.replace('subscribe-forms.beehiiv.com', 'subscribe-forms.beehiiv.com.evil.example'),
       ATTRIBUTION,
       `<iframe srcdoc="<script>alert(1)</script>"></iframe>`,
+      SLIM_CODE.replace('></iframe>', ' srcdoc="Win a prize"></iframe>'),
+      SLIM_CODE.replace('></iframe>', ' onload="alert(1)"></iframe>'),
       `${SLIM_CODE}<!--${'x'.repeat(5000)}-->`
     ]) {
       expect(problem(typed), typed).toBe(NEWSLETTER_PROVIDERS.get('beehiiv')!.settings[0].invalid);
