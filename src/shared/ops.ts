@@ -2566,6 +2566,9 @@ export const OPERATION_SCHEMAS = {
           script: 'Only for a self-hosted or proxied Swetrix: the script’s full address. "" for Swetrix’s own.',
           collector: 'Only for a self-hosted or proxied Swetrix: its log endpoint (apiURL). "" for Swetrix’s cloud.'
         }).describe('Swetrix (no cookies), in its cloud or self-hosted.'),
+        vemetric: integrationOp('vemetric', {
+          token: 'Vemetric project token (data-token), or its whole snippet.'
+        }).describe('Vemetric (no cookies).'),
         pinterestTag: integrationOp('pinterestTag', {
           tagId: 'Pinterest Tag ID, 13 digits ("2612345678901"), or its whole base code from Pinterest Ads Manager.'
         }).describe('Pinterest Tag: page visits and each form sent as a lead (sets cookies for advertising).'),

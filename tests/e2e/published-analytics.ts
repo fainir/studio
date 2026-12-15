@@ -74,6 +74,8 @@ import {
   PLAUSIBLE_HOST,
   SWETRIX_SCRIPT,
   UMAMI_HOST,
+  VEMETRIC_HUB,
+  VEMETRIC_SCRIPT,
   type IntegrationId
 } from '@shared/integrations';
 import { DRAWN_ICON_FILES } from '@shared/site-icons';
@@ -110,6 +112,7 @@ const SOURCES = {
   cabin: CABIN_SCRIPT,
   openpanel: OPENPANEL_SCRIPT,
   swetrix: SWETRIX_SCRIPT,
+  vemetric: VEMETRIC_SCRIPT,
   gtag: `${GTAG_SCRIPT}?id=${GA_ID}`,
   'gtag-history': `${GTAG_SCRIPT}?id=${HISTORY_STREAM}`
 } as const;
@@ -121,7 +124,7 @@ type Source = keyof typeof SOURCES;
  */
 type CoveredId = Extract<
   IntegrationId,
-  'fathom' | 'plausible' | 'umami' | 'cloudflare' | 'googleAnalytics' | 'ahrefs' | 'datafast' | 'cabin' | 'openpanel' | 'swetrix'
+  'fathom' | 'plausible' | 'umami' | 'cloudflare' | 'googleAnalytics' | 'ahrefs' | 'datafast' | 'cabin' | 'openpanel' | 'swetrix' | 'vemetric'
 >;
 
 /** Each service's settings on the site. */
@@ -135,7 +138,8 @@ const SETTINGS: Record<CoveredId, Record<string, string>> = {
   datafast: { websiteId: 'dfid_RiversideStudio', domain: HOST },
   cabin: {},
   openpanel: { clientId: '3f2a9c1e-7b4d-4e8a-9c2f-1a5d6e8b0c47' },
-  swetrix: { projectId: 'WvZCYTrOPzSK' }
+  swetrix: { projectId: 'WvZCYTrOPzSK' },
+  vemetric: { token: 'AbCdEf0123456789' }
 };
 /** Every service, or the one `--service=<id>` names. */
 const ONLY = process.argv.find((a) => a.startsWith('--service='))?.slice('--service='.length);
@@ -215,7 +219,7 @@ function site(service: CoveredId, consent: boolean): ProjectState {
 }
 
 /** The services whose events are walked, with the site's form and counted links. */
-const EVENTS = ['ahrefs', 'datafast', 'cabin', 'openpanel', 'swetrix'] as const;
+const EVENTS = ['ahrefs', 'datafast', 'cabin', 'openpanel', 'swetrix', 'vemetric'] as const;
 type EventsId = (typeof EVENTS)[number];
 
 /** Where the form on the site with events sends its messages. */
@@ -564,6 +568,23 @@ const SERVICE: Record<CoveredId, Service> = {
     titled: true,
     reloads: true,
     quiet: 2_000
+  },
+  vemetric: {
+    hosts: [new URL(VEMETRIC_SCRIPT).host, new URL(VEMETRIC_HUB).host],
+    script: SOURCES.vemetric,
+    // A pageview is an event named $$pageView, with the token in its headers; /l says the page was left.
+    pageviews: (request, url) => {
+      if (url.pathname !== '/e') return [];
+      const event = json(request);
+      return event.name === '$$pageView' ? [{ ...address(String(event.url)), id: String(request.headers().token) }] : [];
+    },
+    source: 'vemetric',
+    query: true,
+    anchors: true,
+    replaces: true,
+    titled: false,
+    reloads: true,
+    quiet: 2_000
   }
 };
 
@@ -579,7 +600,8 @@ const SITE_ID: Record<CoveredId, string> = {
   // Cabin is given no setting: it files a visit under the hostname of the address it reports.
   cabin: HOST,
   openpanel: SETTINGS.openpanel.clientId,
-  swetrix: SETTINGS.swetrix.projectId
+  swetrix: SETTINGS.swetrix.projectId,
+  vemetric: SETTINGS.vemetric.token
 };
 
 /** What a service records as a tab goes through a walk: every page it counts, in order. */
@@ -610,7 +632,7 @@ async function openSite(
     ...(service === 'datafast' ? { userAgent: VISITOR_AGENT } : {})
   });
   // Swetrix's counts nothing for an automated one either.
-  if (service === 'datafast' || service === 'swetrix')
+  if (service === 'datafast' || service === 'swetrix' || service === 'vemetric')
     await context.addInitScript("Object.defineProperty(Navigator.prototype, 'webdriver', { configurable: true, get: () => false });");
   context.setDefaultTimeout(15_000);
   // Plausible counts nothing in a browser driven by automation (navigator.webdriver) unless the page says so.
@@ -652,7 +674,11 @@ async function openSite(
         status: url.host.includes('umami') || service === 'openpanel' ? 200 : 204,
         contentType: 'application/json',
         // DataFast reports to another origin with XHR, which reads the answer.
-        headers: { 'access-control-allow-origin': '*' },
+        // Vemetric's XHR sends credentials, which a browser takes only from an answer naming the site.
+        headers:
+          service === 'vemetric'
+            ? { 'access-control-allow-origin': ORIGIN, 'access-control-allow-credentials': 'true' }
+            : { 'access-control-allow-origin': '*' },
         body: url.host.includes('umami') ? '{}' : ''
       });
     }
@@ -813,7 +839,7 @@ async function see(walk: Walk, shown: Shown): Promise<void> {
 async function finish(walk: Walk): Promise<void> {
   await settled(walk.tab, walk.ledger, expected(walk.service, walk.steps).length);
   compare(walk, 'at the end');
-  if (walk.service === 'datafast')
+  if (walk.service === 'datafast' || walk.service === 'vemetric')
     assert.deepEqual(await walk.tab.context().cookies(), [], `${walk.service}, ${walk.name}: its cookieless script sets no cookies`);
   step(`${walk.service}, ${walk.name}: ${walk.ledger.pageviews.length} pageviews, as expected`);
 }
@@ -1169,6 +1195,92 @@ async function namedEventsWalk(
 }
 
 /**
+ * What Vemetric's script records besides pages: each counted link and each message taken as one event of that name,
+ * beside its own record of a click off the site. On a site that asks, nothing before the visitor accepts, and nothing
+ * once they take it back, even while the reload that follows is held up by the page.
+ */
+async function vemetricEventsWalk(browser: Browser, root: string, scripts: Record<Source, Buffer>, consent: boolean): Promise<void> {
+  const when = consent ? 'events, asking for consent' : 'events';
+  const { context, tab, ledger, errors, start, form, link, fill, send, answered } = await openEvents(browser, root, 'vemetric', scripts);
+  /** Its events besides pageviews, once nothing more is on its way; a page's departure (/l) has no name. */
+  const events = async (count: number) => {
+    const recorded = () =>
+      ledger.reports.flatMap((e) => (typeof e.name === 'string' && e.name !== '$$pageView' ? [[e.name, e.customData]] : []));
+    const end = Date.now() + 20_000;
+    while (recorded().length < count && Date.now() < end) await tab.waitForTimeout(200);
+    await settled(tab, ledger, 0);
+    return recorded();
+  };
+  ledger.closed = consent;
+  start();
+  await tab.goto(`${ORIGIN}/`, { waitUntil: 'load' });
+  await tab.locator('form[data-keep-draft][novalidate]').waitFor();
+  await countedLinks(tab);
+  if (consent) {
+    await link('Book a table');
+    form.status = 200;
+    await fill();
+    await send();
+    await answered(1);
+    await settled(tab, ledger, 0);
+    assert.deepEqual(ledger.requests, [], `vemetric, ${when}: nothing of it before the visitor agrees`);
+    ledger.closed = false;
+    await tab.locator('[data-so-consent="accept"]').click();
+    form.messages = 0;
+  }
+  await counted(tab, ledger, 1);
+  assert.deepEqual(await events(0), [], `vemetric, ${when}: nothing from before the visitor agreed is sent once they do`);
+  await link('Book a table');
+  // Its own record of a click off the site and the author's event leave in the order their listeners were added.
+  assert.deepEqual(
+    (await events(2)).sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+    [
+      ['$$outboundLink', { href: 'https://away.test/book' }],
+      ['Book', { url: 'https://away.test/book' }]
+    ],
+    `vemetric, ${when}: a link to another site is one event and one outbound click`
+  );
+  await link('Our menu');
+  assert.deepEqual((await events(3)).slice(2), [['Menu', { url: `${ORIGIN}/menu.pdf` }]], `vemetric, ${when}: a counted file is one event`);
+  form.status = 500;
+  await fill();
+  await send();
+  await answered(1);
+  assert.equal((await events(3)).length, 3, `vemetric, ${when}: a message its service refuses is not recorded`);
+  form.status = 200;
+  await send();
+  await answered(2);
+  assert.deepEqual(
+    (await events(4)).slice(3),
+    [['Form submitted', { form: 'contact' }]],
+    `vemetric, ${when}: a message taken is recorded once`
+  );
+  assert.equal(ledger.pageviews.length, 1, `vemetric, ${when}: the page is counted once`);
+  if (consent) {
+    // The page holds its reload up, so Vemetric's script stays running with the visitor's yes taken back.
+    tab.on('dialog', (dialog) => void dialog.dismiss());
+    await tab.evaluate("addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = ''; })");
+    await mark(tab);
+    const before = ledger.requests.length;
+    await tab.locator('[data-so-consent="settings"]').first().click();
+    await tab.locator('[data-so-consent="reject"]:visible').click();
+    await link('Book a table');
+    await click(tab, '/about/');
+    await tab.goBack();
+    await tab.waitForURL(`${ORIGIN}/`);
+    // Its report of a page left (/l), sent when the page is hidden.
+    await tab.evaluate("dispatchEvent(new Event('pagehide'))");
+    await settled(tab, ledger, 0);
+    assert.equal(await marked(tab), true, 'the page stayed');
+    assert.deepEqual(ledger.requests.slice(before), [], `vemetric, ${when}: nothing once the visitor takes their yes back`);
+  }
+  assert.deepEqual(await context.cookies(), [], `vemetric, ${when}: no cookies`);
+  assert.deepEqual(errors, [], `vemetric, ${when}: no unexpected requests or page errors`);
+  step(`vemetric, ${when}: each recorded once`);
+  await context.close();
+}
+
+/**
  * What Ahrefs' script records besides pages, on Home with the theme's contact form: its own listeners are on the form
  * and the links before SvelteKit starts (its scripts are held back until then), the order in which it would count an
  * attempt to send as well as the message. Each link clicked and each message taken is recorded once; a message refused,
@@ -1402,6 +1514,12 @@ try {
   if (SERVICES.includes('swetrix')) {
     await attempt('swetrix, events', () => swetrixEventsWalk(browser, sites['swetrix-events-open'], scripts, false));
     await attempt('swetrix, events, asking for consent', () => swetrixEventsWalk(browser, sites['swetrix-events-consent'], scripts, true));
+  }
+  if (SERVICES.includes('vemetric')) {
+    await attempt('vemetric, events', () => vemetricEventsWalk(browser, sites['vemetric-events-open'], scripts, false));
+    await attempt('vemetric, events, asking for consent', () =>
+      vemetricEventsWalk(browser, sites['vemetric-events-consent'], scripts, true)
+    );
   }
   if (SERVICES.includes('ahrefs')) {
     await attempt('ahrefs, events', () => ahrefsEventsWalk(browser, sites['ahrefs-events-open'], scripts, false));

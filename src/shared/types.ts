@@ -2328,6 +2328,8 @@ export interface SiteIntegrations {
   openpanel?: { clientId: string; apiUrl?: string; script?: string };
   /** Swetrix, by project ID, with its script and collector addresses when the author serves their own. */
   swetrix?: { projectId: string; script?: string; collector?: string };
+  /** Vemetric, by the project's token (`data-token`). */
+  vemetric?: { token: string };
   /** Pirsch, by the identification code from its dashboard. */
   pirsch?: { code: string };
   /**
