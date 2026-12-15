@@ -469,6 +469,9 @@ function DateValue({
   const dayField = usePartialInput(schema.time);
   const timeField = usePartialInput(schema.time);
   const [needsDay, setNeedsDay] = useState(false);
+  // The day and the time write one value, so the store takes them as one control: a time changed just after the day,
+  // before the day's save is heard of, is built on that save, never held as a change made elsewhere (#6422).
+  const [oneValue] = useState(() => ({}));
   // What was last sent, until the saved value catches up: a time changed then a date changed before the first save is
   // heard of goes with that time, not the one still shown as saved.
   const latest = useRef(shown);
@@ -498,6 +501,7 @@ function DateValue({
       type="date"
       className={`input entry-date${day ? '' : ' empty'}`}
       inputRef={dayField.input}
+      shares={oneValue}
       onDirty={dayField.redrawn}
       value={day}
       ariaLabel={schema.time ? `${schema.label}: date` : schema.label}
@@ -528,6 +532,7 @@ function DateValue({
           type="time"
           className={`input entry-date${time ? '' : ' empty'}`}
           inputRef={timeField.input}
+          shares={oneValue}
           onDirty={timeField.redrawn}
           value={time}
           ariaLabel={`${schema.label}: time`}
