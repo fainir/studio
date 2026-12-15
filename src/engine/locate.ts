@@ -22,6 +22,7 @@ import { PAGE_STRUCTURED_TYPE_LABELS, inspectPageStructuredData } from '@shared/
 import { ENTRY_STRUCTURED_TYPE_LABELS, entryType } from '@shared/entry-structured-data';
 import { translationReview } from '@shared/translation-review';
 import { effectiveTokens } from './effective-tokens';
+import { unusedProps } from './unused-props';
 import { cellText, columnTitle, readTable, rowTitle as tableRowTitle } from './table';
 
 /** A content field of a placed component, named by IDs. */
@@ -133,6 +134,13 @@ export function locateField(state: ProjectState, target: FieldTarget, currentPag
   const groups = fieldsOf(def.properties, contentHiddenProps(state, def, node.props, node.variants, node.listSources));
   const group = groups.find((g) => g.items.some((i) => i.key === prop));
   const entry = group?.items.find((i) => i.key === prop);
+  // Kept for when the design shows it again (#6508): said, since the placement still holds a value for it.
+  if (!entry && unusedProps(state, def).includes(prop))
+    return {
+      ok: false,
+      message: `Nothing in the design of ${name} shows ${def.properties[prop].label}, so it has no field in its Content.`,
+      hint: 'Its value is kept. Show the property in the component’s design to bring the field back.'
+    };
   const keys = (gs: typeof groups) => gs.flatMap((g) => g.items.map((i) => i.key)).join(', ');
   if (!group || !entry) return { ok: false, message: `${name} has no such field in its Content.`, hint: `Its fields: ${keys(groups)}.` };
   // A property bound to something else (an entry's field in a layout, the design's own property, each item of a list)

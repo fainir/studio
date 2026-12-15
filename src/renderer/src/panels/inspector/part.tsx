@@ -8,6 +8,7 @@ import { findEntry } from '@shared/collections';
 import { usePanelHidden } from '../../lib/hideable';
 import { ownStatesOf, partStyleControls } from '@shared/styles';
 import { enclosingRepeatProp, itemLinkPairs, codeTakesOverrides, codeImportantProps, isHeaderMenuList } from '@engine/tree';
+import { unusedProps } from '@engine/unused-props';
 import { itemActionHidden, itemActionHiddenFields } from '@engine/item-actions';
 import { templateKindOf } from '@engine/storefront-templates';
 import { listEditLabel } from '../../lib/list-editor';
@@ -82,9 +83,10 @@ export function PartInspector({
   const r = resolveRef(state, selection);
   const def = r.def!;
   const inst = r.instance!;
-  // What the placement's property rules decide (#4531): a field one hides is left out here as in its Content.
+  // What the placement's property rules decide (#4531): a field one hides is left out here as in its Content, and so is
+  // one passed on to a component that no longer shows it (#6508).
   const ruled = placementRuleFields(def, inst);
-  const ruleHidden = new Set(ruleHiddenProps(def, inst.props, inst.variants));
+  const leftOut = new Set([...ruleHiddenProps(def, inst.props, inst.variants), ...unusedProps(state, def)]);
   const node = r.node!;
   const nested = selection.instancePath.length > 1;
   const owner = selection.owner;
@@ -100,7 +102,7 @@ export function PartInspector({
   const pushB = (v: unknown, kind: string) => {
     if (!isBinding(v) || '$entry' in v) return;
     const b = '$prop' in v ? { prop: v.$prop, kind } : { item: v.$item, kind };
-    if (b.prop !== undefined && ruleHidden.has(b.prop)) return;
+    if (b.prop !== undefined && leftOut.has(b.prop)) return;
     const seen = bindings.find((x) => x.prop === b.prop && x.item === b.item);
     if (!seen) bindings.push(b);
     // One object can hold a button's label and its link: it is flagged where the link is.
@@ -266,7 +268,7 @@ export function PartInspector({
   const textField = node.kind === 'link' && isBinding(node.label) && '$item' in node.label ? node.label.$item : undefined;
   const linkField = node.kind === 'link' && isBinding(node.link) && '$item' in node.link ? node.link.$item : undefined;
   // A list a rule hides keeps its items, their repair and the way to it out of reach here, as Content does (#4531).
-  const listHidden = !!listProp && ruleHidden.has(listProp);
+  const listHidden = !!listProp && leftOut.has(listProp);
   const linkPair =
     !nested && listProp && !listHidden && textField && linkField
       ? itemLinkPairs(def, listProp).find((p) => p.text === textField && p.link === linkField)
