@@ -487,19 +487,26 @@ const NOT_CALLS = new Set(['if', 'while', 'for', 'switch', 'return', 'catch', 't
  */
 function tidyHandlers(source: string): (handler: string) => boolean {
   let script: string | undefined;
+  // Where the body of each function that takes nothing starts (-1 for a name declared twice), and every name assigned
+  // again: read once, so a source with many handlers is still scanned once.
+  const starts = new Map<string, number>();
+  const assigned = new Set<string>();
   const known = new Map<string, boolean>();
   const check = (name: string, seen: Set<string>): boolean => {
     if (seen.has(name)) return true;
     if (seen.size > 8) return false;
     seen.add(name);
-    script ??= [...source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)]
-      .map((m) => m[1])
-      .join('\n')
-      .replace(/\/\*[\s\S]*?\*\/|(?<![:'"`\\])\/\/[^\n]*/g, ' ');
-    const n = name.replace(/\$/g, '\\$');
-    const heads = [...script.matchAll(new RegExp(`(?<![\\w$.])function\\s+${n}\\s*\\(\\s*\\)\\s*\\{`, 'g'))];
-    if (heads.length !== 1 || new RegExp(`(?<![\\w$.])${n}\\s*(?:[-+*/|&?]{0,2})=(?![=>])`).test(script)) return false;
-    const start = heads[0].index + heads[0][0].length;
+    if (script === undefined) {
+      script = [...source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)]
+        .map((m) => m[1])
+        .join('\n')
+        .replace(/\/\*[\s\S]*?\*\/|(?<![:'"`\\])\/\/[^\n]*/g, ' ');
+      for (const m of script.matchAll(/(?<![\w$.])function\s+([\w$]+)\s*\(\s*\)\s*\{/g))
+        starts.set(m[1], starts.has(m[1]) ? -1 : m.index + m[0].length);
+      for (const m of script.matchAll(/(?<![\w$.])([\w$]+)\s*(?:[-+*/|&?]{0,2})=(?![=>])/g)) assigned.add(m[1]);
+    }
+    const start = starts.get(name) ?? -1;
+    if (start < 0 || assigned.has(name)) return false;
     let depth = 1;
     let i = start;
     for (; i < script.length && depth > 0; i++) {
@@ -513,8 +520,8 @@ function tidyHandlers(source: string): (handler: string) => boolean {
     const body = script.slice(start, i - 1);
     if (ELSEWHERE_WORDS.test(body)) return false;
     for (const m of body.matchAll(/(?<![\w$.?])([\w$.?]+)\s*\(/g)) {
-      if (NOT_CALLS.has(m[1])) continue;
-      if (!/^[A-Za-z_$][\w$]*$/.test(m[1]) || !check(m[1], seen)) return false;
+      const called = m[1].replace(/\?\.$/, '');
+      if (!NOT_CALLS.has(called) && !check(called, seen)) return false;
     }
     return true;
   };
@@ -522,7 +529,7 @@ function tidyHandlers(source: string): (handler: string) => boolean {
     const name = PROP_NAME.exec(handler)?.[1];
     if (!name) return false;
     let ok = known.get(name);
-    if (ok === undefined) known.set(name, (ok = known.size < 16 && check(name, new Set())));
+    if (ok === undefined) known.set(name, (ok = check(name, new Set())));
     return ok;
   };
 }

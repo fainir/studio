@@ -769,6 +769,11 @@ describe('contact details keep their link with the visible address or number', (
     for (const own of [`{#if a}${cruet}${named}{/if}`, `{#if a}${named}{#if b}${cruet}{/if}{/if}`])
       expect(propLinkPairs(code(own)), own).toEqual([]);
 
+    // However many other links, with handlers of their own, come first; and a call made only if there is something to call.
+    const others = Array.from({ length: 40 }, (_, i) => `<SoLink link={actionLink} onclick={go${i}}>x</SoLink>`).join('');
+    expect(propLinkPairs(code(others + cruet))).toEqual(pair);
+    expect(propLinkPairs(code(cruet.replace('onclick={chose}', 'onclick={go}'), '\n\tfunction go() { closeMenu?.(); }'))).toEqual(pair);
+
     // Placed on a page, the header warns while its words show one number and its link dials another, and not once they
     // agree, for a deliberate label, or for the same number written another way.
     for (const source of [cruet, purlin]) {
@@ -1165,6 +1170,7 @@ describe('contact links in the shipped theme', () => {
       )
     ).toEqual([]);
     // Markup made to be slow reads in one pass.
+    let run = 0;
     const spent = await cpuTime(() => {
       for (const lines of [
         [`<p title="${'<SoLink '.repeat(7000)}"></p>`],
@@ -1175,8 +1181,15 @@ describe('contact links in the shipped theme', () => {
         itemLinkPairs(code(lines), 'ways');
       // So do click handlers: one with a very long name in it, and very many of them.
       const click = (name: string) => `<SoLink link={way.link} onclick={${name}}>x</SoLink>`;
-      itemLinkPairs(code([`<script>function chose() { ${'a'.repeat(78_000)} }</script>${click('chose')}`]), 'ways');
-      itemLinkPairs(code([Array.from({ length: 1500 }, (_, i) => click(`go${i}`)).join('')]), 'ways');
+      run++; // A source of its own each run, as the links of one already read are kept.
+      itemLinkPairs(code([`<script>/* ${run} */ function chose() { ${'a'.repeat(78_000)} }</script>${click('chose')}`]), 'ways');
+      const many = Array.from({ length: 1000 }, (_, i) => i);
+      itemLinkPairs(
+        code([
+          `<script>/* ${run} */ ${many.map((i) => `function go${i}() {}`).join('\n')}</script>${many.map((i) => click(`go${i}`)).join('')}`
+        ]),
+        'ways'
+      );
     });
     expect(spent).toBeLessThan(300);
   });
