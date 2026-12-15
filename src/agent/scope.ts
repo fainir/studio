@@ -625,6 +625,7 @@ export const OP_REACH: Record<OperationType, OpReach> = {
   'health.setRule': 'wider',
   'wordpressMigration.record': 'wider',
   'wordpressMigration.manage': 'wider',
+  'wordpressMigration.resolve': 'wider',
   'task.add': 'wider',
   'task.update': 'wider',
   'task.setDone': 'wider',

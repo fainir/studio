@@ -226,6 +226,14 @@ export const OPERATION_POLICY: Record<EditOperation['type'], OperationPolicy> = 
     pageRun: 'none',
     layoutRun: 'none'
   },
+  'wordpressMigration.resolve': {
+    domain: 'project',
+    kind: 'content',
+    pageOrder: 'never',
+    locks: 'guarded',
+    pageRun: 'none',
+    layoutRun: 'none'
+  },
   'author.create': { domain: 'site', kind: 'structural', pageOrder: 'never', locks: 'guarded', pageRun: 'none', layoutRun: 'none' },
   'author.update': { domain: 'site', kind: 'structural', pageOrder: 'never', locks: 'guarded', pageRun: 'none', layoutRun: 'none' },
   'author.remove': { domain: 'site', kind: 'structural', pageOrder: 'never', locks: 'guarded', pageRun: 'none', layoutRun: 'none' },

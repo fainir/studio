@@ -504,6 +504,7 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return authorOp(state, op);
     case 'wordpressMigration.record':
     case 'wordpressMigration.manage':
+    case 'wordpressMigration.resolve':
       return wordpressMigrationOp(state, op);
     case 'storefront.customize':
       return storefrontCustomize(state, op);

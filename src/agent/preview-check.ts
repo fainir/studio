@@ -152,6 +152,7 @@ const LOOK: Record<OperationType, Look> = {
   'health.setRule': 'none',
   'wordpressMigration.record': 'none',
   'wordpressMigration.manage': 'none',
+  'wordpressMigration.resolve': 'none',
   'task.add': 'none',
   'task.update': 'none',
   'task.setDone': 'none',

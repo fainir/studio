@@ -21,6 +21,8 @@ import {
   WORDPRESS_MIGRATION_ITEM,
   WORDPRESS_MIGRATION_URL,
   WORDPRESS_SEO_FIELDS,
+  latestMigrationItems,
+  migrationItemId,
   type MigrationItemTarget,
   type MigrationMediaReason,
   type WordpressMigrationBatch,
@@ -93,6 +95,8 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
   const left = new Set(addressesLeft(input.before).flatMap((r) => ('pageId' in r && r.pageId ? [`${r.from}\n${r.pageId}`] : [])));
   const mediaByKey = new Map(plan.media.map((m) => [m.key, m]));
   const refused = [...input.refused];
+  // What the project's earlier imports of these items could not bring.
+  const earlier = latestMigrationItems(input.before.wordpressMigration);
 
   /** An item's title as it came, clipped as a reason is: what names it once the project no longer has it (#6100). */
   const titled = (p: PlannedPost | PlannedPage): { title?: string } => {
@@ -275,7 +279,19 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
           const m = mediaByKey.get(k);
           miss(m?.ref ?? k, 'refused', !!m?.file);
         }
-    const shortcodes = [...new Set(p.migration?.shortcodes ?? [])].filter((s) => s.length <= 80).slice(0, MAX_MIGRATION_SHORTCODES);
+    const removed = new Set(p.migration?.shortcodes ?? []);
+    // Updating a page already here rewrites its text alone: its pictures and the sections its widgets filled stay, and
+    // are not looked at again. So what an earlier import could not bring of it is still to be put right, unless the
+    // author has said it was (#5797).
+    if (target.kind === 'page' && p.existing) {
+      const was = earlier.get(migrationItemId(plan.source.siteKey, { key: p.key, target }))?.item;
+      // A picture and a file can be the same address: only the one that came is no longer missing.
+      const id = (m: { ref: string; file?: true }) => `${m.file ? 1 : 0}\n${m.ref}`;
+      const came = new Set([...media].flatMap((k) => (input.assetIds.has(k) && mediaByKey.has(k) ? [id(mediaByKey.get(k)!)] : [])));
+      if (!was?.resolved?.includes('missing')) for (const m of was?.missing ?? []) if (!came.has(id(m))) miss(m.ref, m.reason, !!m.file);
+      if (!was?.resolved?.includes('shortcodes')) for (const s of was?.shortcodes ?? []) removed.add(s);
+    }
+    const shortcodes = [...removed].filter((s) => s.length <= 80).slice(0, MAX_MIGRATION_SHORTCODES);
     return {
       key: p.key,
       target,

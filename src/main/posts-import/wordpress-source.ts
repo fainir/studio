@@ -32,7 +32,7 @@ import {
   type SoPart,
   type SoPicture
 } from './siteorigin';
-import { ELEMENTOR, elementorDevices, elementorParts, elementorWidgetName } from './elementor';
+import { ELEMENTOR, elementorDevices, elementorParts, elementorWidgetName, leftOutShortcode } from './elementor';
 import { layoutCopyDiffers } from './layout-copy';
 import { BLOCK_EDITOR, gutenbergParts, gutenbergSections, postListCount, withoutListMessages } from './gutenberg';
 import { MediaTable } from './media';
@@ -1389,6 +1389,8 @@ export async function wordpressSource(
     // The synced patterns it uses that could not be brought where it shows them (#6160).
     const layoutNotes: string[] = [...(patternNotes.get(item) ?? [])];
     let hides = false;
+    // The shortcodes its widgets lost, which the notes tell of as theirs or not at all, for the migration record (#5797).
+    const widgetShortcodes = new Set<string>();
     // Its lists of the site's posts that came as Posts sections.
     let listed = 0;
     // A layout a page builder keeps apart from its text shows in the text's place only while the site runs the builder
@@ -1550,6 +1552,8 @@ export async function wordpressSource(
               // Its players are named once, as this whole reading of it finds them (#6193): its sections keep each as
               // links too, or leave it out, and the plan may bring this text in their place.
               report.players.audio += aside.players.audio;
+              // Its heading loses a shortcode without a word, as its section reads it.
+              for (const n of aside.shortcodes) widgetShortcodes.add(n);
               report.players.video += aside.players.video;
               report.players.posters += aside.players.posters;
               for (const t of aside.tracks) if (!report.tracks.includes(t) && report.tracks.length < 20) report.tracks.push(t);
@@ -1589,6 +1593,10 @@ export async function wordpressSource(
           );
         // What the layout's reader says of how it brought it (#6168).
         layoutNotes.push(...parts.flatMap((p) => ('widgets' in p ? (p.notes ?? []) : [])));
+        for (const n of unsupportedWidgets(parts)) {
+          const tag = leftOutShortcode(n);
+          if (tag) widgetShortcodes.add(tag);
+        }
         const unsupported = unsupportedWidgets(parts).map((n) => `“${builder === ELEMENTOR ? elementorWidgetName(n) : widgetName(n)}”`);
         if (unsupported.length)
           layoutNotes.push(
@@ -1632,7 +1640,7 @@ export async function wordpressSource(
       ...(differs ? { draftReason: `its text and its ${builder} layout differ` } : {}),
       ...(widgets.length ? { widgets, ...(builder !== 'Page Builder' ? { builder } : {}) } : {}),
       ...(galleryHeadings.length ? { galleryHeadings } : {}),
-      shortcodes: [...report.shortcodes],
+      shortcodes: [...new Set([...report.shortcodes, ...widgetShortcodes])],
       notes: [...reportNotes(report), ...links.list(), ...layoutNotes, ...recipe.notes],
       ...(hides ? { hides: true as const } : {})
     };

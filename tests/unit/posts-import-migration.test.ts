@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
-import { WORDPRESS_MIGRATION_BATCH } from '@shared/wordpress-migration';
+import { WORDPRESS_MIGRATION_BATCH, type WordpressMigrationBatch } from '@shared/wordpress-migration';
 import { createStarterState } from '@catalogue/starters';
 import { migrationBatch } from '../../src/main/posts-import/wordpress-migration';
 import type { PlannedPage, PlannedPost, PostImportPlan } from '../../src/main/posts-import/plan';
@@ -145,6 +145,62 @@ describe('the batch a WordPress import records (#5770)', () => {
         missing: [{ ref: 'attachment:999', reason: 'missing' }]
       }
     ]);
+  });
+
+  it('carries on what a page already here still lacks, which updating its text does not look for (#5797)', () => {
+    const state = before();
+    const target = { kind: 'page' as const, pageId: 'p_about' };
+    const lost = {
+      shortcodes: ['gallery'],
+      missing: [
+        { ref: 'kiln.jpg', reason: 'download-failed' as const },
+        { ref: 'prices.pdf', reason: 'missing' as const, file: true as const }
+      ]
+    };
+    const recorded = (...batches: WordpressMigrationBatch[]): ProjectState => ({
+      ...state,
+      wordpressMigration: { schemaVersion: 1, batches }
+    });
+    const first = (over: object = {}, site = 'https://old.example'): WordpressMigrationBatch => ({
+      id: 'wm_first111',
+      importedAt: '2026-11-01T10:00:00.000Z',
+      site,
+      items: [{ key: 'wp:2', target, seo: {}, ...lost, ...over }],
+      urls: []
+    });
+    const updated = page({ existing: { draft: false } as PlannedPage['existing'], migration: { shortcodes: ['map'] } });
+    const items = (p: PlannedPage, s: ProjectState) => batchOf(plan([], [p]), s)!.items;
+    const bare = { key: 'wp:2', target, seo: {} };
+    // A widget's section keeps what it lacked: the update says nothing of it, nor does the one after.
+    const second = batchOf(plan([], [updated]), recorded(first()))!;
+    expect(second.items).toEqual([{ ...bare, shortcodes: ['map', 'gallery'], missing: lost.missing }]);
+    expect(items(updated, recorded(first(), { ...second, id: 'wm_second22' }))).toEqual(second.items);
+    // What its author put right stays so, each apart; and another site's page is another page.
+    expect(items(updated, recorded(first({ resolved: ['missing'] })))).toEqual([{ ...bare, shortcodes: ['map', 'gallery'] }]);
+    expect(items(updated, recorded(first({ resolved: ['shortcodes'] })))).toEqual([
+      { ...bare, shortcodes: ['map'], missing: lost.missing }
+    ]);
+    expect(items(updated, recorded(first({}, 'https://other.example')))).toEqual([{ ...bare, shortcodes: ['map'] }]);
+    // A file that came this time is no longer missing, and as many shortcodes as both imports lost are kept.
+    const linked = page({
+      existing: { draft: false } as PlannedPage['existing'],
+      sections: [[{ type: 'p', spans: [{ text: 'Prices', link: { type: 'document', target: 'm_pdf' } }] }]] as PlannedPage['sections'],
+      migration: { shortcodes: Array.from({ length: 20 }, (_, i) => `new${i}`) }
+    });
+    const brought = migrationBatch({
+      id: 'wm_test1234',
+      importedAt: '2026-12-01T10:00:00.000Z',
+      plan: plan([], [linked], { media: [{ key: 'm_pdf', ref: 'prices.pdf', file: true }] as unknown as PostImportPlan['media'] }),
+      reviewed: plan([], [linked]),
+      assetIds: new Map([['m_pdf', 'as_pdf']]),
+      refused: [],
+      // The same address was a picture it could not be shared with: the file that came is not that.
+      before: recorded(first({ missing: [...lost.missing, { ref: 'prices.pdf', reason: 'missing' }] }))
+    })!.items[0];
+    expect(brought.missing).toEqual([lost.missing[0], { ref: 'prices.pdf', reason: 'missing' }]);
+    expect(brought.shortcodes).toHaveLength(21);
+    // Made anew, it is looked through whole.
+    expect(items(page({}), recorded(first()))).toEqual([bare]);
   });
 
   it('keeps a row for each spelling the old site had, capitals included, and one for a repeat (#6120)', () => {

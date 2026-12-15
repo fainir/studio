@@ -203,7 +203,10 @@ export function entryPickerLabel(
 }
 
 /** The entry with this ID, wherever it is, with the collection that holds it. */
-export function findEntry(state: ProjectState, entryId: string): { collection: Collection; entry: EntryDoc } | undefined {
+export function findEntry(
+  state: Pick<ProjectState, 'collections'>,
+  entryId: string
+): { collection: Collection; entry: EntryDoc } | undefined {
   for (const collection of Object.values(state.collections ?? {})) {
     if (Object.hasOwn(collection.entries, entryId)) return { collection, entry: collection.entries[entryId] };
   }

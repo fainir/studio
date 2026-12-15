@@ -98,6 +98,7 @@ import { comparePackVersions } from '@catalogue/pack';
 import { CatalogueReleaseActions, CatalogueReleaseProblem, useCatalogueRelease } from '../../components/ThemeReleaseNotice';
 import { TurnedOffRules } from './HealthRules';
 import { UnusedStyles } from './UnusedStyles';
+import { CLEANUP_ROWS, useMigrationCleanup } from './MigrationCleanup';
 import { useMigrationParity, WordpressMigration } from './WordpressMigration';
 import { migrationSeo } from '../../lib/migration-seo';
 import { contentModeOn } from '@shared/content-mode';
@@ -351,6 +352,9 @@ export function HealthModal() {
   const projectState = snap?.state;
   // How the addresses a WordPress import found fare on the website now (#5783): none for any other project.
   const migration = useMigrationParity(projectState ?? null);
+  // And what the import could not bring of its posts and pages, done and to do (#5797).
+  const cleanup = useMigrationCleanup(projectState ?? null);
+  const cleanupDue = cleanup.filter((r) => !r.resolved).length;
   // Its sections from another release of a first-party theme than the one installed (#4997), which offer no copy editing
   // or outlines: those the theme update brings onto it, and those it can't. Read again whenever the themes are loaded.
   const packs = useStore((s) => s.packs);
@@ -584,6 +588,8 @@ export function HealthModal() {
     // Likewise an address given its redirect, its Add 301 redirect (#5795).
     !!migration,
     migration?.counts.unmapped ?? 0,
+    // An item marked resolved, or put back to do, leaves the list it was in.
+    cleanupDue,
     seoAudit?.ok ? seoAudit.findings.length : -1,
     // The last export's findings as the project's rules have them (#4553): one turned off takes its row with it.
     performance ? performance.report.findings.length + performance.report.pages.reduce((n, p) => n + p.findings.length, 0) : -1
@@ -953,10 +959,10 @@ export function HealthModal() {
   const perfDue = perfStale ? 0 : perfWarnings;
   // Something to look at before the website goes out, though nothing in the project is wrong: the SEO audit's warnings,
   // the starter's contact details, its sample content, the last export's performance warnings, and the old WordPress site's
-  // addresses that lead nowhere.
-  const unmapped = migration?.counts.unmapped ?? 0;
-  const beforePublishing = seoDue.length > 0 || samples.length > 0 || reviewItems.length > 0 || perfDue > 0 || unmapped > 0;
-  const toCheck = [seoDue.length, samples.length, reviewItems.length, perfDue, unmapped].filter((n) => n > 0).length;
+  // addresses that lead nowhere, with what its import could not bring.
+  const migrationDue = (migration?.counts.unmapped ?? 0) + cleanupDue;
+  const beforePublishing = seoDue.length > 0 || samples.length > 0 || reviewItems.length > 0 || perfDue > 0 || migrationDue > 0;
+  const toCheck = [seoDue.length, samples.length, reviewItems.length, perfDue, migrationDue].filter((n) => n > 0).length;
   const checkBelow = beforePublishing ? ` Check ${toCheck === 1 ? 'the list' : 'the lists'} below before you publish.` : '';
   // What visitors would meet that the starter put there (its contact details, its sample content, an empty Home page):
   // said in so many words, since nothing in the project is wrong but the website isn't ready for them yet.
@@ -1024,7 +1030,7 @@ export function HealthModal() {
           : 'Sample content',
       count: samples.length
     },
-    { key: 'wordpress-migration', label: 'WordPress migration', count: unmapped }
+    { key: 'wordpress-migration', label: 'WordPress migration', count: migrationDue }
   ].filter((j) => j.count !== 0);
   // A reference with no count (a report, the tools) is listed by name.
   const jumpsAfter: Array<{ key: string; label: string; count: number | null }> = [
@@ -1032,7 +1038,7 @@ export function HealthModal() {
     { key: 'seo', label: 'Search & AI notes', count: seoDue.length || seoFailed ? 0 : seoFindings.length },
     { key: 'notes', label: 'Notes', count: notes.length },
     { key: 'unused-styles', label: 'Unused styles', count: unusedTokens.length },
-    ...(migration && !unmapped ? [{ key: 'wordpress-migration', label: 'WordPress migration', count: null }] : []),
+    ...(migration && !migrationDue ? [{ key: 'wordpress-migration', label: 'WordPress migration', count: null }] : []),
     // The last export's report, when there is nothing in it to check now: out of date, or nothing over budget.
     ...(performance !== undefined && perfDue === 0
       ? [{ key: 'performance', label: perfStale ? 'Performance, last export' : 'Performance', count: perfWarnings || null }]
@@ -1922,10 +1928,16 @@ export function HealthModal() {
             parity={migration}
             seo={coverage}
             seoUpdating={!!seoReport && seoReport.state !== projectState}
+            cleanup={cleanup}
             readOnly={readOnly}
             focusOnOpen={atMigration}
             said={(text, undo) => setStatus(text, { undo })}
             settling={(at) => (settledAt.current = at === null ? null : { rows: 'migration-url:', at })}
+            // Focus carries on from the item that took the marked one's place, or goes back to the one its Undo returns.
+            leaving={(to) => {
+              const back = to?.back ? { back: { item: to.back, until: Date.now() + 3000 } } : {};
+              settledAt.current = to && { rows: CLEANUP_ROWS, at: to.at, ...back };
+            }}
           />
         )}
         {/* For information: after everything to fix or check before publishing. */}
