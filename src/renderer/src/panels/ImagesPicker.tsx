@@ -32,6 +32,7 @@ import { importImages } from '../lib/import-images';
 import { isRemoteShell } from '../lib/remote-session';
 import { StockPhotoDialog } from './StockPhotoDialog';
 import { GallerySequence } from './prop-editors/gallery-sequence';
+import type { ListItemNotes } from './prop-editors/shared';
 
 /** The key a library picture's preview is drawn under (filesKey), from what the snapshot says of its files. */
 export const missingKey = (snapshot: { missingAssets: MissingAssetFiles[] } | null | undefined, id: string) =>
@@ -123,8 +124,8 @@ export function ImagesPicker({
   seqSlot?: HTMLElement | null;
   /** How many images the gallery will have once the choice is added; null while nothing is chosen, and on close. */
   onTotal?: (total: number | null) => void;
-  /** What the list says of one of its rows under its name (its picture's own focus point), said on its tile too. */
-  noteOf?: (itemId: string) => string | undefined;
+  /** What the list says of one of its rows under its name (its picture's own focus point, where it is hidden), said on its tile too. */
+  noteOf?: (itemId: string) => ListItemNotes | undefined;
 }) {
   const runtime = useStore((s) => s.runtime);
   const snapshot = useStore((s) => s.snapshot);
@@ -162,11 +163,13 @@ export function ImagesPicker({
   const kept = items.filter((it) => !(replace && samples.includes(it.id)));
   const keptTiles = kept.map((it, i) => {
     const image = listItemImage(schema, it, assets);
+    const notes = noteOf?.(it.id);
     return {
       id: `kept-${it.id}`,
       asset: image?.kind === 'image' ? image : null,
       name: listRowTitle(schema, it, i, image?.name),
-      note: noteOf?.(it.id),
+      note: notes?.meta,
+      hidden: notes?.hidden,
       // Its file gone, or some of its copies, as Assets says (damageOf, below, for the chosen ones).
       missing: (() => {
         const m = image && snapshot?.missingAssets.find((x) => x.assetId === image.id);
