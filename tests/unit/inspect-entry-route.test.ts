@@ -156,6 +156,27 @@ describe("a published collection entry's page", () => {
       })
     ).toEqual({ error: NOT_CAUGHT_UP });
     expect(loads.at(-1)!.url).toBe('http://127.0.0.1:5173/about/team/omar/');
+    // Moved before the first load, while it waited for the preview: measured at its new address.
+    let moved = false;
+    const waited = await inspectLayoutPage(
+      { requestId: 'r2', pageId: 'en_omar', width: 390 },
+      {
+        state: () => s,
+        preview: () => 'http://127.0.0.1:5173',
+        scheme: () => undefined,
+        pause: async () => undefined,
+        load: async (_attempt, prepare) => {
+          prepare();
+          if (!moved)
+            s = applyOperations(s, [
+              { type: 'entry.update', collectionId: 'team', entryId: 'en_omar', slug: 'omar-r' }
+            ] as EditOperation[]).state;
+          moved = true;
+          return shown(prepare() as LayoutLoad);
+        }
+      }
+    );
+    expect(waited).toMatchObject({ issues: [], path: '/about/team/omar-r/' });
     // Deleted while it was measured: not a clean page.
     expect(
       await inspect((l) => {

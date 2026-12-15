@@ -271,9 +271,11 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
     if (!done) return;
     // An entry's page opens in place of the writer: what is being written is saved first, or stays open and says why.
     const dialog = getState().modal;
+    const latest = asked.current;
     if (!Object.hasOwn(state.pages, done.pageId)) {
       if (!(await saveOpenPost())) return toast(OPEN_ENTRY_NOT_SAVED, 'error');
-      if (getState().modal !== dialog) return;
+      // The dialog closed, or the page checked again, meanwhile: this jump is no longer wanted.
+      if (getState().modal !== dialog || asked.current !== latest) return;
     }
     const now = getState().snapshot;
     if (now?.workspaceKey !== done.opening) return;

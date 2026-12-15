@@ -29,6 +29,7 @@ const ENTRY = [
   `import { setOpenWriter } from ${renderer('lib/post-draft')};`,
   // A writer whose text is saved, or not, when asked.
   'window.__writer = (saves) => void setOpenWriter(async () => saves);',
+  'window.__slowWriter = () => void setOpenWriter(() => new Promise((done) => (window.__saved = done)));',
   'const snapshot = (revision) => ({ state: window.__project, revision, workspaceKey: "w1", conflicts: [], recentExports: [], savedCopies: [], assetUsage: {}, diagnostics: window.__diagnostics, history: { entries: [] } });',
   "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'health' }, pageId: window.__project.site.homePageId, viewport: 1280, keptSampleContent: [], snapshot: snapshot(1) }));",
   "const root = createRoot(document.getElementById('root'));",
@@ -258,6 +259,16 @@ describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)'
     await rows().nth(0).getByRole('button', { name: 'Show on page' }).click();
     await page.waitForTimeout(100);
     expect(await page.evaluate('window.__store()')).toMatchObject({ modal: { kind: 'health' }, viewport: 1280, templateMode: null });
+    // Checked again while it saves: the jump gives way to the new check, which is not called off.
+    await page.evaluate('window.__slowWriter()');
+    await rows().nth(0).getByRole('button', { name: 'Show on page' }).click();
+    await section().getByRole('button', { name: 'Check again' }).click();
+    await page.evaluate('window.__saved(true)');
+    await page.waitForTimeout(100);
+    expect(await page.evaluate('window.__store()')).toMatchObject({ modal: { kind: 'health' }, templateMode: null });
+    expect(await page.evaluate('window.__cancels')).toEqual([]);
+    await page.evaluate(`window.__answer(${json({ ok: true, pageId: 'en_autumn', widths })})`);
+    await expect.poll(() => rows().count()).toBe(1);
     await page.evaluate('window.__writer(true)');
 
     await rows().nth(0).getByRole('button', { name: 'Show on page' }).click();

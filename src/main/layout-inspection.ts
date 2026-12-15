@@ -157,8 +157,8 @@ export async function inspectLayoutPage(req: LayoutRequest, deps: LayoutDeps): P
   // The address the first load was asked at, once the preview had published it: a page moved since is measured by a later
   // check, not by a second load of an address where the preview may still serve another page (an entry's old one).
   let routeAt: string | undefined;
-  const at = (route: string) => void (routeAt ??= route);
-  let report = await measure(req, 1, deps, at);
+  // Prepared again as the preview publishes, the load is asked at the address it was last given.
+  let report = await measure(req, 1, deps, (route) => (routeAt = route));
   // A second look shows the same palette as the first, whatever the canvas switched to meanwhile.
   const measuredIn = (report as { scheme?: unknown } | null)?.scheme;
   if (measuredIn === 'light' || measuredIn === 'dark') req = { ...req, scheme: measuredIn };
@@ -186,7 +186,7 @@ export async function inspectLayoutPage(req: LayoutRequest, deps: LayoutDeps): P
       missingImages(state(), req.pageId, report).length === 0 &&
       staleImages(state(), req.pageId, report).length === 0;
     await deps.pause(RETRY_MS);
-    report = await measure(req, 2, deps, at);
+    report = await measure(req, 2, deps);
     // Asked again only because an element rendered nowhere: a second load that fails leaves the first one's answer.
     if (absentOnly && (!report || typeof report !== 'object' || (report as { error?: unknown }).error)) report = first;
   }
@@ -220,7 +220,7 @@ export async function inspectLayoutPage(req: LayoutRequest, deps: LayoutDeps): P
 }
 
 /** One load of the page, against the project and preview as they are once it may start. */
-function measure(req: LayoutRequest, attempt: number, deps: LayoutDeps, at: (route: string) => void): Promise<unknown> {
+function measure(req: LayoutRequest, attempt: number, deps: LayoutDeps, at?: (route: string) => void): Promise<unknown> {
   return deps.load(attempt, () => {
     const preview = deps.preview();
     const page = measuredTree(deps.state(), req.pageId);
@@ -228,7 +228,7 @@ function measure(req: LayoutRequest, attempt: number, deps: LayoutDeps, at: (rou
     if (!page) return { answer: { error: NO_SUCH_PAGE } };
     const url = deps.pageUrl ? deps.pageUrl(page.route) : preview + page.route;
     if (url === null) return { answer: { error: 'The preview is not running.' } };
-    at(page.route);
+    at?.(page.route);
     return {
       url,
       width: req.width,
