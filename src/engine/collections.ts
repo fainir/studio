@@ -652,7 +652,7 @@ function keepArchiveAddresses(
     const was = list.find((r) => isKeptAlias(r) && r.archiveOf === collectionId && r.from.toLowerCase() === route);
     // A later page kept by hand once the author's series gave it up keeps leading where it was sent (#6384): only one a
     // move kept, leading to the same page, is replaced.
-    if (was && at.page > 1 && !((authorArchiveTail(prefix, splitRedirectTarget(was.to).path)?.page ?? 1) > 1)) continue;
+    if (was && at.page > 1 && !((authorArchiveTail(prefix, splitRedirectTarget(was.to as string).path)?.page ?? 1) > 1)) continue;
     const target = was ? splitRedirectTarget(was.to as string) : { query: '', hash: '' };
     moves.push({
       from: route,
