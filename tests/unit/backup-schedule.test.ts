@@ -729,8 +729,10 @@ describe('automatic backups', () => {
     expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
     archive.held = [];
     archive.lacking = pictures(2);
+    await vi.advanceTimersByTimeAsync(HOUR);
     expect((await t.backups.backUpNow('o1')).ok).toBe(true);
     archive.lacking = [];
+    await vi.advanceTimersByTimeAsync(HOUR);
     expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
     expect(t.backups.status(t.session)!.automatic).toMatchObject({ lacking: 0, lastWith: [], count: 3 });
     const [complete, without, whole] = archive.writes.map((w) => w.name);
@@ -1355,7 +1357,7 @@ describe('automatic backups', () => {
       utimesSync(file, when, when);
       await vi.advanceTimersByTimeAsync(BACKUP_RECHECK_MS);
       await settle();
-      expect(t.backups.status(t.session)!.automatic).toMatchObject({ count: 0, newestAt: null });
+      expect(t.backups.status(t.session)!.automatic).toMatchObject({ count: 0, newestAt: null, newestFile: null });
     }
   });
 

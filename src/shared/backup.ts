@@ -138,7 +138,7 @@ export function backupSummary(status: BackupStatus): { tone: BackupTone; title: 
         auto.unrecorded ?? null,
         // One made without files the site uses isn't called good: what it lacks, and the one that has them, are said.
         auto.lastAt !== null ? madeLine(auto, auto.lastAt, auto.lacking ? 'last' : 'last good') : null,
-        auto.lacking ? lackingNote(auto.lacking, auto.lastWith, auto.unheld, auto.unsure) : null,
+        auto.lacking ? lackingLine(auto) : null,
         ...places
       ]
         .filter(Boolean)
@@ -161,7 +161,9 @@ export function backupSummary(status: BackupStatus): { tone: BackupTone; title: 
   if (auto?.lacking && !auto.running)
     return {
       tone: 'warn',
-      title: `The newest backup${auto.newerMissing ? ' in the folder' : ''} is missing files the site uses.`,
+      title: auto.newerMissing
+        ? 'The newest backup in the folder lacks files the site used.'
+        : 'The newest backup is missing files the site uses.',
       detail: [autoLine(auto), ...places].join(' ')
     };
   if (backupsOffMachine(auto)) {
@@ -177,7 +179,7 @@ export function backupSummary(status: BackupStatus): { tone: BackupTone; title: 
   if (places.length)
     return { tone: 'ok', title: 'A copy is kept off this computer.', detail: [...places, ...(auto ? [autoLine(auto)] : [])].join(' ') };
   // Nothing to recover from (#6354), which matters before where the folder is.
-  const none = !!auto && auto.lastAt !== null && !auto.count && !auto.running;
+  const none = !!auto && auto.lastAt !== null && !auto.count;
   if (auto && auto.sameDisk && !auto.provider)
     return {
       tone: 'warn',
@@ -187,7 +189,7 @@ export function backupSummary(status: BackupStatus): { tone: BackupTone; title: 
   if (auto)
     return {
       tone: 'warn',
-      title: none ? NONE_LEFT : 'The first backup is on its way.',
+      title: none ? NONE_LEFT : auto.lastAt === null ? 'The first backup is on its way.' : 'Backups may stay on this computer.',
       detail: autoLine(auto)
     };
   return {
@@ -217,17 +219,32 @@ function madeLine(auto: AutomaticBackup, lastAt: number, last = 'last'): string 
 
 function autoLine(auto: AutomaticBackup): string {
   const where = auto.provider ? `${auto.folder}, which ${auto.provider} syncs` : auto.folder;
-  const now = auto.running
-    ? 'A backup is being made now.'
-    : auto.lastAt !== null
+  const made =
+    auto.lastAt !== null
       ? `${madeLine(auto, auto.lastAt)}${auto.count ? ` The folder holds ${auto.count} of this project’s backups.` : ''}`
-      : 'No backup has been made yet.';
-  const lacking = auto.lacking && !auto.running ? ` ${lackingNote(auto.lacking, auto.lastWith, auto.unheld, auto.unsure)}` : '';
+      : auto.running
+        ? ''
+        : 'No backup has been made yet.';
+  const now = [auto.running ? 'A backup is being made now.' : '', made].filter(Boolean).join(' ');
+  const lacking = auto.lacking && !auto.running ? ` ${lackingLine(auto)}` : '';
   const kept =
     auto.keep === null
       ? 'no backup is removed until you choose how many to keep in Backup settings: the number recorded on this computer can’t be used'
       : `the newest ${auto.keep} are kept`;
   return `${intervalLabel(auto.intervalHours)}, a ZIP file of the project goes to ${where}, and ${kept}. ${now}${lacking}${auto.pruneProblem ? ` ${auto.pruneProblem}` : ''}`;
+}
+
+/**
+ * What the newest backup in the folder was made without. With a newer one gone from it, only that is known: the project
+ * may have had the files back by then.
+ */
+function lackingLine(auto: AutomaticBackup): string {
+  if (!auto.newerMissing) return lackingNote(auto.lacking, auto.lastWith, auto.unheld, auto.unsure);
+  const one = auto.lacking === 1;
+  const has = auto.lastWith.length
+    ? `The folder also holds ${auto.lastWith.length === 1 ? 'an older one' : 'older ones'} made with ${auto.unheld ? 'some of them' : one ? 'it' : 'them'}.`
+    : `No other backup in the folder has ${one ? 'it' : 'them'}.`;
+  return `The newest backup in the folder was made without ${one ? 'a file' : `${auto.lacking} files`} the site used then. ${has}`;
 }
 
 /**

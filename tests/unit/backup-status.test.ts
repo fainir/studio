@@ -418,8 +418,12 @@ describe('what the status says', () => {
     // As a later backup fails too, and neither is called the last good one.
     const failure = { message: 'The drive is full.', at: lastAt + 1e9 };
     expect(backupSummary(status({ automatic: { ...moved, failure } })).detail).toBe(`The drive is full. ${said}`);
-    expect(backupSummary(status({ automatic: { ...moved, lacking: 1, unheld: 1 } })).title).toBe(
-      'The newest backup in the folder is missing files the site uses.'
+    // What it lacks is said of it alone: the newer one may have been made with the files back in the project.
+    const lacks = backupSummary(status({ automatic: { ...moved, lacking: 1, unheld: 1 } }));
+    expect(lacks.title).toBe('The newest backup in the folder lacks files the site used.');
+    expect(lacks.detail).toMatch(/was made without a file the site used then\. No other backup in the folder has it\.$/);
+    expect(backupSummary(status({ automatic: { ...moved, lacking: 2, lastWith: ['a.zip'], failure } })).detail).toMatch(
+      /was made without 2 files the site used then\. The folder also holds an older one made with them\.$/
     );
 
     // None left: said first, though the folder is on the project's own disk.
@@ -431,8 +435,12 @@ describe('what the status says', () => {
     expect(s.detail).not.toContain('The folder holds');
     expect(s.detail).toContain('on the same disk as the project');
     expect(backupSummary(status({ automatic: { ...none, failure } })).detail).toBe(`The drive is full. ${noneSaid}`);
-    // One being made now: not yet said to have none.
-    expect(backupSummary(status({ automatic: { ...none, running: true } })).title).toBe('Backups stay on this computer.');
+    // Still none while the next is being made.
+    const making = backupSummary(status({ automatic: { ...none, running: true } }));
+    expect(making.title).toBe('No backup is in the backup folder.');
+    expect(making.detail).toContain(`A backup is being made now. ${noneSaid}`);
+    // Backups there, on a disk that couldn’t be told from the project’s: neither none nor the first.
+    expect(backupSummary(status({ automatic: auto({ sameDisk: null }) })).title).toBe('Backups may stay on this computer.');
   });
 
   it('says a failure first, with when the last good backup was made', () => {

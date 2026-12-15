@@ -402,7 +402,7 @@ export class ProjectBackups {
             lastAt: r.lastAt,
             newestAt: newest?.at ?? null,
             newestFile: newest?.name ?? null,
-            newerMissing: !!newest && newest !== files.at(-1),
+            newerMissing: !!newest && newest.at !== r.lastAt,
             count: there.length,
             failure: r.failure,
             pruneProblem: r.pruneProblem,
