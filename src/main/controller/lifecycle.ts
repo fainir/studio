@@ -773,10 +773,11 @@ export function linkedPage(
   return workspace;
 }
 
-function actionable(e: unknown): 'full' | 'denied' | null {
+function actionable(e: unknown): 'full' | 'denied' | 'fault' | null {
   const code = (e as NodeJS.ErrnoException | null)?.code;
   if (code === 'ENOSPC') return 'full';
   if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') return 'denied';
+  if (code === 'EIO') return 'fault';
   return null;
 }
 
@@ -786,6 +787,9 @@ function openFailure(e: unknown, dir?: string): string | null {
   if (cause === 'full') return 'Your disk is full. Free up some space, then open the project again.';
   if (cause === 'denied')
     return `SiteOrigin Studio does not have permission to open the files in ${dir || 'that folder'}. Move the project folder somewhere you own, such as your projects folder (${defaultProjectsFolder()}), then open it again.`;
+  // A read that failed part way (#6469): what opening had found missing stays to be offered the next time.
+  if (cause === 'fault')
+    return `The disk reported an error while SiteOrigin Studio was reading ${dir || 'the project folder'}, so the project was not opened. Check that the drive is connected, then open the project again.`;
   return null;
 }
 

@@ -542,6 +542,16 @@ function readsWholeProject(o: EditOperation, state: ProjectState): boolean {
  * One open, writable project. Owns canonical state, the revision counter, history,
  * the publication journal and generated output. All writes pass through `apply` or `commitState`.
  */
+
+/**
+ * Whether a read of the project stopped for what its documents hold, not because the folder could not be read: a file
+ * or listing that failed with a fault of its own (an errno code), as readProject throws it or keeps it as the cause.
+ */
+function inconsistent(e: unknown): boolean {
+  const fault = (x: unknown) => typeof (x as NodeJS.ErrnoException | null)?.code === 'string';
+  return !fault(e) && !fault((e as { cause?: unknown } | null)?.cause);
+}
+
 /**
  * Why designs a package brought (or a batch built whole) don't compile as the app generates them (`files`), for the
  * server and the browser, or null when they all do. `what` says what can't happen, such as "can't be imported".
@@ -1299,27 +1309,39 @@ export class ProjectSession extends EventEmitter {
     const reading = perf.span('session.open.read');
     // Missing as this open or an earlier one found: any may since have become inconsistent with the folder.
     const held = s.conflicts.filter((c) => c.reason === MISSING_AT_OPEN).map((c) => c.path);
-    let read = await readProject(dir, { overlay: s.pending, known: await s.stillScanned() }).catch((e: unknown) => {
-      if (!held.length) throw e;
-      return null;
-    });
+    // A read that a fault in the folder stopped (a listing or a file that could not be read) says nothing of the held
+    // documents: the opening stops, and they stay held for the next (#6469). One that a passing fault may have misled (a
+    // file read as missing) is made again before they are let go.
+    const withHeld = async () =>
+      readProject(dir, { overlay: s.pending, known: await s.stillScanned() }).then(
+        (r) => (held.length && s.fatalProblems(r.state).length ? null : r),
+        (e: unknown) => {
+          if (!held.length || !inconsistent(e)) throw e;
+          return null;
+        }
+      );
+    let read = (await withHeld()) ?? (held.length ? await withHeld() : null);
     // Held, they leave the project unreadable or inconsistent (an entry moved to another collection, its ID there now; a
     // page the page order no longer lists): let go, so the folder opens as it is, as it did before any was held. The
     // project's notes (its brief, to-do list, welcome note and author directory, #6483) are held still unless they too
-    // leave it so: a page gone with its place in the page order takes no to-do list with it.
-    if (!read || (held.length && s.fatalProblems(read.state).length)) {
+    // leave it so: a page gone with its place in the page order takes no to-do list with it. Only once the folder has
+    // been read without them are they let go, so a fault in that read leaves them held too (#6469).
+    if (!read) {
       const notes = held.filter(isRecordedNote);
-      for (const path of held) if (!isRecordedNote(path)) s.releaseConflict(path);
-      read = notes.length ? await readProject(dir, { overlay: s.pending }).catch(() => null) : null;
+      const without = (kept: string[]) => {
+        const overlay = new Map(s.pending);
+        for (const path of held) if (!kept.includes(path)) overlay.delete(path);
+        return overlay;
+      };
+      read = notes.length ? await readProject(dir, { overlay: without(notes) }).catch(() => null) : null;
       if (read && s.fatalProblems(read.state).length) read = null;
-      if (!read) {
-        for (const path of notes) s.releaseConflict(path);
-        read = await readProject(dir, { overlay: s.pending });
-      }
+      const kept = read ? notes : [];
+      if (!read) read = await readProject(dir, { overlay: without([]) });
+      for (const path of held) if (!kept.includes(path)) s.releaseConflict(path);
       await s.saveConflicts();
       // Said of only those this opening found missing: one held by an earlier opening was said then.
-      const kept = notes.filter((path) => missing.held.includes(path) && s.pending.has(path));
-      const named = kept.map((path) => ({ path, text: s.pending.get(path)! }));
+      const keptNotes = kept.filter((path) => missing.held.includes(path) && s.pending.has(path));
+      const named = keptNotes.map((path) => ({ path, text: s.pending.get(path)! }));
       missing.note = named.length || s.lostDocs.size ? missingNote(named, s.lostDocs.size) : null;
     }
     if (missing.note) s.recoveryNotes.push(missing.note);
@@ -1404,7 +1426,11 @@ export class ProjectSession extends EventEmitter {
     } catch {
       return none;
     }
-    const record = readSavedDocuments(await readIfExists(this.local(SAVED_DOCUMENTS_FILE)).catch(() => null));
+    // A record there but unreadable just now (#6469): what History has is held, as with no record, and the record is
+    // left as it is for the next opening, never written over with a project read without what only it names.
+    const stored = await readPresent(this.local(SAVED_DOCUMENTS_FILE)).catch(() => false as const);
+    this.recordUnread = stored === false;
+    const record = stored === false ? null : readSavedDocuments(stored);
     const expected = expectedDocuments(record, history);
     for (const path of removedWithCli(await readCliJournal(this.dir).catch(() => null), record?.cli ?? null)) expected.delete(path);
     // Held already (conflicts.json): what Project health shows of it stands.
@@ -1426,6 +1452,8 @@ export class ProjectSession extends EventEmitter {
   }
   /** Documents missing as the project opened whose version saved is gone from History's store, by path, with its hash. */
   private lostDocs = new Map<string, string>();
+  /** The record could not be read as the project opened: it is not written over while this session lasts. */
+  private recordUnread = false;
 
   /**
    * Record the site's documents as saved (saved-documents.ts), each one's text stored first, as History's are. Not while
@@ -1433,7 +1461,15 @@ export class ProjectSession extends EventEmitter {
    */
   private async keepSavedDocuments(): Promise<void> {
     // The record names History's steps: with History unread (#6424), the one on disk is left as it is.
-    if (this.readOnly || this.historyUnread || this.unsettled || this.activeRun || !(await this.stillOwner()) || (await this.checkFolder()))
+    if (
+      this.readOnly ||
+      this.historyUnread ||
+      this.recordUnread ||
+      this.unsettled ||
+      this.activeRun ||
+      !(await this.stillOwner()) ||
+      (await this.checkFolder())
+    )
       return;
     const hashes = this.designCache.leaves(this.docs);
     const stored = this.designCache.stored;
