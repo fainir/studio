@@ -18,6 +18,7 @@ import {
   folderIdentity,
   hashSiteFiles,
   keptSiteFilesNote,
+  leftoverSiteFilesNote,
   namesList,
   planSiteFolderUpdate,
   prepareSiteFolderUpdate,
@@ -1160,7 +1161,7 @@ export class ExportCoordinator {
     dest: string,
     next: ReadonlyMap<string, string>,
     job?: SiteExportJob
-  ): Promise<{ problem: string | null; kept: string[]; unrecorded?: true }> {
+  ): Promise<{ problem: string | null; kept: string[]; leftovers?: string[]; unrecorded?: true }> {
     const refused = (problem: string) => ({ problem, kept: [] });
     const name = basename(dest);
     const id = await folderIdentity(dest);
@@ -1216,8 +1217,8 @@ export class ExportCoordinator {
         if (old.previewUrl) this.previews.stop(old.previewUrl);
         if (old.browserCheck && this.recheck?.id === old.browserCheck.id) this.recheck.job.abort();
       }
-      const recorded = await applySiteFolderUpdate(userData, projectId, from, dest, id, record, next, plan);
-      return { problem: null, kept: plan.kept, ...(recorded ? {} : { unrecorded: true as const }) };
+      const { recorded, leftovers } = await applySiteFolderUpdate(userData, projectId, from, dest, id, record, next, plan);
+      return { problem: null, kept: plan.kept, leftovers, ...(recorded ? {} : { unrecorded: true as const }) };
     } catch (e) {
       const partly = begun ? ' The update stopped part way: export again to finish it.' : ' Nothing in the folder was changed.';
       if (e instanceof SiteFolderChanged)
@@ -3270,6 +3271,7 @@ export class ExportCoordinator {
     if (problem) return calledOff() ?? { ok: false, message: problem, warnings: warnings() };
     const unremembered = `The website was exported, but SiteOrigin Studio couldn’t remember it, so exporting into ${basename(dest)} again won’t update it.`;
     if (updated?.kept.length) warn(keptSiteFilesNote(updated.kept));
+    if (updated?.leftovers?.length) warn(leftoverSiteFilesNote(basename(dest), updated.leftovers));
     if (updated?.unrecorded) warn(unremembered);
     if (delivered && !updated)
       await recordSiteFolder(app.getPath('userData'), dest, s.state.manifest.projectId, delivered.files).catch(() => warn(unremembered));
