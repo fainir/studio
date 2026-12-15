@@ -21,6 +21,7 @@ import {
 import { promises as fsp } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import sharp from 'sharp';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BACKUP_KEEP_MAX } from '@shared/backup';
 
@@ -286,9 +287,18 @@ describe('a backup ZIP file', () => {
     writeFileSync(join(project, file), '');
     const emptied = await writeBackup({ folder, name: 'storefront-backup-b.zip', capture: capture(project), scratch });
     expect(emptied.lacking).toEqual([file]);
+    expect(emptied.held).not.toContain(file);
     const pruned = await pruneBackups(folder, [whole, emptied], 1);
     expect(pruned.files.map((f) => f.name)).toEqual(['storefront-backup-a.zip', 'storefront-backup-b.zip']);
     expect(readdirSync(folder).sort()).toEqual(['storefront-backup-a.zip', 'storefront-backup-b.zip']);
+    // Another picture in its place is not the recorded one either.
+    writeFileSync(
+      join(project, file),
+      await sharp({ create: { width: 2, height: 2, channels: 3, background: 'red' } })
+        .png()
+        .toBuffer()
+    );
+    expect((await writeBackup({ folder, name: 'storefront-backup-c.zip', capture: capture(project), scratch })).lacking).toEqual([file]);
   });
 
   it('counts a project code component whose file is gone, deleted outside the app (#6419)', async () => {

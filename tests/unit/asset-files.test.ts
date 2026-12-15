@@ -438,6 +438,13 @@ describe('finding image files that left the project folder', () => {
     // As Git checks text out on Windows, when it is set to.
     writeFileSync(at, stored.replace(/\r?\n/g, '\r\n'));
     expect(await findMissingAssetFiles(dir, assets)).toEqual([]);
+    // A file written with CRLF lines, ended by the importer with a line feed, then checked out with line feeds alone.
+    const mixed = Buffer.from(`${stored.trimEnd().replace(/\r?\n/g, '\r\n')}\n`);
+    writeFileSync(at, stored.replace(/\r\n/g, '\n'));
+    expect(await findMissingAssetFiles(dir, { [svg.id]: { ...svg, hash: sha(mixed), bytes: mixed.length } })).toEqual([]);
+    // Cut short before its end, it is no whole picture.
+    writeFileSync(at, stored.slice(0, 60));
+    expect(await findMissingAssetFiles(dir, assets)).toMatchObject([{ assetId: svg.id, originalProblem: 'damaged' }]);
     writeFileSync(at, stored.replace('M0 0', 'M1 1'));
     expect(await findMissingAssetFiles(dir, assets)).toMatchObject([{ assetId: svg.id, originalProblem: 'changed' }]);
     writeFileSync(at, '');
@@ -459,6 +466,14 @@ describe('finding image files that left the project folder', () => {
     expect(said([{ assetId: record.id, original: false, variants: [], damaged: [], originalProblem: 'changed' }]).message).toBe(
       `Kitchen has a changed original file (${name}) in the project folder. Its smaller copies still show the picture it was added as. Locate that picture or choose another in Assets.`
     );
+    // Nothing on the site uses it: a warning.
+    expect(
+      missingFileDiagnostics(
+        state,
+        [{ assetId: record.id, original: false, variants: [], damaged: [], originalProblem: 'damaged' }],
+        () => ({})
+      )[0].severity
+    ).toBe('warning');
     // With none of its copies left to show it, only the way to settle it is said.
     const all = record.variants!.map((v) => v.file);
     expect(said([{ assetId: record.id, original: false, variants: all, damaged: [], originalProblem: 'damaged' }]).message).toBe(
@@ -681,6 +696,17 @@ describe('bringing missing files back', () => {
       await expect(locateAssetFile(dir, record, source)).rejects.toThrow(message);
       expect(readFileSync(at).equals(bytes)).toBe(true);
     }
+    // Cut short when it was looked at, another program's save over it before the write is left as it is.
+    writeFileSync(at, whole.subarray(0, 11));
+    const saved = locateAssetFile(dir, record, source, async (write) => (writeFileSync(at, other), await write(), true));
+    await expect(saved).rejects.toThrow(`${refusal}To keep it`);
+    expect(readFileSync(at).equals(other)).toBe(true);
+    // Nor does keeping the file there take the place of another image's, changed outside the app as well.
+    const taken = join(dir, `static/assets/reading-nook-${sha(other).slice(0, 8)}.jpg`);
+    writeFileSync(taken, overwritten);
+    await expect(locateAssetFile(dir, record, at)).rejects.toThrow(/would take the place of another image/);
+    expect(readFileSync(taken).equals(overwritten)).toBe(true);
+    unlinkSync(taken);
     // Chosen to be kept, the file there is stored as a picture of its own, by the names the image had.
     const kept = await locateAssetFile(dir, record, at);
     expect(kept).toMatchObject({ same: false, stored: { hash: sha(other), originalName: 'reading-nook.jpg' } });

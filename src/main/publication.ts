@@ -101,7 +101,6 @@ import {
   withheldStaticFiles,
   writeScheduledScript
 } from './export';
-import { findMissingAssetFiles } from './project/asset-files';
 
 /** The publication's history in the versions repository: a branch of its own, never one with a saved version in it. */
 export { PUBLISH_BRANCH };
@@ -384,6 +383,15 @@ async function strayDocumentCopy(dir: string, rel: string): Promise<boolean> {
 }
 
 /** What `projectPublishedOnly` made of a staged editable project, or why it stopped. */
+/**
+ * The stop for a picture the website uses, or whose file is in `kept`, when its original is damaged or changed (#6386):
+ * its record would go out as whatever the file now holds (libraryAsShipped). Null when there is none.
+ */
+async function suspectOriginalsStop(dir: string, state: ProjectState, kept: ReadonlySet<string>) {
+  const found = (await missingWebsiteAssets(dir, state)).filter((m) => m.missing.originalProblem && (m.used || kept.has(m.asset.file)));
+  return found.length ? { ok: false as const, ...missingAssetsStop(found), assetId: found[0].asset.id } : null;
+}
+
 export type PublishedOnlyProjection =
   | { ok: true; state: ProjectState; located: string[]; mediaLocated: string[] }
   | { ok: false; message: string; warnings: string[]; assetId?: string };
@@ -445,6 +453,8 @@ export async function projectPublishedOnly(dir: string, state: ProjectState, day
       text.includes(JSON.stringify(a.id)) ? [a.file, ...(a.variants ?? []).map((v) => v.file)] : []
     )
   );
+  const suspect = await suspectOriginalsStop(dir, projected, keep);
+  if (suspect) return suspect;
   const credits = await variantCredits(dir, projected);
   await pruneWebsiteAssets(dir, projected, keep);
   // A cropped or rotated picture's original the website itself uses by its path is not left out, and the handoff never
@@ -466,12 +476,6 @@ export async function projectPublishedOnly(dir: string, state: ProjectState, day
       `The website uses the original of ${a.name.trim() || basename(a.file)} from before it was cropped or rotated (${source}), so the published content would still carry it. Change what uses ${basename(source)} to the edited picture, then export again.`
     );
   }
-  // A picture kept whose original is damaged or changed (#6386) is settled first: its record would be handed over as
-  // whatever the file now holds (libraryAsShipped), beside copies of the picture it was added as.
-  const suspect = (await findMissingAssetFiles(dir, projected.assets.assets))
-    .filter((m) => m.originalProblem)
-    .map((missing) => ({ asset: projected.assets.assets[missing.assetId], missing, used: true }));
-  if (suspect.length) return { ok: false, ...missingAssetsStop(suspect), assetId: suspect[0].asset.id };
   // Every photo, video and recording the handoff carries, wherever it is: one the author's own code imports from
   // outside src/ and static/ is handed over too (#2140).
   const photos = await cleanWebsitePhotos(dir, projected, credits, ['']);
@@ -825,6 +829,8 @@ export async function projectPublication(
   const used = approved ? new Set([...(await websiteUse(dir, projected)).used, ...portraits]) : new Set<string>();
   const waiting = approved ? waitingFiles(approved, used) : new Set<string>();
   const shown = approved ?? projected;
+  const suspect = await suspectOriginalsStop(dir, shown, new Set([...portraits, ...waiting]));
+  if (suspect) return suspect;
   const credits = await variantCredits(dir, shown);
   // The author directory goes with the site, as the published posts credit it (#4327), so their portraits do too,
   // though no page shows one yet (#4325); one only a pruned profile showed goes unless the site uses it elsewhere.

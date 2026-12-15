@@ -1057,8 +1057,9 @@ async function writeFiles(projectDir: string, files: PendingFile[], onlyMissing 
   const written: string[] = [];
   for (const f of files) {
     const at = safeJoin(projectDir, f.rel);
-    if (onlyMissing && (await isFile(at)) && !(f.replace && (await f.replace(at)))) continue;
-    await atomicWrite(at, f.data);
+    // Asked again once the new file is ready: what another program saved there meanwhile is left.
+    const free = async () => !onlyMissing || !(await isFile(at)) || !!(await f.replace?.(at));
+    if (!(await free()) || !(await atomicWrite(at, f.data, f.replace ? { beforeReplace: free, retryCheck: free } : {}))) continue;
     written.push(f.rel);
   }
   return written;
@@ -1818,8 +1819,13 @@ export async function locateAssetFile(
   const own =
     record.kind === 'image' && LIBRARY_FILE.test(record.file) && (await real(sourcePath)) === (await real(join(projectDir, record.file)));
   const { stored, files } = await planStore(own ? { ...p, stem: p.stem.replace(/-[a-f0-9]{8}$/, '') } : p, refuse);
-  if (!(await fence(() => writePlanned(projectDir, stored, files, library)))) throw refuse(`${NOT_WRITTEN}.`);
-  return { same: false, stored: { ...stored, originalName: (own && record.originalName) || originalNameOf(sourcePath) } };
+  const write = async () => {
+    // Never over a picture another image has there, or one changed since outside the app.
+    if (!document) await refuseOthersFiles(projectDir, stored.hash, files, library, refuse);
+    await writePlanned(projectDir, stored, files, library);
+  };
+  if (!(await fence(write))) throw refuse(`${NOT_WRITTEN}.`);
+  return { same: false, stored: { ...stored, originalName: own ? record.originalName : originalNameOf(sourcePath) } };
 }
 
 /**

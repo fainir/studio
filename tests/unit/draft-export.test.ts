@@ -1328,9 +1328,12 @@ describe('issue 584: the web app manifest and home-screen icons through the expo
     await (await ProjectSession.create(dir, state)).close();
     const c = await open(dir);
     expect(await centre(readFileSync(join(dir, 'static/icon-512.png')))).toEqual([0, 0, 255]);
-    // Replaced in place with no document changing, and exported straight away.
-    writeFileSync(join(dir, 'static/assets/logo-1a2b3c4d.png'), await square('#ff0000'));
+    // Replaced in place with no document changing: the export waits until the author keeps the new picture (#6386).
+    const red = await square('#ff0000');
+    writeFileSync(join(dir, 'static/assets/logo-1a2b3c4d.png'), red);
     const dest = join(temp('out'), 'site');
+    expect(await c.buildStaticTo(dest)).toMatchObject({ ok: false, assetId: 'as_logo' });
+    expect(await c.locateAsset('as_logo', join(dir, 'static/assets/logo-1a2b3c4d.png'))).toMatchObject({ ok: true });
     expect((await c.buildStaticTo(dest)).ok).toBe(true);
     for (const f of ['apple-touch-icon.png', 'icon-192.png', 'icon-512.png'])
       expect(await centre(readFileSync(join(dest, f)))).toEqual([255, 0, 0]);
@@ -1338,9 +1341,7 @@ describe('issue 584: the web app manifest and home-screen icons through the expo
       Array(3).fill([255, 0, 0])
     );
     // The tab's own favicon is the picture itself, which the website keeps.
-    expect(readFileSync(join(dest, 'assets/logo-1a2b3c4d.png')).equals(readFileSync(join(dir, 'static/assets/logo-1a2b3c4d.png')))).toBe(
-      true
-    );
+    expect(readFileSync(join(dest, `assets/logo-${sha(red).slice(0, 8)}.png`)).equals(red)).toBe(true);
   }, 30_000);
 });
 

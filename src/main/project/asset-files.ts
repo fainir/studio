@@ -2,7 +2,7 @@
  * Library images, documents, videos, recordings and fonts whose files are no longer in the project folder (moved, deleted or never copied
  * along). The library entry and every use of it stay as they are, so the author can locate the file or choose another.
  */
-import { constants, promises as fs } from 'node:fs';
+import { constants, promises as fs, type BigIntStats } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { Diagnostic, MissingAssetFiles, OriginalProblem } from '@shared/api';
 import type { AssetRecord, ProjectState } from '@shared/types';
@@ -88,9 +88,12 @@ const COPY_READ_LIMIT = 64 * 1024 * 1024;
  * to: a file that changes, or a record that names other bytes, is looked at again.
  */
 const originalVerdicts = new Map<string, OriginalProblem | null>();
-const ORIGINAL_VERDICTS = 5_000;
+const ORIGINAL_VERDICTS = 20_000;
 /** Past the importer's limits: an original this large is not read whole to be judged. */
 const ORIGINAL_READ_LIMIT = 64 * 1024 * 1024;
+
+/** A key for what a file at `path` holds, which changes with any write to it. */
+const stampOf = (path: string, st: BigIntStats) => `${path}\0${st.dev}:${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`;
 
 /**
  * Read the regular file at `path` through one handle, never through a link, and judge its bytes: exactly the size the
@@ -111,7 +114,7 @@ async function judgeFile<T>(
   try {
     const st = await handle.stat({ bigint: true });
     if (!st.isFile() || st.size > BigInt(limit)) return fallback;
-    const key = `${path}\0${st.dev}:${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`;
+    const key = stampOf(path, st);
     return await judge(key, async () => {
       const size = Number(st.size);
       const buf = Buffer.alloc(size);
@@ -137,12 +140,16 @@ function remember<T>(cache: Map<string, T>, max: number, key: string, verdict: T
 }
 
 /** Whether `buf` cannot be shown as a picture in `mime`: not whole in its format, or (an AVIF) cut short before its image data. */
-const notAPicture = (buf: Buffer, mime: string) => imageProblem(buf, mime) !== null || (mime === 'image/avif' && !heifHasImageData(buf));
+const notAPicture = (buf: Buffer, mime: string) =>
+  imageProblem(buf, mime) !== null ||
+  (mime === 'image/avif' && !heifHasImageData(buf)) ||
+  (mime === 'image/svg+xml' && !/<\/svg\s*>|<svg\b[^>]*\/>/i.test(buf.toString('latin1')));
 
 /** Whether an SVG is the one `hash` names but for its line endings, which Git can change when it checks text out. */
 function sameLines(buf: Buffer, hash: string): boolean {
   const lf = buf.toString('latin1').replace(/\r\n/g, '\n');
-  return [lf, lf.replace(/\n/g, '\r\n')].some((text) => sha(Buffer.from(text, 'latin1')) === hash);
+  // The importer ends a file with a line feed, whatever its other lines end with.
+  return [lf, lf.replace(/\n/g, '\r\n'), lf.replace(/\n(?!$)/g, '\r\n')].some((text) => sha(Buffer.from(text, 'latin1')) === hash);
 }
 
 /**
@@ -155,14 +162,16 @@ function sameLines(buf: Buffer, hash: string): boolean {
 export async function originalProblem(path: string, record: Pick<AssetRecord, 'mime' | 'bytes' | 'hash'>): Promise<OriginalProblem | null> {
   // A record naming no SHA-256 (assets.json edited by hand) gives nothing to hold the file to.
   if (!/^[a-f0-9]{64}$/.test(String(record.hash)) || typeof record.bytes !== 'number' || typeof record.mime !== 'string') return null;
+  const held = `${record.bytes}:${record.hash}:${record.mime}`;
+  // Looked at before it is opened, so one already judged is not opened again.
+  const st = await fs.lstat(path, { bigint: true }).catch(() => null);
+  if (!st?.isFile()) return null;
   // An original larger than can be read is judged by its size alone: another size is another file.
-  const huge = await fs.lstat(path, { bigint: true }).then(
-    (st) => st.isFile() && st.size > BigInt(ORIGINAL_READ_LIMIT) && st.size !== BigInt(record.bytes),
-    () => false
-  );
-  if (huge) return 'changed';
+  if (st.size > BigInt(ORIGINAL_READ_LIMIT)) return st.size === BigInt(record.bytes) ? null : 'changed';
+  const judged = originalVerdicts.get(`${stampOf(path, st)}\0${held}`);
+  if (judged !== undefined) return judged;
   return judgeFile<OriginalProblem | null>(path, ORIGINAL_READ_LIMIT, null, async (stamp, read) => {
-    const key = `${stamp}\0${record.bytes}:${record.hash}:${record.mime}`;
+    const key = `${stamp}\0${held}`;
     const known = originalVerdicts.get(key);
     if (known !== undefined) return known;
     const buf = await read();

@@ -565,6 +565,22 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
     expect(existsSync(join(await checkout(repo), SCHEDULED_WORKFLOW))).toBe(false);
   });
 
+  it('stops for a scheduled post’s picture changed outside the app, rather than approve the one in its place (#6386)', async () => {
+    const dir = await project(Date.now() + WEEK, true, false, (state) => {
+      state.assets.assets.kiln.hash = createHash('sha256').update(KILN_SVG).digest('hex');
+      return state;
+    });
+    const { c, repo } = await open(dir);
+    await repo.init();
+    writeFileSync(join(dir, KILN_FILE), WHEEL_SVG);
+    expect(await c.preparePublication()).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/^Kiln has a changed original file \(kiln-33333333\.svg\) in the project folder/)
+    });
+    writeFileSync(join(dir, KILN_FILE), KILN_SVG);
+    expect(await c.preparePublication()).toMatchObject({ ok: true, changed: true });
+  });
+
   it('stops, rather than leave the workflow out, when this build has no script to carry', async () => {
     const dir = await project(Date.now() + 30 * 86_400_000);
     const { c, repo } = await open(dir);
