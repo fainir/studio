@@ -108,6 +108,8 @@ describe('which addresses are checkout links', () => {
     ['polar', `https://buy.polar.sh/${POLAR_SECRET}?theme=dark&reference_id=spring`],
     ['polar', `https://api.polar.sh/v1/checkout-links/${POLAR_SECRET}/redirect`],
     ['polar', `HTTPS://BUY.POLAR.SH/${POLAR_SECRET}/`],
+    // A link made before Polar's secrets took a checksum: URL-safe base64, `-` and `_` included.
+    ['polar', 'https://buy.polar.sh/polar_cl_q-7Hn_2LxVb9KpR4tYc-8WmE1sDf_6GjZa3NuQo0Ti5'],
     ['stripe', 'HTTPS://BUY.STRIPE.COM/9AQ5mN1gH2']
   ])('a %s checkout: %s', (provider, address) => {
     expect(checkPaymentLink(address)).toEqual({ status: 'ok', provider });
@@ -226,7 +228,7 @@ describe('which addresses are checkout links', () => {
     // A secret cut short, or with a character too many.
     `https://buy.polar.sh/${POLAR_SECRET.slice(0, -1)}`,
     `https://buy.polar.sh/${POLAR_SECRET}x`,
-    `https://buy.polar.sh/${POLAR_SECRET.slice(0, -1)}-`,
+    `https://buy.polar.sh/${POLAR_SECRET.slice(0, -1)}~`,
     `https://buy.polar.sh//${POLAR_SECRET}`,
     `https://api.polar.sh/v1//checkout-links/${POLAR_SECRET}/redirect`,
     `https://api.polar.sh/v1/checkout-links/${POLAR_SECRET}/details`,

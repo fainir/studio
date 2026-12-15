@@ -92,8 +92,9 @@ const KOFI_ITEM = /^[0-9a-f]{10}$/i;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const itemId = (id: string, form: RegExp) => form.test(id) || STAND_IN.test(id) || TEMPLATE.test(id);
 
-// A Polar Checkout Link's secret: its prefix, 37 random letters and digits, and a 6-character checksum.
-const POLAR_SECRET = /^polar_cl_[0-9A-Za-z]{43}$/;
+// A Polar Checkout Link's secret: its prefix and 43 characters. Polar now ends one with a checksum, but links made
+// before 2025 are URL-safe base64 (`-`, `_`) with none, so only the shape is read.
+const POLAR_SECRET = /^polar_cl_[0-9A-Za-z_-]{43}$/;
 
 /** Whether a root path segment is a creator's handle: none of the site's own pages, nor a file (`robots.txt`). */
 const creatorHandle = (segment: string, sitePages: Set<string>) =>
