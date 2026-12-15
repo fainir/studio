@@ -589,6 +589,22 @@ describe('keeping the number of backups set', () => {
     expect((await pruneBackups(folder, more, 2)).files.map((f) => f.name)).toEqual(['i2.zip', 'i3.zip', 'i4.zip']);
   });
 
+  it('never lets a backup damaged in place since, its size and time as written, displace the last one that has every file (#6433)', async () => {
+    const folder = temp('folder');
+    const picture = 'static/assets/kitchen-854c5a0c.png';
+    const intact = put(folder, 'd1.zip', 1);
+    const damaged = put(folder, 'd2.zip', 2);
+    // One byte of d2 changed after it was written, its size and modification time kept.
+    const written = statSync(join(folder, 'd2.zip'));
+    writeFileSync(join(folder, 'd2.zip'), 'd2.zi_');
+    utimesSync(join(folder, 'd2.zip'), written.atime, written.mtime);
+    const newest = { ...put(folder, 'd3.zip', 3), lacking: [picture] };
+    const r = await pruneBackups(folder, [intact, damaged, newest], 2);
+    // d2 is forgotten and left where it is; d1, the last backup that has the picture, stays.
+    expect(r.files.map((f) => f.name)).toEqual(['d1.zip', 'd3.zip']);
+    expect(readdirSync(folder).sort()).toEqual(['d1.zip', 'd2.zip', 'd3.zip']);
+  });
+
   it('keeps the newest backup that has each file the kept ones lack, when different files went missing in turn (#6475)', async () => {
     const folder = temp('folder');
     const winter = 'siteorigin/collections/posts/entries/winter-supper.json';
