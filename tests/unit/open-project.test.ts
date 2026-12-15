@@ -28,7 +28,7 @@ vi.mock('electron', () => ({
   shell: {}
 }));
 
-import { dialog } from 'electron';
+import { dialog, shell } from 'electron';
 import { BAD_SOURCE_EXPORT_OPTIONS, Controller, readManifestSummary } from '../../src/main/controller';
 import { NOT_A_PROJECT, WEBSITE_FOLDER } from '../../src/main/near-project';
 import { isTrusted, loadSettings, trust, untrust, untrustWithin } from '../../src/main/settings';
@@ -41,6 +41,9 @@ import type { ProjectState } from '../../src/shared/types';
 
 /** A character the preview refuses in a folder's path that this system lets a folder's name have: Windows allows no “?”. */
 const ODD = process.platform === 'win32' ? '#' : '?';
+
+/** A path inside the private folder a project is unpacked to: its files are being written. */
+const INSIDE_PRIVATE = /\.siteorigin-open-[^/\\]+[/\\]/;
 
 const dirs: string[] = [];
 const tmp = (p: string) => {
@@ -498,11 +501,12 @@ describe('opening a project ZIP file (#263)', () => {
 
   it('leaves nothing behind when the recipient cancels choosing a folder', async () => {
     const zip = await editableZip();
-    const mkdtemp = vi.spyOn(fsp, 'mkdtemp');
+    const mkdir = vi.spyOn(fsp, 'mkdir');
     vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({ canceled: true, filePaths: [] });
     expect(await new Controller(() => null).open(zip)).toEqual({ ok: false });
     expect(dialog.showOpenDialog).toHaveBeenCalledTimes(1);
-    expect(mkdtemp).not.toHaveBeenCalled();
+    expect(mkdir.mock.calls.filter(([p]) => String(p).includes('.siteorigin-open-'))).toEqual([]);
+    expect(existsSync(join(state.userData, 'unpacking'))).toBe(false);
   });
 
   it('cancels only the ZIP file being unpacked, not one waiting its turn', async () => {
@@ -522,7 +526,7 @@ describe('opening a project ZIP file (#263)', () => {
     const mkdir = fsp.mkdir.bind(fsp);
     let cancelled: string | undefined;
     vi.spyOn(fsp, 'mkdir').mockImplementation(async (p, o) => {
-      if (!cancelled && String(p).includes('.siteorigin-open-')) {
+      if (!cancelled && INSIDE_PRIVATE.test(String(p))) {
         cancelled = unpacking;
         c.cancelUnpacking();
       }
@@ -629,7 +633,7 @@ describe('opening a project ZIP file (#263)', () => {
     let cancelled = false;
     vi.spyOn(fsp, 'mkdir').mockImplementation(async (p, o) => {
       // The first folder made inside the private unpacking folder: files are being written.
-      if (!cancelled && String(p).includes('.siteorigin-open-')) {
+      if (!cancelled && INSIDE_PRIVATE.test(String(p))) {
         cancelled = true;
         // The unpacking dialog's Cancel.
         c.cancelUnpacking();
@@ -675,7 +679,7 @@ describe('opening a project ZIP file (#263)', () => {
     const mkdir = fsp.mkdir.bind(fsp);
     let answer: unknown;
     vi.spyOn(fsp, 'mkdir').mockImplementation(async (p, o) => {
-      if (answer === undefined && String(p).includes('.siteorigin-open-')) answer = c.cancelUnpacking();
+      if (answer === undefined && INSIDE_PRIVATE.test(String(p))) answer = c.cancelUnpacking();
       return mkdir(p, o as never);
     });
     chooseFolder(early);
@@ -714,6 +718,49 @@ describe('opening a project ZIP file (#263)', () => {
     }
   });
 
+  it('accounts for what a restore stopped before its last step left, and gives a retry the name it had taken (#6451)', async () => {
+    const zip = await editableZip();
+    const before = fingerprint(join(zip, '..'));
+    const parent = tmp('so-recipient-');
+    // The app is stopped with the finished copy about to move into the empty folder made for it: that never happens.
+    const rename = fsp.rename.bind(fsp);
+    const stopped = new Promise<void>((stop) =>
+      vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
+        if (!/\.siteorigin-open-[^/\\]+$/.test(String(from))) return rename(from, to);
+        stop();
+        return new Promise(() => {});
+      })
+    );
+    chooseFolder(parent);
+    void new Controller(() => null).open(zip);
+    await stopped;
+    vi.restoreAllMocks();
+    const [files] = readdirSync(parent).filter((n) => n.startsWith('.siteorigin-open-'));
+    expect(readdirSync(parent).sort()).toEqual([files, 'cafe']);
+
+    // The next run says what is there, and that neither is a project to use.
+    const c = new Controller(() => null);
+    const [left] = await c.interruptedUnpacks();
+    expect(left).toMatchObject({ zip, files: join(parent, files), empty: join(parent, 'cafe') });
+    expect(left.finished ?? left.copy).toBeUndefined();
+
+    // Opened again, the copy gets the name, and what is left says which folder is the one to use.
+    chooseFolder(parent);
+    expect((await c.open(zip)).needsTrust?.dir).toBe(join(parent, 'cafe'));
+    expect(await c.interruptedUnpacks()).toMatchObject([{ id: left.id, files: join(parent, files), copy: join(parent, 'cafe') }]);
+    expect((await c.interruptedUnpacks())[0].empty).toBeUndefined();
+
+    // Cleared, only the copy is left, whole.
+    const trashItem = vi.fn(async (path: string) => rmSync(path, { recursive: true }));
+    Object.assign(shell, { trashItem });
+    expect(await c.clearUnpack(left.id)).toEqual({ ok: true });
+    expect(trashItem.mock.calls).toEqual([[join(parent, files)]]);
+    expect(readdirSync(parent)).toEqual(['cafe']);
+    expect(existsSync(join(parent, 'cafe', 'siteorigin.project.json'))).toBe(true);
+    expect(await c.interruptedUnpacks()).toEqual([]);
+    expect(fingerprint(join(zip, '..'))).toBe(before);
+  });
+
   it('never unpacks into a folder that appears while it unpacks, and never inherits an old folder’s trust', async () => {
     const zip = await editableZip();
     const parent = tmp('so-recipient-');
@@ -722,7 +769,7 @@ describe('opening a project ZIP file (#263)', () => {
     const mkdir = fsp.mkdir.bind(fsp);
     let appeared = false;
     vi.spyOn(fsp, 'mkdir').mockImplementation(async (p, o) => {
-      if (!appeared && String(p).includes('.siteorigin-open-')) {
+      if (!appeared && INSIDE_PRIVATE.test(String(p))) {
         appeared = true;
         // Something else makes the folder the copy would have taken.
         mkdirSync(join(parent, 'cafe'));

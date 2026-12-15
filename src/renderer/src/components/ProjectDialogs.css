@@ -561,6 +561,48 @@
   .modal:has(> .modal-body > .trust-body) > .modal-head > svg {
     color: var(--amber);
   }
+  /* What interrupted unpackings left (#6451): each one its own part, its folders named and shown, then what can be done. */
+  .unpack-left,
+  .unpack-left-item {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .unpack-left :is(p, h3) {
+    margin: 0;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+  .unpack-left h3 {
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .unpack-left-item {
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+  }
+  .unpack-left .unpack-left-help {
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-2);
+  }
+  .unpack-left-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .unpack-left-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .unpack-left-actions > p {
+    flex: 1 1 200px;
+  }
+
   .damaged-body {
     display: flex;
     flex-direction: column;

@@ -60,6 +60,7 @@ import type {
   SavedCopy,
   SourceSyncStatus,
   TrustRequest,
+  InterruptedUnpack,
   Downloading,
   UnpackCancel,
   Unpacking
@@ -85,7 +86,8 @@ import { EXPORT_HISTORY_FILE, readExportHistory, type ExportHistory } from '../e
 import { VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { aroundChosen, notAProject, NOT_A_PROJECT } from '../near-project';
 import { discoverSites } from '../site-discovery';
-import { expectedFolder, filesToWrite, NOT_A_PROJECT_ZIP, readProjectZip, unpackProject, WEBSITE_ZIP, ZipError } from '../unzip';
+import { UnpackRecords } from '../unpack-records';
+import { expectedFolder, filesWritten, NOT_A_PROJECT_ZIP, readProjectZip, unpackProject, WEBSITE_ZIP, ZipError } from '../unzip';
 import {
   copyProjectSource,
   leaveOutRetiredAssets,
@@ -1293,6 +1295,9 @@ export class ProjectLifecycle {
   /** The last id given a download, so a Cancel pressed for one that has ended never calls off another. */
   private downloads = 0;
 
+  /** What unpacking a project ZIP file left when the app was stopped before it was done (#6451). */
+  private unpacks = new UnpackRecords(() => join(app.getPath('userData'), 'unpacking'));
+
   /** Project ZIP files are opened one at a time, each after the last has finished or cleaned up. */
   private zipOpens: Promise<unknown> = Promise.resolve();
 
@@ -2310,6 +2315,8 @@ export class ProjectLifecycle {
     if (unservable) return { ok: false, message: unservable };
     // A trust given to an earlier folder of the same name (since deleted) never carries over to this one.
     const slug = slugify(name) || 'website';
+    // The empty folder an unpacking that was stopped left by this name goes first, so this copy gets the name (#6451).
+    await this.unpacks.freeName(parent, slug);
     // The dialog names the folder it will be in, a number added already when a folder by its name is there.
     const folder = expectedFolder(parent, slug);
     // The dialog counts the files as they are written, a few times a second at most.
@@ -2320,9 +2327,12 @@ export class ProjectLifecycle {
       sent = now;
       this.context.send('projects:unpacking', { name, dir: parent, folder, done, total } satisfies Unpacking);
     };
+    const unpacked = filesWritten(project.entries, project.root);
+    const log = this.unpacks.start({ name, zip: file, parent, root: project.root, unpacked });
     const unpacking = { abort, placing: false, late: false };
     const run = unpackProject(file, project, parent, slug, {
       signal: abort.signal,
+      log,
       onPlacing: (placing) => (unpacking.placing = placing),
       beforePublish: async (dir, staged) => {
         const at = canonicalDir(dir);
@@ -2338,11 +2348,12 @@ export class ProjectLifecycle {
     // Quitting calls it off and waits for it, as for a new project being made.
     this.creations.set(run, abort);
     this.unpacking = unpacking;
-    progress(0, filesToWrite(project.entries, project.root));
+    progress(0, unpacked.length);
     let dir: string;
     try {
       dir = await run;
     } catch (e) {
+      await log.end(null);
       // A damaged file, or files a cancelled unpacking could not remove, are explained; a cancel alone is not.
       if (e instanceof ZipError) return { ok: false, message: e.message };
       // Told it was too late to cancel, but the move failed and the copy was removed after all (#6450).
@@ -2366,10 +2377,31 @@ export class ProjectLifecycle {
       if (this.unpacking === unpacking) this.unpacking = null;
       this.context.send('projects:unpacking', null);
     }
-    const unpacked = canonicalDir(dir);
-    const summary = await trustSummary(unpacked);
-    this.trustAsked.set(unpacked, await configHash(unpacked));
-    return { ok: false, needsTrust: { dir: unpacked, name, reason: 'unpacked', summary } };
+    const copy = canonicalDir(dir);
+    const summary = await trustSummary(copy);
+    this.trustAsked.set(copy, await configHash(copy));
+    await log.end(copy);
+    return { ok: false, needsTrust: { dir: copy, name, reason: 'unpacked', summary } };
+  }
+
+  /**
+   * What unpackings of project ZIP files left when the app was stopped before they were done (#6451), for Welcome. Each
+   * folder listed may be shown in its own.
+   */
+  async interruptedUnpacks(): Promise<InterruptedUnpack[]> {
+    const found = await this.unpacks.list();
+    for (const u of found) for (const path of [u.files, u.empty, u.finished, u.copy]) if (path) this.exportPaths.add(path);
+    return found;
+  }
+
+  /** Clear what the unpacking `id` left: its unfinished files to the Trash, while nothing else is with them, and its empty folder. */
+  clearUnpack(id: string): Promise<{ ok: true } | { ok: false; message: string }> {
+    return this.unpacks.clear(id, (path) => shell.trashItem(path));
+  }
+
+  /** Leave what the unpacking `id` left where it is, and list it no more. */
+  dismissUnpack(id: string): Promise<void> {
+    return this.unpacks.dismiss(id);
   }
 
   /**

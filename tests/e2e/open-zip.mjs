@@ -2,7 +2,8 @@
 // recipient opens that ZIP file from Welcome's Open project. They choose where the working copy goes, trust it, and
 // edit it with its pages and media intact. Opening the same ZIP file again makes a second copy beside the first
 // without touching it; cancelling while it unpacks leaves nothing behind, and a cancel once the finished copy is moving
-// into its folder says it is kept (#6450); a website ZIP is explained instead. The
+// into its folder says it is kept (#6450); a website ZIP is explained instead. An app
+// stopped with the copy about to move into place says on its next launch what it left, and clears it (#6451). The
 // app's chooser fixtures answer its native choosers, so nothing appears on screen.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -22,7 +23,7 @@ import {
   withTimeout
 } from './harness.mjs';
 
-const { WORK, cleanup } = scratch('open-zip');
+const { WORK, SHOTS, cleanup } = scratch('open-zip');
 const { app, win, errors } = await launch(WORK);
 const name = 'Harbour Lane Studio';
 const exportsDir = join(WORK, 'exports');
@@ -33,9 +34,9 @@ const zip = join(exportsDir, 'harbour-lane-studio-source.zip');
 
 /** The next native pickers answer with these paths, in order: the ZIP file, then where its copy goes. A picker nobody
  *  answered is closed and recorded, which the end of the script checks for. */
-const answerPickers = (paths) =>
+const answerPickers = (paths, to = app) =>
   answerChoosers(
-    app,
+    to,
     paths.map((p) => ({ dialog: 'open', paths: [p] }))
   );
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
@@ -153,7 +154,7 @@ await app.evaluate(() => {
   const gate = new Promise((r) => (release = r));
   globalThis.__unpackGate = { release, restore: () => (fsp.mkdir = mkdir) };
   fsp.mkdir = async function (p, o) {
-    if (String(p).includes('.siteorigin-open-')) await gate;
+    if (/\.siteorigin-open-[^/\\]+[/\\]/.test(String(p))) await gate;
     return mkdir.call(this, p, o);
   };
 });
@@ -244,6 +245,75 @@ assert.deepEqual(
   'every picker shown was one the script answered'
 );
 assert.deepEqual(errors, [], 'no page errors');
-await app.close();
+
+step('an app stopped before the copy is in place says what it left when it next starts, and clears it (#6451)');
+const late = join(WORK, 'late');
+mkdirSync(late);
+await win.evaluate(() => window.builder.projects.close());
+await win.waitForSelector('.welcome');
+// The last step, the hidden folder moving into the empty one made for it, never comes.
+await app.evaluate(() => {
+  const fsp = process.getBuiltinModule('node:fs').promises;
+  const rename = fsp.rename;
+  fsp.rename = function (from, to) {
+    if (!/\.siteorigin-open-[^/\\]+$/.test(String(from))) return rename.call(this, from, to);
+    globalThis.__moving = true;
+    return new Promise(() => {});
+  };
+});
+await answerPickers([zip, late]);
+await openProjectCommand();
+await eventually(
+  async () => assert.equal(await app.evaluate(() => globalThis.__moving === true), true, 'the copy is about to move'),
+  60000
+);
+const gone = new Promise((r) => app.process().once('exit', r));
+app.process().kill('SIGKILL');
+await withTimeout(gone, 30000, 'The stopped app’s exit');
+const hidden = readdirSync(late).find((n) => n.startsWith('.siteorigin-open-'));
+assert.deepEqual(readdirSync(late).sort(), [hidden, 'harbour-lane-studio'], 'the stop left the hidden folder and the empty one');
+const next = await launch(WORK);
+await next.win.waitForSelector('.welcome');
+const notice = next.win.getByRole('button', { name: `Unpacking ${name} was interrupted.` });
+await notice.click();
+const said = next.win.getByRole('dialog', { name: 'Interrupted unpacking' });
+const paths = said.locator('.path-text');
+/** The window once the dialog has finished coming in. */
+const shot = async (file) => {
+  await said.evaluate((el) => Promise.all(el.parentElement.getAnimations({ subtree: true }).map((a) => a.finished)));
+  await next.win.screenshot({ path: join(SHOTS, `${file}.png`) });
+};
+const at = realpathSync(late);
+assert.deepEqual(await paths.allTextContents(), [join(at, hidden), join(at, 'harbour-lane-studio')], 'both folders are named');
+await shot('open-zip-interrupted');
+await said.getByRole('button', { name: 'Close' }).last().click();
+// Opened again, the copy takes the name the stopped one had, and the dialog says which folder is the one to use.
+await answerPickers([zip, late], next.app);
+await next.win
+  .getByRole('button', { name: /Open project/ })
+  .first()
+  .click();
+const again = next.win.getByRole('dialog', { name: 'Trust this project?' });
+await again.waitFor({ timeout: 30000 });
+await again.getByRole('button', { name: 'Cancel' }).click();
+await notice.click();
+assert.deepEqual(await paths.allTextContents(), [join(at, 'harbour-lane-studio'), join(at, hidden)], 'the working copy, and what is left');
+assert.ok(existsSync(join(late, 'harbour-lane-studio', 'siteorigin.project.json')), 'the copy is a project');
+await shot('open-zip-retried');
+// Nothing is moved to this computer's own Trash by a test: the folder it is asked to take is recorded and removed.
+await next.app.evaluate(({ shell }) => {
+  shell.trashItem = async (path) => {
+    globalThis.__trashed = path;
+    await process.getBuiltinModule('node:fs').promises.rm(path, { recursive: true });
+  };
+});
+await said.getByRole('button', { name: `Clear what unpacking ${name} left` }).click();
+await said.waitFor({ state: 'detached', timeout: 30000 });
+assert.equal(await notice.count(), 0, 'nothing more is said of it');
+assert.equal(await next.app.evaluate(() => globalThis.__trashed), join(at, hidden), 'only the hidden folder goes to the Trash');
+assert.deepEqual(readdirSync(late), ['harbour-lane-studio'], 'the working copy is left, and nothing else');
+assert.equal(sha(zip), zipHash, 'the ZIP file is unchanged');
+assert.deepEqual(next.errors, [], 'no page errors after the restart');
+await next.app.close();
 cleanup();
 console.log('\nopen-zip: all checks passed');
