@@ -8,12 +8,19 @@ export interface ReplaceAsk {
   /** The matches chosen, as the worker found them in the same copy of the project. */
   chosen: ContentMatch[];
   replacement: string;
+  /** The destinations the search lists itself (by partKey), so none is listed again as a call link left behind. */
+  listed: string[];
+  /** The call links left behind the author chose to change too, as `callKey` names them. */
+  calls: string[];
   role: GuestRole | null;
   grant: CopyOnlyGrant | null;
 }
 
 export interface ReplaceReview {
+  /** What Replace makes: the chosen matches, and the call links chosen with them. */
   plan: ReplacePlan;
+  /** The call links the chosen words leave dialling the number they replace (#6411), chosen or not. */
+  calls: ContentMatch[];
   /**
    * When the plan is refused for a removal: the chosen links the project refuses to leave empty, each tried alone, and
    * whether the rest would go through without them. Empty and false otherwise.
@@ -23,6 +30,9 @@ export interface ReplaceReview {
   /** Why the host would refuse a live session guest's batch by its edits (lib/find-guest.ts guestBatchProblem), or null. */
   guestRefusal: string | null;
 }
+
+/** A call link as the author chose it: one whose number, or the pages that show it, change since has to be chosen again. */
+export const callKey = (m: ContentMatch): string => JSON.stringify([m.id, m.match, m.field.sharedPages ?? null]);
 
 /** The edits a replacement makes and what is in its way, dry-run away from the editor's thread. */
 export const reviewReplace = projectQuery<ReplaceAsk, ReplaceReview>('plan-replace');
