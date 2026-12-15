@@ -467,6 +467,7 @@ describe('the set as it crosses to the main process', () => {
       'buttondownUsername',
       'endpoint',
       'kitForm',
+      'mailchimpAction',
       'mailerliteForm',
       'turnstileSiteKey'
     ]);

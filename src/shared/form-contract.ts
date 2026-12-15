@@ -15,6 +15,7 @@ import { isBinding } from '@shared/types';
 import { BEEHIIV } from '@shared/newsletter-providers/beehiiv';
 import { BUTTONDOWN } from '@shared/newsletter-providers/buttondown';
 import { KIT } from '@shared/newsletter-providers/kit';
+import { MAILCHIMP } from '@shared/newsletter-providers/mailchimp';
 import { MAILERLITE } from '@shared/newsletter-providers/mailerlite';
 
 /**
@@ -343,8 +344,11 @@ export interface PostingNewsletterProvider extends NewsletterProviderBase {
   mode: 'fetch' | 'native-post';
   /** The address the form sends to, from the settings as read, or undefined when they make none. */
   action(values: NewsletterValues): string | undefined;
-  /** The names it reads the visitor's email address and name under (`EMAIL`, `FNAME`). Without `name`, it takes no name. */
-  fields: { email: string; name?: string };
+  /**
+   * The names it reads the visitor's email address and name under (`EMAIL`, `FNAME`). Without `name`, it takes no name.
+   * `others` are more names it reads, by the key the form sends a field under (`last-name` as `LNAME`).
+   */
+  fields: { email: string; name?: string; others?: Readonly<Record<string, string>> };
   /** The hidden inputs it needs with every sign-up (a honeypot, `embed=1`), by name, from the settings as read. */
   hidden?(values: NewsletterValues): Readonly<Record<string, string>>;
   /**
@@ -426,7 +430,14 @@ export function newsletterRegistry(providers: readonly NewsletterProvider[]): Ne
   }
   // Fixed once checked: a setting renamed later would be read by the form but protected under its old name.
   for (const p of providers) {
-    for (const part of [p.hosts, p.links, p.settings, ...p.links, ...p.settings, ...(p.mode === 'provider-form' ? [] : [p.fields])])
+    for (const part of [
+      p.hosts,
+      p.links,
+      p.settings,
+      ...p.links,
+      ...p.settings,
+      ...(p.mode === 'provider-form' ? [] : [p.fields, p.fields.others ?? {}])
+    ])
       Object.freeze(part);
     Object.freeze(p);
   }
@@ -443,7 +454,7 @@ export function newsletterRegistry(providers: readonly NewsletterProvider[]): Ne
  * (formConnectionProblem), and no live-session guest or collection entry may change where it sends
  * (FORM_DESTINATIONS, engine/form-destinations.ts).
  */
-export const NEWSLETTER_PROVIDERS: NewsletterRegistry = newsletterRegistry([BUTTONDOWN, KIT, MAILERLITE, BEEHIIV]);
+export const NEWSLETTER_PROVIDERS: NewsletterRegistry = newsletterRegistry([BUTTONDOWN, KIT, MAILCHIMP, MAILERLITE, BEEHIIV]);
 
 /**
  * The website's newsletter runtime (#5775, generator/newsletter.ts): a module of plain data that a Signup form looks its
@@ -632,7 +643,7 @@ export type NewsletterDestination =
       label: string;
       mode: 'fetch' | 'native-post';
       action: string;
-      names: { email: string; name?: string };
+      names: { email: string; name?: string; others?: Readonly<Record<string, string>> };
       hidden: Readonly<Record<string, string>>;
       confirmsDelivery: boolean;
     }
@@ -722,7 +733,11 @@ function resolveDestination(
       label,
       mode: provider.mode,
       action,
-      names: { email: provider.fields.email, ...(provider.fields.name ? { name: provider.fields.name } : {}) },
+      names: {
+        email: provider.fields.email,
+        ...(provider.fields.name ? { name: provider.fields.name } : {}),
+        ...(provider.fields.others ? { others: { ...provider.fields.others } } : {})
+      },
       hidden: { ...provider.hidden?.(values) },
       confirmsDelivery: provider.mode === 'fetch' && provider.confirmsDelivery
     }
@@ -731,20 +746,23 @@ function resolveDestination(
 
 /**
  * The fields of a form that sends to a newsletter provider itself that the provider reads (the first Email field, as its
- * email address; the field sent as `name`, where it takes a name), by their position: the runtime's `newsletterNames`,
- * exactly. Each other field keeps its own key; one whose key is a name the provider reads as something else is a clash.
+ * email address; the field sent as `name`, where it takes a name; and those whose key is one of its `others`), by their
+ * position: the runtime's `newsletterNames`, exactly. Each other field keeps its own key; one whose key is a name the provider reads as something else is a clash.
  */
 export function newsletterFieldNames(
-  names: { email: string; name?: string },
+  names: { email: string; name?: string; others?: Readonly<Record<string, string>> },
   hidden: Readonly<Record<string, string>>,
   fields: readonly FormField[]
 ): { email?: number; name?: number; sent: string[]; clash?: string } {
   const keys = fields.map((f, i) => formFieldKey(f ?? {}, i));
   const email = fields.findIndex((f) => f?.type === 'email');
   const name = names.name ? keys.findIndex((key, i) => key === 'name' && i !== email) : -1;
-  const sent = keys.map((key, i) => (i === email ? names.email : i === name ? names.name! : key));
+  const others = names.others ?? {};
+  const sent = keys.map((key, i) =>
+    i === email ? names.email : i === name ? names.name! : Object.hasOwn(others, key) ? others[key] : key
+  );
   // Each name the provider reads as one of its own, once: a field of the form's own sent under one of them too is a clash.
-  const own = [names.email, ...(name >= 0 ? [names.name!] : []), ...Object.keys(hidden)];
+  const own = [names.email, ...(name >= 0 ? [names.name!] : []), ...Object.values(others), ...Object.keys(hidden)];
   const clash = own.find((n) => sent.filter((s) => s === n).length + (Object.hasOwn(hidden, n) ? 1 : 0) > 1);
   return { ...(email >= 0 ? { email } : {}), ...(name >= 0 ? { name } : {}), sent, ...(clash !== undefined ? { clash } : {}) };
 }
