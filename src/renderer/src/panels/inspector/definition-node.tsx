@@ -722,11 +722,12 @@ export function DefinitionNodeInspector({
               onSet={savedInLane(JSON.stringify(['def', def.id, node.id]), scope, (property, value, expectedRevision, inState, opts) => {
                 // Resetting a value restores the original design's value, when there is one.
                 const restore = value === null ? original?.[styleScopeKey(scope, inState)]?.[property] : undefined;
-                const along = styleChangesWith(owner, node.id, scope, property, restore ?? value, inState);
+                // A reset restores alone: only a value chosen brings edits with it.
+                const along = styleChangesWith(owner, node.id, scope, property, value, inState);
                 return commitOps(
                   [
                     { type: 'node.setStyle', owner, nodeId: node.id, ...styleAt(scope, inState), property, value: restore ?? value },
-                    ...along
+                    ...along.ops
                   ],
                   styleLabel(state, property, refTo(owner, node.id), undefined, restore ?? value, inState),
                   along.ops.length
