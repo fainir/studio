@@ -155,7 +155,7 @@ async function offered() {
   installReleases(inter, [lora]);
   const c = new Controller(() => null);
   c.send = () => undefined;
-  partOf(c, 'lifecycle').startRuntime = async () => undefined;
+  partOf(c, 'runtime').startRuntime = async () => undefined;
   controllers.push(c);
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
   await vi.waitFor(() => expect(c.snapshot()?.themeUpdates?.release).toBeDefined());
@@ -309,7 +309,7 @@ describe('a page before and after the release a site is offered (#6335)', () => 
     const held = writes.hold();
     const asked = prepare();
     await held.entered;
-    const stopping = partOf<{ stopPreview(): Promise<void> }>(c, 'lifecycle').stopPreview();
+    const stopping = partOf<{ stopPreview(): Promise<void> }>(c, 'runtime').stopPreview();
     held.go();
     await stopping;
     expect(folders(dir)).toEqual([]);
