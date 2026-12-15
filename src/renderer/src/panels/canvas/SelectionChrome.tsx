@@ -42,6 +42,7 @@ import { focusInspector } from '../../lib/inspector-focus';
 import { editWithAiOffered, structureOffered } from '../../lib/remote-session';
 import { aiAimedAtSelection } from '../../lib/right-rail';
 import { shownView } from '@shared/template-view';
+import type { EditReach } from '../../lib/edit-reach';
 import { ariaKeys, keys } from './shortcut-text';
 
 /** The width of `text` in the type of the canvas's labels (12px semibold, the app's font), measured once per string. */
@@ -72,6 +73,9 @@ function scopeWidth(text: string): number {
   }
   return scopeContext ? scopeContext.measureText(text).width : text.length * 6.2;
 }
+
+/** What an edit's scope takes beside its words: its icon, the gaps around it and the rule before "Esc to cancel". */
+const SCOPE_EXTRA = 36;
 
 /** The lines `text` breaks into between words at `width`, in the canvas's label type, and how wide the widest is. */
 export function wrapLabel(text: string, width: number): { lines: number; widest: number } {
@@ -344,6 +348,7 @@ export function SelectionChip({
   canMove,
   gripless = false,
   editing,
+  editScope = null,
   onMore,
   more,
   onGrip,
@@ -380,6 +385,8 @@ export function SelectionChip({
   /** The selection shows nowhere on the page with a box of its own to drag from (#4515): it is moved with the arrows. */
   gripless?: boolean;
   editing: boolean;
+  /** Where the text being edited shows, when that is more than the page on screen (lib/edit-reach). */
+  editScope?: EditReach | null;
   onMore: (el: HTMLElement, focusLast?: boolean) => void;
   more: MenuTriggerProps;
   onGrip: (e: React.PointerEvent) => void;
@@ -577,7 +584,9 @@ export function SelectionChip({
     // Over a narrow frame (Phone at a small zoom) the hints give their room to what the edit is and to Done: Esc to
     // cancel is left to the chip's description and Done's ⌘↩ to its key shortcut, rather than squeezing "Editing
     // text" to a letter.
-    const hint = room >= 300;
+    // Where the change shows takes its room first.
+    const hint = room >= 300 + (editScope ? Math.ceil(scopeWidth(editScope.short)) + SCOPE_EXTRA : 0);
+    const description = [editScope?.full, hint ? '' : 'Esc to cancel'].filter(Boolean).join(' ');
     return (
       <div
         ref={ref}
@@ -587,7 +596,7 @@ export function SelectionChip({
         data-selection={key || undefined}
         role="toolbar"
         aria-label={`Editing ${what}`}
-        aria-description={hint ? undefined : 'Esc to cancel'}
+        aria-description={description || undefined}
         onKeyDown={onKeyDown}
         onFocus={trackFocus}
         onBlur={trackBlur}
@@ -595,6 +604,15 @@ export function SelectionChip({
         <span className="name">
           <Pencil />
           <span className="label">Editing {what}</span>
+          {editScope && (
+            <Tooltip label={editScope.full}>
+              <span className="of scope">
+                <Users />
+                <span className="ellipsis">{editScope.short}</span>
+              </span>
+            </Tooltip>
+          )}
+          {hint && editScope && <span className="chip-sep" aria-hidden="true" />}
           {hint && <span className="of">Esc to cancel</span>}
         </span>
         <button className="chip-text raised" aria-keyshortcuts={ariaKeys('Meta+Enter')} onClick={onDone}>

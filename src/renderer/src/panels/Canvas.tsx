@@ -249,6 +249,7 @@ import { KeptPage } from './KeptPage';
 import { PROGRESS_LEAST, StartupProgress } from './StartupProgress';
 import { keptPageFits, keptPlaceFits, type KeptFrame } from '@shared/kept-page';
 import { useTransitionAnnouncement } from '../lib/announce';
+import { editReach } from '../lib/edit-reach';
 import { runPhase } from '../lib/savestate';
 import { clampViewport, frameKeyResize, VIEWPORT_LIMITS, type FrameSide } from '../lib/layout';
 import { practiceSentNote, type FormSend, type PracticeResult, type PreviewForm } from '../lib/form-practice';
@@ -740,6 +741,10 @@ export function Canvas() {
   const [resizing, setResizing] = useState<'left' | 'right' | null>(null);
   /** An inline text edit is open on the page: the selection and chip say so, with a way to finish. */
   const [editing, setEditing] = useState(false);
+  /** The latest text edit open on the page: what its toolbar says of where it shows is read from what it saves to. */
+  const [openEdit, setOpenEdit] = useState<PendingTextEdit | null>(null);
+  /** The one the page last said it opened: only then is its reach said aloud, never for an edit it refused. */
+  const [startedEdit, setStartedEdit] = useState<PendingTextEdit | null>(null);
   /** Said to screen readers after a move, since the drop line and the new order are visual only. */
   const [announcement, setAnnouncement] = useState('');
   /** Ways the selection chip's Previous or Next item found no item showing the part in, for the selection and page as
@@ -1291,6 +1296,11 @@ export function Canvas() {
   const layoutSaid = useTransitionAnnouncement(layoutKey, (prev, next) =>
     next ? `Editing the ${next.split('\n')[0]}. ${next.split('\n')[1]}.` : prev ? `Finished editing the ${prev.split('\n')[0]}` : null
   );
+
+  // Typing in shared text says where it shows, in the edit's toolbar and once aloud: focus is in the page by then.
+  const editScope = editing && openEdit && state ? editReach(state, openEdit) : null;
+  const scopeToSay = startedEdit === openEdit ? (editScope?.full ?? null) : null;
+  const editScopeSaid = useTransitionAnnouncement(scopeToSay, (_, next) => next);
 
   // While editing, a page that never says it has opened (no reply, no error) is reported as a problem after a while,
   // so the canvas offers Try again instead of saying "Opening…" for ever with the page closed to picks. A restart
@@ -1885,6 +1895,7 @@ export function Canvas() {
     if (lost.length) releaseCanvasDrafts(lost);
     inlineEdit.active = pendingEdits.current.size > 0;
     setEditing(inlineEdit.active);
+    setOpenEdit([...pendingEdits.current.values()].at(-1) ?? null);
     markTypedEdits();
     // A reload of the host's preview waited for the edit (#766): its text is on its way to the host now.
     if (!inlineEdit.active && remoteReloadOwed.current) setTimeout(reloadRemoteFrame);
@@ -1918,7 +1929,7 @@ export function Canvas() {
     editsBegun.current++;
     // Where it is typed, to keep its text through a crash (lib/canvas-drafts).
     const kept = canvasDraftBase(getState(), { ref, desc, code, within });
-    pendingEdits.current.set(editId, {
+    const pending: PendingTextEdit = {
       ref,
       desc: editDescKey(desc),
       base: getState().snapshot,
@@ -1927,9 +1938,11 @@ export function Canvas() {
       ...(kept ? { kept } : {}),
       ...(restore ? { restored: true } : {}),
       ...(opts?.fallback ? { fallback: opts.fallback } : {})
-    });
+    };
+    pendingEdits.current.set(editId, pending);
     inlineEdit.active = true;
     setEditing(true);
+    setOpenEdit(pending);
     // Marked text is edited as the text its property is: the page refuses an element that shows it otherwise.
     // The canvas zoom, so the page draws its formatting toolbar at the editor's size, and the site's pages, which its
     // link field suggests (as the Inspector's does).
@@ -2463,6 +2476,7 @@ export function Canvas() {
     currentZoom,
     descFor,
     endInlineEdit,
+    textEditStarted: setStartedEdit,
     endKeptHold,
     holdForFirstScreen,
     keyboardAt,
@@ -6585,6 +6599,7 @@ export function Canvas() {
                 // Dragged from where it shows: one with no box of its own on the page has nowhere to drag from (#4515).
                 gripless={!!rects.selected[0]?.anchor}
                 editing={editing}
+                editScope={editScope}
                 onDone={() => post('commitTextEdit')}
                 onMove={(dir) => void announcedMove(() => moveLayers(dir))}
                 onStep={onStep}
@@ -6710,6 +6725,9 @@ export function Canvas() {
       </p>
       <p className="sr-only" role="status">
         {announcement}
+      </p>
+      <p className="sr-only" role="status">
+        {scopeToSay ? editScopeSaid : ''}
       </p>
       {/* The canvas's foot: one column of bars, bottom-up from its floor (Canvas.css). In tab order the Previewing bar
           comes first, then a page problem (recovery close at hand), Form practice and the AI's notice. */}

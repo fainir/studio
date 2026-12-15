@@ -253,6 +253,7 @@ export interface BridgeContext {
   currentZoom: () => number;
   descFor: (ref: ElementRef | null, via?: ElementRef | null) => BridgeDesc | null;
   endInlineEdit: (editId?: string) => void;
+  textEditStarted: (edit: PendingTextEdit) => void;
   endKeptHold: (ready: boolean) => void;
   holdForFirstScreen: (path: string) => void;
   keyboardAt: (s: ReturnType<typeof getState>) => { frameFocused: boolean; mode: 'preview' | 'edit'; inlineEdit: boolean };
@@ -419,6 +420,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
       currentZoom,
       descFor,
       endInlineEdit,
+      textEditStarted,
       endKeptHold,
       holdForFirstScreen,
       keyboardAt,
@@ -1337,6 +1339,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           const edit = pendingEdits.current.get(String(p.editId));
           if (!edit) break;
           edit.started = true;
+          textEditStarted(edit);
           // Kept text put back is on its element now, to carry on with: it is no longer on offer.
           if (edit.restored) takeCanvasDraftOffer(String(p.editId));
           break;
