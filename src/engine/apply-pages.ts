@@ -113,7 +113,7 @@ export function pageCreate(state: ProjectState, op: Op<'page.create'>): OpResult
   const at = after >= 0 ? after + 1 : newPageAt(Object.values(state.pages), order, route);
   if (at >= 0) order.splice(at, 0, id);
   else order.push(id);
-  const nav = addPageToMenus(state, page, !!op.addToNavigation, op.addToFooter ?? !!op.addToNavigation);
+  const nav = addPageToMenus(state, page, !!op.addToNavigation, op.addToFooter ?? !!op.addToNavigation, op.footerColumn);
   return { pageId: id, route, ...nav };
 }
 
@@ -160,14 +160,24 @@ function menuRow(
 /**
  * Append a top-level link to the shared footer's links (#1882), after the others: a page or a collection's index the
  * author asked to add to the site's menus. The footer keeps its own order. False (and nothing changed) when there is
- * no such list, it is full or filled from somewhere else, or its rows can't hold the link.
+ * no such list, it is full or filled from somewhere else, or its rows can't hold the link. `column` is the footer column
+ * it goes in (#6435), refused when the footer's links have no such column; without one the link starts in the default.
  */
-function addToFooterLinks(state: ProjectState, label: string, link: LinkValue, language?: string): boolean {
+function addToFooterLinks(state: ProjectState, label: string, link: LinkValue, language?: string, column?: string): boolean {
   const menu = openMenu(state, 'footer', language);
   if (!menu?.room.top) return false;
   const { node, schema, list } = menu;
+  if (column !== undefined) {
+    const field = schema.fields.column;
+    if (field?.type !== 'enum' || !field.options.some((o) => o.value === column)) fail(`The footer’s links have no column "${column}".`);
+  }
   // A top-level link, whatever a new row of a list that groups links starts as.
-  const item = menuRow(state, schema, { label, link, ...(schema.fields.sub?.type === 'boolean' ? { sub: false } : {}) });
+  const item = menuRow(state, schema, {
+    label,
+    link,
+    ...(schema.fields.sub?.type === 'boolean' ? { sub: false } : {}),
+    ...(column !== undefined ? { column } : {})
+  });
   if (!item) return false;
   node.props.links = [...list, item];
   return true;
@@ -183,7 +193,8 @@ function addPageToMenus(
   state: ProjectState,
   page: PageDoc,
   header: boolean,
-  footer: boolean
+  footer: boolean,
+  footerColumn?: string
 ): { addedToNavigation?: boolean; addedToFooter?: boolean } {
   const result: { addedToNavigation?: boolean; addedToFooter?: boolean } = {};
   if (header) result.addedToNavigation = addToHeaderNavigation(state, page);
@@ -192,7 +203,8 @@ function addPageToMenus(
       state,
       page.navLabel || page.title,
       { type: 'page', target: page.id },
-      pageLanguage(state.site, page)
+      pageLanguage(state.site, page),
+      footerColumn
     );
   return result;
 }

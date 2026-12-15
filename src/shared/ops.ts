@@ -1338,6 +1338,13 @@ export const OPERATION_SCHEMAS = {
         .describe(
           "Whether the new page's link joins the shared footer's links, apart from the header menu: true without addToNavigation for a footer-only page (a privacy policy, terms), false with it to keep the page out of the footer. Omitted: as addToNavigation. A page inside another never joins the footer."
         ),
+      footerColumn: z
+        .string()
+        .max(40)
+        .optional()
+        .describe(
+          'The footer column the new page\'s link goes in: a value of the "column" field of the footer\'s links ("2"). Omitted: the first. Only for a link that joins the footer.'
+        ),
       draft: z
         .boolean()
         .optional()
