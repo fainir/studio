@@ -1471,9 +1471,9 @@ export async function recoverJournal(
   // never replayed half-way past it, so the project's documents are never read out of step: nothing is opened. Any
   // other save is replayed as it always is, the run left for its own recovery.
   const marked = markerText === null ? null : runMarkerOf(markerText);
-  const unread = markerText !== null && !marked;
-  if (unread && typeof journal.finishRun === 'string') return runRecordUnread(session, strict);
-  if (unread && journal.runMarker !== undefined) throw runRecordStops(strict);
+  const runUnread = markerText !== null && !marked;
+  if (runUnread && typeof journal.finishRun === 'string') return runRecordUnread(session, strict);
+  if (runUnread && journal.runMarker !== undefined) throw runRecordStops(strict);
   if (typeof journal.finishRun === 'string') {
     // Finishing a run only records its step: the journal is only acted on when that step is whole and applied,
     // and belongs to the run still marked. Otherwise it is set aside and the marked run is rolled back.
@@ -1604,7 +1604,7 @@ export async function recoverJournal(
     if (source && journal.deletes.some((x) => x.path === source) && (await onDisk(source)) !== null) deletedOutside.push(d.path);
   }
   // What it found is recorded in the run's record before the source goes: one that cannot be read whole stops it.
-  if (deletedOutside.length && unread) throw runRecordStops(strict);
+  if (deletedOutside.length && runUnread) throw runRecordStops(strict);
   if (deletedOutside.length && marked) {
     const run: RunMarker & { deletedOutside?: unknown } = marked;
     // Written before the source goes; if it cannot be, recovery stops here and is tried again on the next open.
