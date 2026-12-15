@@ -38,7 +38,6 @@ import {
   Plus,
   Settings2,
   Shuffle,
-  Sparkles,
   Square,
   TriangleAlert
 } from 'lucide-react';
@@ -62,12 +61,10 @@ import { turnState } from '@shared/turns';
 import { type ProjectState } from '@shared/types';
 import { refLabel } from '@shared/model';
 import { readStartupBrief } from '@shared/startup-brief';
-import { setAiFeatures } from '../lib/ai-switch';
 import {
   api,
   canvasTarget,
   getState,
-  layoutChange,
   refreshProviders,
   saveLocal,
   saveSettings,
@@ -145,7 +142,7 @@ import {
 import { localStudentName, studentModel } from '@shared/ai-students';
 import { spokenText } from '../lib/spoken-text';
 import { fullModelId, providerLabel, remoteServerHost, turnModelText } from '@shared/turn-model';
-import { SITEORIGIN_AI_DISCLOSURE, SITEORIGIN_AI_LIMITS, SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
+import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import { localServerKey } from '@shared/local';
 import { modelPickerRows, type LocalListing, type ModelPickerRow } from '../lib/modelPicker';
 import {
@@ -197,7 +194,6 @@ import {
 } from '../lib/chatTarget';
 import { CHAT_FOCUS_WAIT_MS, chatFocusStep, draftFirstResets } from '../lib/page-start';
 import { chatSuggestions, workspaceStarters, type FormDestination } from '@shared/chatSuggestions';
-import { AI_ATTACHMENT_FACTS } from '../lib/ai-privacy';
 import { useSeoReport } from '../lib/seo-report-cache';
 import { continuesLowerTier, routeFacts } from '@shared/chat-route';
 import { useBundledModel } from '../lib/bundled-model';
@@ -271,7 +267,7 @@ import { ChipList, ChipValue, CodePreview, type ChipAnchor, type ChipRow } from 
 import { MAX_MENTIONS, messageMentions } from '@shared/chat-mentions';
 import { requestRoutingReview } from '../lib/formRoutingReview';
 import { perfOn, perfWork } from '../lib/perf';
-import { DisclosureMark, openDialogs, Spinner, useMenu, type MenuItem } from '../components/ui';
+import { openDialogs, Spinner, useMenu, type MenuItem } from '../components/ui';
 import { CODE_DRAFT_TOO_LONG, codeDraftTooLong, codeInsertSpacing } from '../lib/chatCode';
 import { CODE_FOCUS_WAIT_MS } from '../lib/chatCodeHandoff';
 import { Tooltip } from '../components/Tooltip';
@@ -305,6 +301,7 @@ import { sizeToFit, FOLLOW_PX, reducedMotion, markScrolled, measureQuestion, Rev
 import { TranscriptFindBar, isFindKey, useTranscriptFind } from './chat/TranscriptFind';
 import { SlashMenu } from './chat/SlashMenu';
 import { ChatGuideDialog } from './chat/ChatGuide';
+import { AiSetup } from './chat/AiSetup';
 import { slashArgument, slashCommand, slashMatches, type SlashCommand, type SlashCommandName } from '../lib/slashCommands';
 import { transcriptMarkdown, transcriptMatcher } from './chat/transcript';
 import { widenNote, scopeOf, openFrom, boundaryOf, selectsPart, reachesSite, readOnlyAbout, editPrompt } from './chat/scope';
@@ -429,6 +426,12 @@ export function Chat() {
   // The copied component attached to the message (#3476), and the one Copy component holds, which the composer offers.
   const attachedCopy = useStore((s) => attachedCopyFor(s.chatCopiedComponent, s.conversation?.id));
   const hasDraft = useStore((s) => !!s.conversation && hasChatDraft(s, s.conversation.id));
+  /** A draft left in another conversation (one never saved is offered back from the conversation bar). */
+  const draftsElsewhere = useStore((s) =>
+    [
+      ...new Set([s.chatDrafts, s.chatImages, s.chatTextFiles, s.chatScreenshots, s.chatCopiedComponent].flatMap((m) => Object.keys(m)))
+    ].some((id) => id !== s.conversation?.id && hasChatDraft(s, id))
+  );
   const offerCopyId = useStore((s) => componentCopyHere(s)?.definitionId ?? null);
   const offerCopyLabel = useStore((s) => componentCopyHere(s)?.label ?? '');
   const selection = useStore((s) => s.selection);
@@ -479,9 +482,7 @@ export function Chat() {
   const [draftBox, setDraftBox] = useState<'handoff' | 'manual' | null>(null);
   const draftFirst = draftBox !== null;
   const draftButton = useRef<HTMLButtonElement>(null);
-  // What happens to files and images, folded under the empty conversation's privacy line.
-  const [privacyOpen, setPrivacyOpen] = useState(false);
-  const privacyId = useId();
+  const setupId = useId();
   const logRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
   // Image files dragged over the composer from the desktop: it shows it takes them (#679), and how many drops are still
@@ -501,7 +502,7 @@ export function Chat() {
   const [slashShut, setSlashShut] = useState<{ conversationId: string; draft: string } | null>(null);
   const [slashActive, setSlashActive] = useState<{ key: string; i: number }>({ key: '', i: 0 });
   const slashListId = useId();
-  const [guideOpen, setGuideOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState<false | 'editing' | 'context'>(false);
   const openChats = useRef<(() => void) | null>(null);
   // A drag that ends anywhere (dropped elsewhere, or cancelled) leaves the composer unhighlighted.
   useEffect(() => {
@@ -1897,7 +1898,9 @@ export function Chat() {
             ]
           : []),
         { separator: true },
-        { label: 'Browse in Assets…', onSelect: () => setState({ leftTab: 'assets' }) }
+        { label: 'Browse in Assets…', onSelect: () => setState({ leftTab: 'assets' }) },
+        // What is sent of files and images, at the control that sends them (#6137): the Chat guide's Context topic.
+        { label: 'What happens to files and images…', onSelect: () => setGuideOpen('context') }
       ],
       'Attach files',
       { focusLast, above: true }
@@ -2326,18 +2329,6 @@ export function Chat() {
     );
   };
   const openSettings = () => setState({ modal: { kind: 'settings', tab: 'ai' } });
-  /**
-   * Working without AI, said where AI is first met (#3385): the same switch as App settings' AI features. The column goes
-   * with it (the editor moves focus to the panel in its place), and the notice says where to turn it back on, with Undo.
-   */
-  const turnAiOff = () =>
-    void setAiFeatures(false).then((saved) => {
-      if (saved)
-        toast('AI features are off. Turn them back on in App settings › AI assistant.', 'info', {
-          label: 'Undo',
-          run: () => void setAiFeatures(true).then((on) => on && layoutChange({ aiOpen: true, dockOpen: false }))
-        });
-    });
   /** Settings at one provider's setup: its key, or the local server. */
   const openProviderSettings = (p: ProviderId) => setState({ modal: { kind: 'settings', tab: 'ai', provider: p } });
   /**
@@ -2579,11 +2570,14 @@ export function Chat() {
           {/* Shown while the run strip names the running turn's model, so the two are told apart. */}
           {pending && runModelShown ? 'Next: ' : ''}
           {/* A server on another machine says so even where the model alone has the room. */}
+          {/* The free tier is shown by the name it was chosen by (#6137); its model is in the tooltip and the menu. */}
           {routed
             ? 'Automatic'
-            : next.id
-              ? `${remoteServerHost(next.localServer) ? 'Remote: ' : ''}${next.label}`
-              : providerLabel(next.provider, next.localServer)}
+            : next.provider === 'siteorigin'
+              ? providerLabel(next.provider, next.localServer)
+              : next.id
+                ? `${remoteServerHost(next.localServer) ? 'Remote: ' : ''}${next.label}`
+                : providerLabel(next.provider, next.localServer)}
         </span>
         <ChevronDown className="caret" aria-hidden="true" />
       </button>
@@ -4129,6 +4123,13 @@ export function Chat() {
       : blank
         ? 'This conversation is new already.'
         : null;
+  /** Nothing connected and nothing to switch to: the empty chat is where AI is set up (#6137). */
+  const settingUp = !configured && !waitingForDevice && !anyConnected;
+  // Before a chat can start, the conversation bar holds nothing to reach: it shows once there is an earlier conversation, a
+  // name, or a draft here or in a conversation left unsent, so past chats stay reachable with no provider. Until the list
+  // is known it stays away, so a first visit never shows it and then takes it back.
+  const headShown =
+    !!conversation && !(settingUp && blank && !draftFirst && !draftsElsewhere && !conversationList?.some((c) => c.id !== conversation.id));
   const draftLink = !configured && !draftFirst && conversation && (hasDraft || !msgs.length) && (
     <button
       ref={draftButton}
@@ -4144,9 +4145,10 @@ export function Chat() {
   );
   // The editor's Command menu and the composer's / commands lead to the same local controls.
   const showChatMenu = (name: 'guide' | 'chats') => {
-    if (name === 'chats') return openChats.current?.();
+    // With no conversation bar (nothing earlier to reach), the list says so itself.
+    if (name === 'chats') return openChats.current ? openChats.current() : manageConversations(null);
     (taRef.current ?? chatHead.current?.querySelector<HTMLElement>('[data-conversation-switcher]'))?.focus();
-    setGuideOpen(true);
+    setGuideOpen('editing');
   };
   const chatCommand = useStore((s) => s.chatCommand);
   useEffect(() => {
@@ -4733,7 +4735,7 @@ export function Chat() {
     // Marked while a question waits (its card below), so the stylesheet need not ask with `:has()` at every change.
     <div className={`chat${asking ? ' asking' : ''}`} ref={chatRoot}>
       {/* Shown with or without a provider, so earlier conversations stay reachable after one is removed. */}
-      {conversation && (
+      {headShown && (
         <div className="chat-head" ref={chatHead}>
           {/* The conversation and branch tree switcher (#5173): the title opens every conversation as a tree. */}
           <ConversationSwitcher
@@ -4933,257 +4935,164 @@ export function Chat() {
           )}
           {!requestsUnavailable && msgs.length === 0 && (
             // Quiet on purpose: it sits beside the user's own site. It starts at the top of the log, where the first
-            // request will land, so nothing jumps when one is sent.
-            // Once the composer is there, what leaves the computer sits at the foot, just above the box it is about, in
-            // every state: ready, typing (the starters step aside), Ask, and a draft written before a provider is connected.
-            // Without one, it follows the way to connect.
+            // request will land, so nothing jumps when one is sent. With a composer under it (`composing`), where the page
+            // goes is said under the box (the footnote), in every state: ready, typing (the starters step aside), Ask, and
+            // a draft written before a provider is connected.
             <div className={`chat-empty${configured || draftFirst ? ' composing' : ''}`}>
-              {/* A local model that failed its check leads with the problem, not with what the panel could do. */}
-              {!notReady && (
-                <div className="chat-empty-head">
-                  <h3>
-                    {waitingForDevice
-                      ? 'Local model unavailable'
-                      : !configured
-                        ? anyConnected
-                          ? 'Choose another model'
-                          : 'Connect an AI provider'
-                        : askMode
-                          ? 'Ask how your site works'
-                          : editHeading}
-                  </h3>
-                  <p>
-                    {waitingForDevice ??
-                      (!configured
-                        ? anyConnected
-                          ? `${provider?.label ?? 'The provider picked for this conversation'} isn’t set up. Another provider is.`
-                          : askOnly
-                            ? 'This project is open read-only. Connect a provider to ask about it.'
-                            : 'Then describe a change, or ask how your site works.'
-                        : askMode
-                          ? askOnly
-                            ? 'This project is open read-only. New questions and answers won’t be saved.'
-                            : 'The AI answers without changing anything.'
-                          : editDetail)}
-                  </p>
-                  {configured && !waitingForDevice && !askOnly && (
-                    <button type="button" className="link-btn" onClick={() => pickMode(askMode ? 'edit' : 'ask')}>
-                      {askMode ? 'Switch to Edit' : 'Ask without making changes'}
-                    </button>
-                  )}
-                  {draftLink}
-                </div>
-              )}
-              {!configured ? (
-                <div className="chat-connect-start">
-                  {/* Another provider may be set up already: switching to it is the way on, and leads; Settings follows. */}
-                  {waitingForDevice ? (
-                    connectedModelButton(true)
-                  ) : anyConnected ? (
-                    <>
-                      {connectedModelButton(true)}
-                      <button className="btn" onClick={openSettings}>
-                        <KeyRound /> Connect a provider
-                      </button>
-                    </>
-                  ) : freeTier ? (
-                    // The free tier needs nothing set up, so it leads. Each choice is followed by all it says about
-                    // itself before the next begins: no key, usage limits and what the tier receives under the free one,
-                    // so it is read before that one is chosen (#3865), then billing under the other.
-                    <>
+              {settingUp ? (
+                // Nothing connected yet (#6137): two ways to start and nothing else. Billing, undo, examples and turning AI
+                // off are App settings' and the first reply's to say; what the free tier receives is said in its confirm step.
+                <AiSetup
+                  id={setupId}
+                  title="Set up the AI assistant"
+                  detail={
+                    askOnly
+                      ? 'This project is open read-only. Ask how it works, with free SiteOrigin AI or your own model.'
+                      : 'Ask how your site works or describe a change, with free SiteOrigin AI or your own model.'
+                  }
+                  freeTier={freeTier}
+                  primary
+                  onUseFree={useFreeTier}
+                  onOwnKey={openSettings}
+                  resetKey={conversation?.id}
+                  after={
+                    hasDraft &&
+                    !draftFirst && (
                       <button
-                        className="btn btn-primary"
-                        aria-describedby={
-                          freeTier.serviceCheck?.ok === false
-                            ? 'chat-free-tier-problem chat-free-tier-note chat-free-tier-disclosure'
-                            : 'chat-free-tier-note chat-free-tier-disclosure'
-                        }
-                        onClick={useFreeTier}
+                        ref={draftButton}
+                        type="button"
+                        className="link-btn ai-setup-draft"
+                        onClick={() => {
+                          setDraftBox('manual');
+                          focusComposer();
+                        }}
                       >
-                        <Sparkles /> Use free SiteOrigin AI
+                        Edit unsent draft
                       </button>
-                      {/* What it showed last, such as a used-up allowance, is said before it is chosen again. */}
-                      {freeTier.serviceCheck?.ok === false && (
-                        <p className="chat-free-tier-note" id="chat-free-tier-problem">
-                          <CircleAlert aria-hidden="true" /> {freeTier.serviceCheck.message}
-                        </p>
-                      )}
-                      <p className="chat-free-tier-note" id="chat-free-tier-note">
-                        No key needed. {SITEORIGIN_AI_LIMITS}
+                    )
+                  }
+                />
+              ) : (
+                <>
+                  {/* A local model that failed its check leads with the problem, not with what the panel could do. */}
+                  {!notReady && (
+                    <div className="chat-empty-head">
+                      <h3>
+                        {waitingForDevice
+                          ? 'Local model unavailable'
+                          : !configured
+                            ? 'Choose another model'
+                            : askMode
+                              ? 'Ask how your site works'
+                              : editHeading}
+                      </h3>
+                      <p>
+                        {waitingForDevice ??
+                          (!configured
+                            ? `${provider?.label ?? 'The provider picked for this conversation'} isn’t set up. Another provider is.`
+                            : askMode
+                              ? askOnly
+                                ? 'This project is open read-only. New questions and answers won’t be saved.'
+                                : 'The AI answers without changing anything.'
+                              : editDetail)}
                       </p>
-                      {/* It says it holds only for that choice, so someone choosing their own key or a local model does not
-                          read it as sent to SiteOrigin too. Its limits are said in the line above. */}
-                      <p className="chat-free-tier-disclosure" id="chat-free-tier-disclosure">
-                        <Sparkles aria-hidden="true" />
-                        <span>
-                          If you choose free SiteOrigin AI,{' '}
-                          {(freeTier.disclosure ?? SITEORIGIN_AI_DISCLOSURE).replace(SITEORIGIN_AI_LIMITS, '').trim()}
-                        </span>
-                      </p>
-                      <button
-                        className="btn"
-                        onClick={openSettings}
-                        aria-describedby={!anyConnected && !draftFirst ? 'chat-byok-note' : undefined}
-                      >
-                        <KeyRound /> Use your own key or local model
-                      </button>
-                      {!anyConnected && !draftFirst && (
-                        <p className="chat-byok-note" id="chat-byok-note">
-                          With your own key, OpenAI or Anthropic bills your account for what you use, not SiteOrigin. A model that runs on
-                          this computer has no usage charges.
-                        </p>
+                      {configured && !waitingForDevice && !askOnly && (
+                        <button type="button" className="link-btn" onClick={() => pickMode(askMode ? 'edit' : 'ask')}>
+                          {askMode ? 'Switch to Edit' : 'Ask without making changes'}
+                        </button>
                       )}
-                    </>
-                  ) : (
-                    <button className="btn btn-primary" onClick={openSettings}>
-                      <KeyRound /> Connect a provider
-                    </button>
-                  )}
-                  {/* Nothing connected yet: what the AI could do here, and what connecting costs, said plainly (#3773): each way
-                      the button above names, the local model as plainly as a key. */}
-                  {!anyConnected && !draftFirst && (
-                    <div className="chat-unconfigured-info">
-                      {/* With the free tier offered, the billing line sits under its own button above. */}
-                      {!freeTier && (
-                        <p className="chat-byok-note" id="chat-byok-note">
-                          Use your own OpenAI or Anthropic key, or a free model that runs on this computer. Hosted providers bill your
-                          account for what you use, not SiteOrigin.
-                        </p>
-                      )}
-                      {/* What recovery there is, said as it is: AI edits are steps in History, like the author's own. */}
-                      {!askOnly && <p className="chat-byok-note">You can review AI edits and undo recent changes in History.</p>}
-                      {suggestions.length > 0 && (
-                        <>
-                          <p className="chat-examples-label" id="chat-examples-label">
-                            Example requests
-                          </p>
-                          <ul className="chat-examples" aria-labelledby="chat-examples-label">
-                            {suggestions.slice(0, 3).map((s) => (
-                              <li key={s.text}>{s.text}</li>
-                            ))}
-                          </ul>
-                        </>
-                      )}
+                      {draftLink}
                     </div>
                   )}
-                  {/* Nothing connected yet: someone who means to work without AI can say so here. */}
-                  {!anyConnected && (
-                    <p className="chat-off-choice">
-                      Working without AI?{' '}
-                      <button type="button" className="link-btn" onClick={turnAiOff}>
-                        Turn off AI features
-                      </button>
-                    </p>
-                  )}
-                </div>
-              ) : notReady ? (
-                <div className="chat-not-ready" role="status">
-                  <div className="scope-note danger">
-                    <CircleAlert />
-                    <span>
-                      <strong>
-                        {notReady.stage === 'chat'
-                          ? `Your ${remoteHost ? 'remote' : 'local'} model did not answer.`
-                          : `Can't use your ${remoteHost ? 'remote' : 'local'} model server.`}
-                      </strong>{' '}
-                      {notReady.message}
-                    </span>
-                  </div>
-                  <button className="btn btn-primary" onClick={openSettings}>
-                    <Settings2 /> Open AI settings
-                  </button>
-                </div>
-              ) : (
-                // Starters prefill an empty composer; once you have written something they step aside rather than replace it.
-                conversation &&
-                suggestions.length > 0 && (
-                  <div className="suggestions" role="group" aria-labelledby="chat-starters-label">
-                    {/* Says what a starter does, since many chats send one at a click: here it only fills the box. */}
-                    <p className="suggestions-label" id="chat-starters-label">
-                      Choose one to fill the message box
-                    </p>
-                    {suggestions.slice(0, 3).map((s, i) => {
-                      // A starter that will widen the chip says so on its card, before it is pressed.
-                      const widensNow = starterWidens(s.kind) && chosen !== 'site';
-                      return (
-                        <button
-                          key={s.text}
-                          className="suggestion"
-                          data-kind={s.kind}
-                          aria-describedby={widensNow ? `chat-starter-${i}-scope` : undefined}
-                          onClick={() => {
-                            // A starter about another page, a new page or the whole site needs more than this page, so it
-                            // widens the chip to Whole site, where the change shows before anything is sent.
-                            if (widensNow) {
-                              starterWidened.current.set(conversation.id, ctxChosen.scope);
-                              widenedHere.current = conversation.id;
-                              widen();
-                              setAnnounce(WIDENED_SAY);
-                            }
-                            setChatDraft(conversation.id, s.text);
-                            requestAnimationFrame(() => {
-                              sizeToFit(taRef.current);
-                              taRef.current?.focus();
-                            });
-                          }}
-                        >
-                          {/* What the starter works on, in the scope chip's own glyph: the page, the element, or the whole site
-                          for one that widens the chip. */}
-                          {starterWidens(s.kind) ? (
-                            <Globe aria-hidden="true" />
-                          ) : s.kind === 'selection' ? (
-                            <MousePointerClick aria-hidden="true" />
-                          ) : s.kind === 'page' ? (
-                            <FileText aria-hidden="true" />
-                          ) : (
-                            (scopeNow?.icon ?? <FileText aria-hidden="true" />)
-                          )}
-                          <span className="suggestion-body">
-                            <span className="suggestion-text">{s.text}</span>
-                            {/* Its description, not part of its name: the button is named by what it fills in. */}
-                            {widensNow && (
-                              <span className="suggestion-scope" id={`chat-starter-${i}-scope`} aria-hidden="true">
-                                Switches to Whole site
-                              </span>
-                            )}
-                          </span>
+                  {!configured ? (
+                    <div className="chat-connect-start">
+                      {/* Another provider is set up already: switching to it is the way on, and leads; Settings follows. */}
+                      {connectedModelButton(true)}
+                      {!waitingForDevice && (
+                        <button className="btn" onClick={openSettings}>
+                          <KeyRound /> Connect a provider
                         </button>
-                      );
-                    })}
-                  </div>
-                )
+                      )}
+                    </div>
+                  ) : notReady ? (
+                    <div className="chat-not-ready" role="status">
+                      <div className="scope-note danger">
+                        <CircleAlert />
+                        <span>
+                          <strong>
+                            {notReady.stage === 'chat'
+                              ? `Your ${remoteHost ? 'remote' : 'local'} model did not answer.`
+                              : `Can't use your ${remoteHost ? 'remote' : 'local'} model server.`}
+                          </strong>{' '}
+                          {notReady.message}
+                        </span>
+                      </div>
+                      <button className="btn btn-primary" onClick={openSettings}>
+                        <Settings2 /> Open AI settings
+                      </button>
+                    </div>
+                  ) : (
+                    // Starters prefill an empty composer; once you have written something they step aside rather than replace it.
+                    conversation &&
+                    suggestions.length > 0 && (
+                      <div className="suggestions" role="group" aria-labelledby="chat-starters-label">
+                        {/* Says what a starter does, since many chats send one at a click: here it only fills the box. */}
+                        <p className="suggestions-label" id="chat-starters-label">
+                          Choose one to fill the message box
+                        </p>
+                        {suggestions.slice(0, 3).map((s, i) => {
+                          // A starter that will widen the chip says so on its card, before it is pressed.
+                          const widensNow = starterWidens(s.kind) && chosen !== 'site';
+                          return (
+                            <button
+                              key={s.text}
+                              className="suggestion"
+                              data-kind={s.kind}
+                              aria-describedby={widensNow ? `chat-starter-${i}-scope` : undefined}
+                              onClick={() => {
+                                // A starter about another page, a new page or the whole site needs more than this page, so it
+                                // widens the chip to Whole site, where the change shows before anything is sent.
+                                if (widensNow) {
+                                  starterWidened.current.set(conversation.id, ctxChosen.scope);
+                                  widenedHere.current = conversation.id;
+                                  widen();
+                                  setAnnounce(WIDENED_SAY);
+                                }
+                                setChatDraft(conversation.id, s.text);
+                                requestAnimationFrame(() => {
+                                  sizeToFit(taRef.current);
+                                  taRef.current?.focus();
+                                });
+                              }}
+                            >
+                              {/* What the starter works on, in the scope chip's own glyph: the page, the element, or the whole site
+                          for one that widens the chip. */}
+                              {starterWidens(s.kind) ? (
+                                <Globe aria-hidden="true" />
+                              ) : s.kind === 'selection' ? (
+                                <MousePointerClick aria-hidden="true" />
+                              ) : s.kind === 'page' ? (
+                                <FileText aria-hidden="true" />
+                              ) : (
+                                (scopeNow?.icon ?? <FileText aria-hidden="true" />)
+                              )}
+                              <span className="suggestion-body">
+                                <span className="suggestion-text">{s.text}</span>
+                                {/* Its description, not part of its name: the button is named by what it fills in. */}
+                                {widensNow && (
+                                  <span className="suggestion-scope" id={`chat-starter-${i}-scope`} aria-hidden="true">
+                                    Switches to Whole site
+                                  </span>
+                                )}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )
+                  )}
+                </>
               )}
-              {/* What leaves the computer, before the first message: where the page goes on its own line, then what is
-                sent of files and images behind the house fold, one fact a line. Each line leads with its glyph in one
-                column, so the fold reads as a control of its own, never as a heading for the line above it. */}
-              <div className="chat-privacy">
-                {privacyLead && (
-                  <p className="chat-privacy-lead" id={`${headroomId}-privacy`}>
-                    <Info aria-hidden="true" />
-                    <span>{privacyLead}</span>
-                  </p>
-                )}
-                <button
-                  className="disclosure-trigger chat-privacy-toggle"
-                  aria-expanded={privacyOpen}
-                  aria-controls={privacyId}
-                  onClick={() => {
-                    setPrivacyOpen(!privacyOpen);
-                    // Opened at the foot of a short log, the facts may land under its edge: they are brought into view.
-                    if (!privacyOpen) requestAnimationFrame(() => document.getElementById(privacyId)?.scrollIntoView({ block: 'nearest' }));
-                  }}
-                >
-                  <DisclosureMark />
-                  What happens to files and images
-                </button>
-                <ul id={privacyId} className="chat-privacy-more" hidden={!privacyOpen}>
-                  {AI_ATTACHMENT_FACTS.map((f) => (
-                    <li key={f.what}>
-                      <strong>{f.what}</strong> {f.sent}
-                    </li>
-                  ))}
-                </ul>
-              </div>
             </div>
           )}
           <RevealContext.Provider value={reveal}>
@@ -6453,7 +6362,8 @@ export function Chat() {
                 Done
               </button>
             ) : !configured ? (
-              <button className="btn btn-sm btn-primary" onClick={openSettings}>
+              // Unfilled: the setup above the box holds the one filled button.
+              <button className="btn btn-sm" onClick={openSettings}>
                 <KeyRound /> Connect to send…
               </button>
             ) : (
@@ -6494,6 +6404,13 @@ export function Chat() {
           {!asking && <DictationBar dictation={dictation} state={dictationState} />}
         </div>
       ) : null}
+      {/* Where the page goes, before the first message: one quiet line under the box it is about, which the box names as
+          its description. What is sent of files and images is the Attach files menu's and App settings' to say. */}
+      {!requestsUnavailable && (configured || draftFirst) && !asking && msgs.length === 0 && privacyLead && (
+        <p className="chat-privacy chat-footnote" id={`${headroomId}-privacy`}>
+          {privacyLead}
+        </p>
+      )}
       {/* Outside the composer, so its presses never reach the composer's own (which put the caret in the message). */}
       {chipPopover}
       {requestsUnavailable && snap.readOnly && msgs.length > 0 && (
@@ -6536,7 +6453,7 @@ export function Chat() {
       {modeMenu.node}
       {modelMenu.node}
       {variationsMenu.node}
-      {guideOpen && <ChatGuideDialog onClose={() => setGuideOpen(false)} />}
+      {guideOpen && <ChatGuideDialog topic={guideOpen} onClose={() => setGuideOpen(false)} />}
       {createPortal(
         <div className="sr-only" role="status" aria-live="polite">
           {announce}
