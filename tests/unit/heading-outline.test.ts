@@ -2315,6 +2315,11 @@ describe('collection layouts (#2305)', () => {
     around.nodes.n_out = { id: 'n_out', kind: 'instance', definitionId: outer.id, props: { name: TITLE } } as unknown as GraphNode;
     around.ids.push('n_out');
     expect(listed(around.s)).toEqual([[1, '', 'Title']]);
+    // Inside a frame that shows only with a picture, which an entry may lack, it is not known to show.
+    outer.properties.photo = P.image('Photo');
+    outer.tree!.nodes.root.when = { $prop: 'photo' };
+    (around.nodes.n_out as InstanceNode).props.photo = { $entry: 'featuredImage' } as never;
+    expect(listed(around.s)).toEqual([]);
   });
 
   it('judges no level across the entry’s own text given to a placed section (#6445)', () => {

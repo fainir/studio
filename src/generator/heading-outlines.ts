@@ -419,11 +419,8 @@ function headingsIn(
       again: (slot) => {
         for (const h of bySlot.get(slot) ?? []) h.repeated = true;
       },
-      node: (n, scope, reportId, inDef, def) => {
+      node: (n, scope, reportId, inDef) => {
         if (!inDef) return;
-        // A design's list filled by an entry's field: its items' headings are the entry's, as in a collection loop.
-        if (n.kind === 'repeat' && !hidden && def?.tree && isEntryBinding(evaluate(n.list, scope)) && mayShowHeadings(def.tree, n))
-          breaks.push(out.length);
         for (const ref of [conditionRef(n.when), conditionRef(n.unless)]) {
           const f = placementField(ref, scope);
           if (f) conditions.add(fieldKey(owner, reportId, f));

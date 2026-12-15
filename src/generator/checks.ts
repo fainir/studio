@@ -343,9 +343,9 @@ export interface Visit {
    */
   listed?: (link: unknown) => boolean;
   /**
-   * Walk a collection's layout as filled in by an entry: a property a placement binds to an entry's field holds that
-   * binding, which shows as any value does, so what it fills renders and names its field. Without it such a property
-   * has no value, and what shows only with one is left out.
+   * Walk a collection's layout as filled in by an entry: words a placement binds to an entry's field are that binding,
+   * which shows as any words do, so the text given them renders and names its field. Without it they are empty, and
+   * what shows only with them is left out.
    */
   entryValues?: boolean;
 }
@@ -498,10 +498,10 @@ export function effectiveProps(
  */
 
 /**
- * Whether an entry's field shows in this property as content once filled in. A yes/no one may be either way, and an
- * object's fields each have values of their own.
+ * Whether a property holds words, plain or rich, which an entry's field fills in. Any other (a picture, a list, a
+ * yes/no choice) may have nothing in some entries, and what shows only with one is not known to show.
  */
-const fillsWith = (schema: PropSchema | undefined) => !!schema && schema.type !== 'boolean' && schema.type !== 'object';
+const holdsWords = (schema: PropSchema | undefined) => schema?.type === 'string' || schema?.type === 'richtext';
 
 /** Whether a property is a computed list (a list of posts). */
 const isFeed = (schema: PropSchema | undefined) => schema?.type === 'list' && !!schema.feed;
@@ -740,7 +740,7 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
         const props = effectiveProps(state, def, n, frame.scope, entry, visit.listed, archive, frame.def ? undefined : frame.tree);
         if (visit.entryValues && !frame.def)
           for (const [k, v] of Object.entries(n.props))
-            if (isEntryBinding(v) && Object.hasOwn(props, k) && props[k] === undefined && fillsWith(def.properties[k])) props[k] = v;
+            if (isEntryBinding(v) && Object.hasOwn(props, k) && props[k] === undefined && holdsWords(def.properties[k])) props[k] = v;
         if (def.kind === 'managed' && def.tree) {
           const trail = `${frame.scope.trail ?? ''}/${n.id}${frame.scope.item ? `[${String(frame.scope.item.id ?? '')}]` : ''}`;
           // A component inside a design reads the placement's own fields only through the bindings it is given.
