@@ -1,7 +1,7 @@
 import type { CopyOnlyGrant } from '@shared/api';
 import type { ContentMatch, ReplacePlan } from '@shared/find-content';
 import type { GuestRole } from '@shared/live/limits';
-import { pagesShowing } from '@shared/page-shell';
+import { pagesShowing, type ShellPart } from '@shared/page-shell';
 import type { ProjectState } from '@shared/types';
 import { projectQuery } from '../protocol';
 
@@ -39,7 +39,7 @@ export const callKey = (state: ProjectState, m: ContentMatch): string =>
     m.id,
     m.match,
     m.field.owner.kind === 'shell'
-      ? pagesShowing(state, m.field.owner.id, m.field.nodeId)
+      ? pagesShowing(state, m.field.owner.id as ShellPart, m.field.nodeId)
           .map((p) => p.id)
           .sort()
       : null
