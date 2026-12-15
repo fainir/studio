@@ -26,6 +26,9 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { HealthModal } from ${renderer('panels/StatusBar')};`,
   `import { useStore } from ${renderer('store')};`,
+  `import { setOpenWriter } from ${renderer('lib/post-draft')};`,
+  // A writer whose text is saved, or not, when asked.
+  'window.__writer = (saves) => void setOpenWriter(async () => saves);',
   'const snapshot = (revision) => ({ state: window.__project, revision, workspaceKey: "w1", conflicts: [], recentExports: [], savedCopies: [], assetUsage: {}, diagnostics: window.__diagnostics, history: { entries: [] } });',
   "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'health' }, pageId: window.__project.site.homePageId, viewport: 1280, keptSampleContent: [], snapshot: snapshot(1) }));",
   "const root = createRoot(document.getElementById('root'));",
@@ -213,10 +216,8 @@ describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)'
   it('checks the entry in preview, or any other, names it, and shows its element in the layout on that entry (#6369)', async () => {
     await open();
     const select = section().locator('select');
-    expect(await select.locator('optgroup').evaluateAll((gs) => gs.map((g) => (g as HTMLOptGroupElement).label))).toEqual([
-      'Pages',
-      'Journal'
-    ]);
+    const labels = (await select.locator('optgroup').all()).map((g) => g.getAttribute('label'));
+    expect(await Promise.all(labels)).toEqual(['Pages', 'Journal']);
     expect((await select.locator('optgroup').nth(1).locator('option').allTextContents()).sort()).toEqual([
       'Draft: Autumn notes (/journal/autumn-notes/)',
       'Spring classes (/journal/spring-classes/)'
@@ -234,30 +235,40 @@ describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)'
     await expect.poll(() => select.inputValue()).toBe('en_autumn');
     await preview('/');
     await expect.poll(() => select.inputValue()).toBe(home);
-    await preview('/journal/spring-classes/');
-    await expect.poll(() => select.inputValue()).toBe('en_spring');
+    // Spring stays the post open in Content: Autumn is the one checked, and shown.
+    await preview('/journal/autumn-notes/');
+    await expect.poll(() => select.inputValue()).toBe('en_autumn');
 
     await section().getByRole('button', { name: 'Check responsive layout' }).click();
-    expect(await page.evaluate('window.__checks')).toEqual([['w1', 'en_spring']]);
+    expect(await page.evaluate('window.__checks')).toEqual([['w1', 'en_autumn']]);
     const layout = state.collections.journal.settings.template!;
     const ref = { owner: { kind: 'template', id: 'journal' }, nodeId: layout.rootIds[0] };
-    const finding = { kind: 'element-overflow', message: 'Extends beyond the viewport.', text: 'Spring classes', ref };
+    const finding = { kind: 'element-overflow', message: 'Extends beyond the viewport.', text: 'Autumn notes', ref };
     const widths = [
       { viewport: 'phone', width: 390, findings: [finding] },
       { viewport: 'tablet', width: 834, findings: [] },
       { viewport: 'desktop', width: 1280, findings: [] }
     ];
-    await page.evaluate(`window.__answer(${json({ ok: true, pageId: 'en_spring', widths })})`);
+    await page.evaluate(`window.__answer(${json({ ok: true, pageId: 'en_autumn', widths })})`);
     await expect.poll(() => rows().count()).toBe(1);
-    expect((await section().locator('.health-note').last().textContent())?.trim()).toBe('Checked the “Spring classes” post.');
+    expect((await section().locator('.health-note').last().textContent())?.trim()).toBe('Checked the “Autumn notes” post.');
+
+    // What is being written could not be saved: nothing moves.
+    await page.evaluate('window.__writer(false)');
+    await rows().nth(0).getByRole('button', { name: 'Show on page' }).click();
+    await page.waitForTimeout(100);
+    expect(await page.evaluate('window.__store()')).toMatchObject({ modal: { kind: 'health' }, viewport: 1280, templateMode: null });
+    await page.evaluate('window.__writer(true)');
 
     await rows().nth(0).getByRole('button', { name: 'Show on page' }).click();
-    expect(await page.evaluate('window.__store()')).toMatchObject({
-      modal: null,
-      viewport: 390,
-      templateMode: { collectionId: 'journal', entryId: 'en_spring' },
-      selection: { ...ref, instancePath: [] }
-    });
+    await expect
+      .poll(() => page.evaluate('window.__store()'))
+      .toMatchObject({
+        modal: null,
+        viewport: 390,
+        templateMode: { collectionId: 'journal', entryId: 'en_autumn' },
+        selection: { ...ref, instancePath: [] }
+      });
   });
 
   it('lists text whose contrast couldn’t be measured, never as a clean page, until a check measures it', async () => {

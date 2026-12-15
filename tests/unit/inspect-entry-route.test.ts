@@ -12,7 +12,7 @@ import { executeTool, type ToolHost } from '@agent/tools';
 import { InspectionLog } from '@agent/report';
 import { activityLabel } from '@agent/activity-label';
 import { previewedEntry, publishedEntryAt } from '@shared/inspect-target';
-import { NO_SUCH_PAGE, inspectLayoutPage, type LayoutLoad } from '../../src/main/layout-inspection';
+import { NOT_CAUGHT_UP, NO_SUCH_PAGE, inspectLayoutPage, type LayoutLoad } from '../../src/main/layout-inspection';
 import { elsewhere, measuredTree, missingImages, missingSections, staleImages } from '../../src/shared/inspect-check';
 
 const asset = (id: string, file: string): EditOperation =>
@@ -146,6 +146,16 @@ describe("a published collection entry's page", () => {
     expect(loads.map((l) => l.url)).toEqual(['http://127.0.0.1:5173/about/team/omar-reyes/']);
     // Another entry's page is never taken for it.
     expect(await inspect((l) => ({ ...shown(l), path: ROUTE }))).toHaveProperty('error');
+    // Moved between the two loads: what the preview serves at its new address may still be another entry's page.
+    const before = s;
+    expect(
+      await inspect((l) => {
+        if (s !== before) return shown(l);
+        s = applyOperations(s, [{ type: 'entry.update', collectionId: 'team', entryId: 'en_omar', slug: 'omar' }] as EditOperation[]).state;
+        return { ...shown(l), path: new URL(l.url).pathname };
+      })
+    ).toEqual({ error: NOT_CAUGHT_UP });
+    expect(loads.at(-1)!.url).toBe('http://127.0.0.1:5173/about/team/omar/');
     // Deleted while it was measured: not a clean page.
     expect(
       await inspect((l) => {

@@ -26,8 +26,9 @@ import {
   type ResponsiveViewport
 } from '@shared/responsive-check';
 import type { SeoHandoff } from '@shared/seoHandoff';
-import { api, getState, setState, setViewport, useStore } from '../../store';
-import { selectPage } from '../../lib/actions';
+import { api, getState, setState, setViewport, toast, useStore } from '../../store';
+import { OPEN_ENTRY_NOT_SAVED, selectPage } from '../../lib/actions';
+import { saveOpenPost } from '../../lib/post-draft';
 import { requestItemReach } from '../../lib/open-destination';
 import { itemReachKey } from '../../lib/item-reach';
 import { isRemoteShell, aiHandoffOffered, viewRole } from '../../lib/remote-session';
@@ -122,7 +123,7 @@ export function measuredWords(row: ResponsiveRow): string {
 export function responsiveHandoff(state: ProjectState, pageId: string, row: ResponsiveRow): SeoHandoff | null {
   const page = checkedPage(state, pageId);
   if (!page) return null;
-  const on = `the ${page.name} ${page.noun}`;
+  const on = `the ${page.name} ${page.noun}${page.collection ? ` at ${page.route}` : ''}`;
   const what = RESPONSIVE_KINDS[row.kind].toLowerCase();
   const quote = row.text ? ` (“${row.text.length > 80 ? `${row.text.slice(0, 79).trimEnd()}…` : row.text}”)` : '';
   const widths = row.viewports.length === 1 ? 'that width' : 'those widths';
@@ -141,7 +142,7 @@ export function responsiveHandoff(state: ProjectState, pageId: string, row: Resp
     return {
       mode: 'edit',
       scope: 'site',
-      text: `In the ${quoted(page.collection.name)} entry layout, as ${on} at ${page.route} shows it: ${found} ${ask ?? 'Fix it so the page works'} at ${widths}, keeping the words of the ${page.noun}`
+      text: `In the ${quoted(page.collection.name)} entry layout, as ${on} shows it: ${found} ${ask ?? 'Fix it so the page works'} at ${widths}, keeping the words of the ${page.noun}`
     };
   return {
     mode: 'edit',
@@ -221,6 +222,8 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
     const at = { opening, pageId, noun: checkedPage(state, pageId)?.noun ?? 'page', revision };
     live.current = { opening, asked: ask };
     setRun({ status: 'running', ...at });
+    // Check again asks for this page again, wherever the editor's view goes meanwhile.
+    setPicked(pageId);
     let result: ResponsiveCheckResult;
     try {
       result = await api.project.checkResponsiveLayout(opening, pageId);
@@ -264,9 +267,16 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
   const gone = !!done && !checked;
 
   /** Show a finding's element at the width it was found at, on the page measured. */
-  const show = (row: ResponsiveRow) => {
+  const show = async (row: ResponsiveRow) => {
+    if (!done) return;
+    // An entry's page opens in place of the writer: what is being written is saved first, or stays open and says why.
+    const dialog = getState().modal;
+    if (!Object.hasOwn(state.pages, done.pageId)) {
+      if (!(await saveOpenPost())) return toast(OPEN_ENTRY_NOT_SAVED, 'error');
+      if (getState().modal !== dialog) return;
+    }
     const now = getState().snapshot;
-    if (!done || now?.workspaceKey !== done.opening) return;
+    if (now?.workspaceKey !== done.opening) return;
     const at = checkedPage(now.state, done.pageId);
     if (!at) return;
     const width = responsiveWidth(row.viewports[0]);
@@ -379,7 +389,7 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
                       actions={
                         gone ? undefined : (
                           <>
-                            <button className="btn btn-sm" onClick={() => show(row)}>
+                            <button className="btn btn-sm" onClick={() => void show(row)}>
                               {row.ref ? 'Show on page' : 'Open page'}
                             </button>
                             {fix && (
