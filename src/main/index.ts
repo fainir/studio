@@ -267,6 +267,7 @@ import { createComponentInspector } from './component-inspection-window';
 import { INSPECT_COMPONENT_BUDGET_MS, STEP_MS } from './component-inspection-batch';
 import { measureWhenPublished } from './layout-inspection';
 import { createResponsiveChecks } from './responsive-check';
+import { previewedEntry } from '@shared/inspect-target';
 import { KeptPageStore } from './kept-page-store';
 import { KeptDraftStore } from './kept-drafts';
 import { buildIdentity } from './kept-page-inputs';
@@ -1785,7 +1786,10 @@ const RUN_PROJECT_GONE = 'The project this request was working on is no longer o
  */
 const responsiveChecks = createResponsiveChecks({
   opening: () => (controller.session && !controller.isClosing ? controller.openingKey : null),
-  hasPage: (pageId) => !!controller.session && Object.hasOwn(controller.session.state.pages, pageId),
+  hasPage: (pageId) => {
+    const state = controller.session?.state;
+    return !!state && (Object.hasOwn(state.pages, pageId) || !!previewedEntry(state, pageId));
+  },
   inspect: (pageId, width, live, signal) => inspectLayout(pageId, width, {}, live, signal)
 });
 
