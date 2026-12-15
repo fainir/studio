@@ -448,8 +448,7 @@ export interface State {
   /**
    * Where the Style section's changes go: every size, one screen size, or one width range of the container around it.
    * One screen size is always the size the canvas shows (#4139): choosing it shows the canvas at that size, and the
-   * canvas changing size takes it along (see the subscription below). All sizes and the container widths are edited
-   * from any preview.
+   * canvas changing size takes it along (see follow.ts). All sizes and the container widths are edited from any preview.
    */
   styleScope: StyleScope;
   /**

@@ -1,6 +1,6 @@
 /**
- * The editor's one store, and `setState`, which every change to it goes through: the rules that keep the panels, the
- * selection and the chat's target in step with what a change puts on screen.
+ * The editor's one store, and `setState`, the way to change it: the rules that keep the panels, the selection and the
+ * chat's target in step with what a change puts on screen.
  */
 import { useContext } from 'react';
 import { create, useStore as useStoreOf, type StoreApi } from 'zustand';
