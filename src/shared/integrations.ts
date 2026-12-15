@@ -834,8 +834,11 @@ export const SELINE_SCRIPT = 'https://cdn.seline.com/seline.js';
 export const SELINE_API = 'https://api.seline.com';
 /** Room for its whole snippet pasted for the token, which is kept as the token alone. */
 const SELINE_PASTE_MAX = 1000;
-/** A Seline project token: letters and digits (fifteen in the ones given today), so nothing in it needs escaping. */
-const SELINE_TOKEN = /^[A-Za-z0-9]{8,64}$/;
+/**
+ * A Seline project token: fifteen hex digits in the ones given today. Seline documents no format, so any plain code is
+ * taken, of signs that need no escaping, but for the placeholder its docs show.
+ */
+const SELINE_TOKEN = /^(?!PROJECT_TOKEN$)[A-Za-z0-9_-]{8,64}$/i;
 /**
  * What is typed for Seline's token, as kept: the token alone, also out of its `data-token` attribute or its script tag.
  * A tag that reports through a proxy, leaves out or hides paths, turns off its page views or records clicks off the site
@@ -849,7 +852,7 @@ function selineTokenText(v: unknown): string {
   const tag = SCRIPT_TAG.exec(t.replace(/<!--[\s\S]*?(?:-->|$)/g, '').trim());
   const attributes = tag && tagAttributes(tag[1]);
   if (!attributes || !/^(?:https:)?\/\/cdn\.seline\.com\/seline\.js$/i.test(attributes.get('src') ?? '')) return t;
-  if (['data-api-host', 'data-skip-patterns', 'data-mask-patterns'].some((name) => attributes.get(name))) return t;
+  if (['data-api-host', 'data-skip-patterns', 'data-mask-patterns'].some((name) => attributes.has(name))) return t;
   if (attributes.get('data-auto-page-view') === 'false' || attributes.get('data-outbound') === 'true') return t;
   return attributes.get('data-token') || t;
 }
@@ -2580,16 +2583,20 @@ export const INTEGRATIONS: readonly Integration[] = [
             : 'A Seline project token is a short code of letters and digits, from its snippet’s data-token. A snippet with a proxy (data-api-host), skipped or masked paths, outbound links (data-outbound) or page views turned off is not supported.'
       }
     ],
-    // The token is letters and digits alone, so it needs no escaping.
+    // The token is letters, digits, - and _ alone, so it needs no escaping.
     tags: (s) => `<script async src="${SELINE_SCRIPT}" data-token="${s.token}"></script>`,
     // Its script reads its own opt-out flag (localStorage's seline-do-not-track) before each thing it sends, so a yes
     // taken back answers that read with "1" from then on in this document, whether the script has loaded or not: nothing
-    // is stored, so no later yes is refused. The mark that it has reported where the visitor came from goes too, and
-    // reads as there, so a script that arrives late does not write it again.
+    // is stored, so no later yes is refused. The mark it keeps of having reported where the visitor came from goes too,
+    // and is not written again, as it would be by a script that arrives late or a hidden tab shown for the first time.
     consent: () => ({
       denied: `const read = Storage.prototype.getItem;
 \t\t\tStorage.prototype.getItem = function (key) {
-\t\t\t\treturn key === 'seline-do-not-track' || key === 'seline:referrer' ? '1' : read.call(this, key);
+\t\t\t\treturn key === 'seline-do-not-track' ? '1' : read.call(this, key);
+\t\t\t};
+\t\t\tconst write = Storage.prototype.setItem;
+\t\t\tStorage.prototype.setItem = function (key, value) {
+\t\t\t\tif (key !== 'seline:referrer') write.call(this, key, value);
 \t\t\t};
 \t\t\ttry { sessionStorage.removeItem('seline:referrer'); } catch {}`
     }),

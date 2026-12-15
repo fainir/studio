@@ -55,8 +55,10 @@ describe('Seline', () => {
       'short',
       'PROJECT_TOKEN',
       'has a space',
+      'quoted"token',
       snippet().replace(TOKEN, 'PROJECT_TOKEN'),
       snippet(' data-api-host="https://stats.riverside.test"'),
+      snippet(' data-api-host=""'),
       snippet(' data-skip-patterns="/admin/*"'),
       snippet(' data-mask-patterns="/project/*"'),
       snippet(' data-outbound="true"'),
@@ -94,6 +96,9 @@ describe('Seline', () => {
       getItem(key: string): string | null {
         return this.kept.get(key) ?? null;
       }
+      setItem(key: string, value: string) {
+        this.kept.set(key, value);
+      }
       removeItem(key: string) {
         this.kept.delete(key);
       }
@@ -104,8 +109,12 @@ describe('Seline', () => {
     // oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
     new Function('Storage', 'sessionStorage', consentDenials(s.site, 'analytics').join('\n'))(Storage, sessionStorage);
     expect(localStorage.getItem('seline-do-not-track')).toBe('1');
-    expect(sessionStorage.getItem('seline:referrer')).toBeTruthy();
-    expect(localStorage.getItem('theme')).toBe('dark');
-    expect([...localStorage.kept, ...sessionStorage.kept]).toEqual([['theme', 'dark']]);
+    // Written by its script in a tab shown for the first time after the withdrawal, or one that arrives late.
+    sessionStorage.setItem('seline:referrer', 'set');
+    localStorage.setItem('cart', '2');
+    expect([...localStorage.kept, ...sessionStorage.kept]).toEqual([
+      ['theme', 'dark'],
+      ['cart', '2']
+    ]);
   });
 });
