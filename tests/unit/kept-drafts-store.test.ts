@@ -231,6 +231,17 @@ describe('kept drafts on this computer', () => {
       expect(await texts(new KeptDraftStore(root))).toEqual(['text:other']);
     });
 
+    it('never brings back from the file a draft the limit let go, when the write that let it go failed', async () => {
+      const limits = { drafts: 1, bytes: 100 };
+      const store = new KeptDraftStore(root, limits);
+      expect(await store.put(project, draft('a', 1, 'a', 1))).toBe(true);
+      const fault = failReads();
+      expect(await store.put(project, draft('b', 1, 'b', 2))).toBe(false);
+      fault.restore();
+      await store.drop(project, 'b', 1);
+      expect(await texts(new KeptDraftStore(root, limits))).toEqual([]);
+    });
+
     it('writes nothing over a returned file it cannot read', async () => {
       const text = await keptAside();
       const store = new KeptDraftStore(root);

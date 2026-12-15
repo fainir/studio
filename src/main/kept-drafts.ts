@@ -184,10 +184,15 @@ export class KeptDraftStore {
     }
   }
 
-  /** The oldest go first, beyond what one project keeps. */
+  /** The oldest go first, beyond what one project keeps: counted as dropped, so the file never brings them back. */
   private trim(k: Kept) {
-    for (const old of [...k.drafts.values()].sort((a, b) => a.at - b.at).slice(0, Math.max(0, k.drafts.size - this.limits.drafts)))
+    for (const old of [...k.drafts.values()].sort((a, b) => a.at - b.at).slice(0, Math.max(0, k.drafts.size - this.limits.drafts))) {
       k.drafts.delete(old.id);
+      const was = k.dropped.get(old.id) ?? -1;
+      k.dropped.delete(old.id);
+      k.dropped.set(old.id, Math.max(was, old.seq));
+    }
+    trimDropped(k);
   }
 
   /**
@@ -215,6 +220,8 @@ export class KeptDraftStore {
         }
         if (added) this.trim(k);
         const drafts = [...k.drafts.values()];
+        // The file already keeps every version that would be written, and nothing else (a drop of a draft it never had).
+        if (found.length === drafts.length && found.every((d) => k.drafts.get(d.id)?.seq === d.seq)) return;
         if (!drafts.length) await fs.rm(this.file(key), { force: true });
         else
           await atomicWrite(this.file(key), JSON.stringify({ dir: k.project.dir, projectId: k.project.projectId, drafts }), {
