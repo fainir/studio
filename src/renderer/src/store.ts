@@ -2156,8 +2156,14 @@ function sendEdit(
   // in turn after others (a typed one) leaves a step held since for its own lane to send.
   sendPicksAhead(picksBefore);
   if (perfOn) perfMark('edit.requested', { operations: batch.operations.length, revision: getState().snapshot?.revision ?? null });
-  return sendTyped(typed, () => api.project.apply(batch, opts));
+  return sendTyped(typed, () => api.project.apply(batch, opts)).then((r) => {
+    if (!r.ok && saveKind(r.error) === 'unfinished') unfinishedSaves.push([opts?.opening ?? snap?.workspaceKey ?? '', batch.operations]);
+    return r;
+  });
 }
+
+/** Saves that did not finish, by opening: a Retry that finishes them saves their fields (see retryNow). */
+const unfinishedSaves: Array<[opening: string, operations: EditOperation[]]> = [];
 /**
  * The workspace a write asks for (#2886), from the sidebar list it names before any panel gives way: the SEO or Posts
  * list enters its workspace, another list leaves it, and a hidden sidebar (null) keeps the one held. A write that names
@@ -4538,7 +4544,6 @@ async function retryNow(opening: string): Promise<RetrySaveResult> {
   // still be saved again from its row, which checks it against the project first.
   const project = snap?.workspaceKey === opening ? snap.state : null;
   const kept = (h: HeldEdit) => h.workspace === opening && h.phase === 'failed' && (h.save === 'unfinished' || h.save === 'blocked');
-  const finished = project ? getState().heldEdits.filter((h) => kept(h) && heldInProject(project, h)) : [];
   setState({
     heldEdits: getState().heldEdits.flatMap((h) =>
       !kept(h)
@@ -4548,7 +4553,7 @@ async function retryNow(opening: string): Promise<RetrySaveResult> {
           : [{ ...h, save: 'failed' as const, note: 'Not saved yet: saving can go on again now, so this edit can be saved again.' }]
     )
   });
-  for (const h of finished) retireRefusals(opening, h.operations, asked);
+  for (const [at, operations] of unfinishedSaves.splice(0)) if (at === opening) retireRefusals(at, operations, asked);
   for (const note of r.notes) toast(note);
   return r;
 }
@@ -4815,6 +4820,7 @@ export async function saveHeldNow(id: number): Promise<void> {
     setState({ heldEdits: removeHeld(id) });
     return toast(r.error!.message, 'error');
   }
+  if (save === 'unfinished') unfinishedSaves.push([held.workspace, held.operations]);
   if (save) return patchHeld(id, { phase: 'failed', attempt: undefined, writing: false, note: heldNote(r.error, save), save });
   // The request changed what the edit writes, or made what it is for: saved now, stopping the request would lose its
   // changes to it, so the edit waits for the request to end. Answered or stopped meanwhile, it just waits again.
