@@ -253,17 +253,17 @@ describe('reading which parts of a code component show a list', () => {
     expect([shows(shared, 'posts'), shows(shared, 'team')]).toEqual([true, false]);
     // So does one that loops over the list it is handed; one that takes the first post itself shows it wherever it is drawn.
     const lists = `<script>let { items = [], people = [], so_o } = $props();</script>
-{#snippet cards(rows)}{#each rows as row (row.id)}<h3>{row.title}</h3>{/each}{/snippet}
+{#snippet cards(rows)}<h2 class={so_o?.label}>Latest</h2>{#each rows as row (row.id)}<h3>{row.title}</h3>{/each}{/snippet}
 {#snippet lead()}{@const first = items[0]}<h3>{first.title}</h3>{/snippet}
 <div class={so_o?.posts}>{@render cards(items)}</div><div class={so_o?.team}>{@render cards(people)}</div>
 <div class={so_o?.lead}>{@render lead()}</div>
 <div class={so_o?.staff}>{#each people as person (person.id)}{@const { title } = person}{title}{/each}</div>`;
-    expect(['posts', 'team', 'lead', 'staff'].map((part) => shows(lists, part))).toEqual([true, false, true, false]);
+    expect(['posts', 'team', 'lead', 'staff', 'label'].map((part) => shows(lists, part))).toEqual([true, false, true, false, false]);
   });
 
   it('reads no item in plain text, nor in labels made from the items', () => {
     const source = `<script>let { items = [], so_o } = $props();
-const groups = $derived([...new Set(items.map((i) => i.category))].map((title) => ({ title })));</script>
+const groups = $derived([...new Set(items.map((i) => i.category))].map((title) => ({ id: title, title })));</script>
 <h2 class={so_o?.heading} title="The items.title field">News</h2>
 {#each groups as group (group.title)}<button class={so_o?.filter}>{group.title}</button>{/each}`;
     expect([shows(source, 'heading'), shows(source, 'filter')]).toEqual([false, false]);
@@ -271,7 +271,7 @@ const groups = $derived([...new Set(items.map((i) => i.category))].map((title) =
 
   it('reads an item by a quoted field, taken apart, and through a typed value', () => {
     const list = (body: string) =>
-      `<script lang="ts">let { items = [], so_o } = $props();\nconst posts: Array<Row> = $derived(items);</script>{#each posts as post (post.id)}<p class={so_o?.title}>${body}</p>{/each}`;
+      `<script lang="ts">let { items = [], so_o } = $props();\nconst posts: Array<\nRow\n> = $derived(items);</script>{#each posts as post (post.id)}<p class={so_o?.title}>${body}</p>{/each}`;
     const script = (made: string) =>
       `<script>let { items = [], so_o } = $props();\nlet banner: Row | undefined\n${made}</script><h2 class={so_o?.banner}>{banner?.title}</h2>{#each cards as card (card.id)}<p class={so_o?.title}>{card.title}</p>{/each}`;
     const picked = script('const cards = $derived(items.map(({ id, title }) => ({ id, title })))');

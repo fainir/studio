@@ -307,8 +307,8 @@ export function codePartsInside(source: string, partId: string, partIds: readonl
 
 /** A name a code component's source gives a value, over the stretch of it that can read the name, and whether that value comes from the list, and by way of a snippet's parameter (`given`). */
 type SourceName = { name: string; from: number; to: number; block?: SourceBlock; traced: boolean; given?: boolean };
-/** An `{#each}` or `{#snippet}`, from just past its opening to its close; `params` is a snippet's, in order. */
-type SourceBlock = { from: number; to: number; snippet?: string; params: SourceName[]; row: boolean };
+/** An `{#each}` or `{#snippet}`, from just past its opening to its close; `params` is a snippet's, in order. `row`: drawn for one item; `takes`: a snippet that shows the items it is handed. */
+type SourceBlock = { from: number; to: number; snippet?: string; params: SourceName[]; row: boolean; takes?: boolean };
 
 const IDENT = /(?<![\w$.])[A-Za-z_$][\w$]*/g;
 
@@ -374,7 +374,9 @@ export function codePartShowsList(source: string, partId: string, list: string, 
     // The list under another name (`items: rows = []`).
     for (const m of script.matchAll(new RegExp(`(?<=[{,]\\s*)${list.replace(/\$/g, '\\$')}\\s*:\\s*([A-Za-z_$][\\w$]*)(?=\\s*[=,}])`, 'g')))
       names.push({ name: m[1], from: -1, to: source.length, traced: true });
-    for (const m of script.matchAll(/(?<![\w$.])(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;\n]+)?=(?![=>])/g)) {
+    for (const m of script.matchAll(
+      /(?<![\w$.])(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::(?:(?!\n\s*(?:const|let|var|function|import|export)\b)[^=;])+)?=(?![=>])/g
+    )) {
       const start = m.index + m[0].length;
       const to = { name: m[1], from: -1, to: source.length, traced: false };
       names.push(to);
@@ -452,7 +454,7 @@ export function codePartShowsList(source: string, partId: string, list: string, 
     for (const v of values)
       if (
         !v.to.traced &&
-        (!/\.(?:map|flatMap)\s*\(/.test(v.text) || /\{\s*\.\.\.|[{,]\s*id\s*[:,}]/.test(v.text)) &&
+        (!/\.(?:map|flatMap)\s*\(/.test(v.text) || /\{\s*\.\.\.|[{,]\s*id\s*(?:[,}]|:\s*[\w$]+\.id\b)/.test(v.text)) &&
         tracedIn(v.text, v.at)
       )
         trace(v.to, tracedIn(v.text, v.at)!.given);
@@ -478,11 +480,13 @@ export function codePartShowsList(source: string, partId: string, list: string, 
   const handed = new Set<unknown>();
   for (let more = true; more;) {
     more = false;
-    for (const b of blocks)
-      if (!b.row && reads.some((r) => (r.of.block === b || (b.snippet && r.of.given)) && r.of.traced && r.at >= b.from && r.at <= b.to))
-        more = b.row = true;
+    for (const b of blocks) {
+      const inside = reads.filter((r) => r.of.traced && r.at >= b.from && r.at <= b.to);
+      if (!b.row && inside.some((r) => r.of.block === b)) more = b.row = true;
+      if (!b.takes && b.snippet && inside.some((r) => r.of.given)) more = b.takes = true;
+    }
     for (const r of renders) {
-      if (handed.has(r) || !blocks.some((b) => b.row && b.snippet === r.name)) continue;
+      if (handed.has(r) || !blocks.some((b) => b.takes && b.snippet === r.name)) continue;
       const given = r.args.flatMap((arg) => tracedIn(arg, r.at) ?? []);
       if (!given.length) continue;
       handed.add(r);
