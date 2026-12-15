@@ -2304,6 +2304,11 @@ export class Controller {
     return this.exports.cancelSiteExports();
   }
 
+  /** Clear what ZIP exports an earlier run of the app ended during left behind (zip-leftovers.ts). */
+  clearZipLeftovers(): Promise<void> {
+    return this.exports.clearZipLeftovers();
+  }
+
   exportSourceTo(
     dest: string,
     format: ExportFormat = 'folder',
