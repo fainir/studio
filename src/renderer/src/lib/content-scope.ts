@@ -142,11 +142,12 @@ useStore.subscribe((s, prev) => {
     if (Object.keys(patch).length) setState(patch);
     return;
   }
-  const listed = (at: typeof s) => at.snapshot && listedCollection(at.snapshot.state, at.contentCollection, at.post);
-  const [was, is] = [listed(prev), listed(s)];
-  if (was && is && was !== is) {
-    const terms = scopeOf(s).terms;
-    const followed = followTerms(terms, was, is);
+  // Only with terms chosen: nothing else follows a change to the collection.
+  const { terms } = scopeOf(s);
+  if (terms.length) {
+    const listed = (at: typeof s) => at.snapshot && listedCollection(at.snapshot.state, at.contentCollection, at.post);
+    const [was, is] = [listed(prev), listed(s)];
+    const followed = was && is && was !== is ? followTerms(terms, was, is) : terms;
     if (followed !== terms) narrow({ terms: followed });
   }
   if (!s.post || !s.snapshot || s.post.entryId === prev.post?.entryId) return;
