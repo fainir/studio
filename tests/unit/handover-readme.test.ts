@@ -233,6 +233,15 @@ describe('the handover section of an exported README', () => {
     expect(projectHandover(s, trees(s))).toContain('- Cabin Analytics: the service’s own account holds the data\n');
   });
 
+  it('lists Swetrix when added, without its project ID (#5760)', () => {
+    const s = handoverSite();
+    expect(projectHandover(s, trees(s))).not.toContain('Swetrix');
+    s.site.integrations = { swetrix: { projectId: 'WvZCYTrOPzSK' } };
+    const text = projectHandover(s, trees(s));
+    expect(text).toContain('- Swetrix: the service’s own account holds the data\n');
+    expect(text).not.toContain('WvZCYTrOPzSK');
+  });
+
   it('lists Ahrefs Web Analytics when added, without its key (#5757)', () => {
     const s = handoverSite();
     expect(projectHandover(s, trees(s))).not.toContain('Ahrefs');

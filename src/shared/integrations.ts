@@ -79,6 +79,11 @@
  *   reload itself (`trackScreenViews`), by the whole address, so a jump to an anchor counts too. Its own recording of
  *   clicks (`trackOutgoingLinks`, `trackAttributes`) stays off, so a counted link is the one way a click is reported,
  *   and so does session replay. It is given no device ID, so it keeps nothing in the visitor's browser.
+ * - Swetrix (#5760): its script, in the cloud or on the author's own server, initialised with the project ID and the
+ *   log endpoint (`apiURL`), as https://swetrix.com/docs/swetrix-js-reference describes. Its own page views follow the
+ *   address by looking every two seconds, so a quick Back is missed: only its first is let through (trackViews, which
+ *   also beats for live visitors and time on site), and it hears of each page after it (Integration.pageChanges). It
+ *   counts nothing on localhost or in an automated browser. It keeps nothing it is told before it runs.
  * - Pinterest Tag (#5791): Pinterest's tag (pintrk) with the tag ID, loading https://s.pinimg.com/ct/core.js, as
  *   https://help.pinterest.com/en/business/article/install-the-pinterest-tag describes, without its <noscript> image,
  *   which would report a visit before any consent. It is advertising. It does not follow page changes made without a
@@ -139,6 +144,7 @@ export const INTEGRATION_IDS = [
   'datafast',
   'cabin',
   'openpanel',
+  'swetrix',
   'pinterestTag',
   'tiktokPixel',
   'linkedinInsight'
@@ -673,6 +679,82 @@ function openpanelApiProblem(v: string): string | null {
     return problem;
   }
 }
+/** Swetrix's hosted script (which redirects to its latest release) and the log endpoint its cloud reports to. */
+export const SWETRIX_SCRIPT = 'https://swetrix.org/swetrix.js';
+export const SWETRIX_COLLECTOR = 'https://api.swetrix.com/log';
+/** A project ID as Swetrix's own server reads it: twelve letters, digits or single dashes. */
+const SWETRIX_ID = /^(?!.*--)[A-Za-z0-9-]{12}$/;
+/** Where Swetrix's script is served from and reports to: the author's own addresses, else its cloud's. */
+function swetrixAddresses(s: Readonly<Record<string, string>>): { script: string; collector: string; own: boolean } {
+  return { script: s.script || SWETRIX_SCRIPT, collector: s.collector || SWETRIX_COLLECTOR, own: Boolean(s.script || s.collector) };
+}
+/**
+ * The queue Swetrix's page views and events go through, set up ahead of its tag, which calls `load`. The first view is
+ * Swetrix's own, at the page its tag ran on; what is heard before it has run waits, in order, and each page's path is
+ * counted as it changes (never a query or a jump alone, as its own count reads the path). `report` exists once it is
+ * counting, for a sent form to wait for. A yes taken back ends it (`stop`): its heartbeat asks no one before it sends,
+ * and reads its address at each send, so that address becomes one that goes nowhere.
+ */
+const SWETRIX_QUEUE = `(() => {
+	const waiting = [];
+	let off = false, live = null, lib = null, options = null, opened = '', last = '';
+	// Its own page is the one it last looked at, up to two seconds behind: an event is filed under the page it happened on.
+	const file = (swetrix, event, page) => {
+		if (lib) lib.activePage = page;
+		return swetrix.track(event);
+	};
+	const run = () => {
+		while (live && !off && waiting.length) waiting.shift()(live);
+	};
+	const queue = (window.soSwetrix = {
+		load(src, id, collector) {
+			if (options) return;
+			options = { apiURL: collector };
+			opened = last = location.pathname;
+			const script = document.createElement('script');
+			script.src = src;
+			script.async = true;
+			script.onload = () => {
+				const swetrix = window.swetrix;
+				if (off || !swetrix) return;
+				lib = swetrix.init(id, options);
+				let first = true;
+				const callback = () => {
+					if (!first) return false;
+					first = false;
+					// Moved on while it loaded: the view is still the page its tag ran on, whose title is gone.
+					return last === opened || { pg: opened, title: undefined };
+				};
+				swetrix.trackViews({ callback }).then(() => {
+					// No first view: it counts nothing here, so nothing else is sent either.
+					if (first) return queue.stop();
+					live = swetrix;
+					queue.report = (event) => (off ? undefined : file(swetrix, event, location.pathname));
+					run();
+				});
+			};
+			document.head.append(script);
+		},
+		track(event) {
+			if (off) return;
+			const page = location.pathname;
+			waiting.push((swetrix) => file(swetrix, event, page));
+			run();
+		},
+		stop() {
+			off = true;
+			waiting.length = 0;
+			if (options) Object.assign(options, { disabled: true, apiURL: 'data:,' });
+		}
+	});
+	return ({ url, title }) => {
+		const pg = new URL(url).pathname;
+		if (off || pg === last) return;
+		last = pg;
+		waiting.push((swetrix) => swetrix.pageview({ payload: { pg, title } }));
+		run();
+	};
+})()`;
 /** Where the Pinterest Tag's script is served from: a loader for the tag's own code (/ct/lib/main.<hash>.js) beside it. */
 export const PINTEREST_SCRIPT = 'https://s.pinimg.com/ct/core.js';
 /** Where the Pinterest Tag reports its events, and where its code asks after the visitor's address (a6). */
@@ -2178,6 +2260,60 @@ export const INTEGRATIONS: readonly Integration[] = [
     // visits, so a link given one is told apart.
     event: () =>
       "(name, url) => window.op?.('track', /^(screen_view|session_start|session_end)$/.test(name) ? `link ${name}` : name, { url })"
+  },
+  {
+    id: 'swetrix',
+    name: 'Swetrix',
+    category: 'cookieless',
+    rank: 14,
+    terms: ['analytics', 'stats', 'tracking', 'events', 'cookieless', 'privacy', 'GDPR', 'open source', 'self-hosted'],
+    summary: 'Open-source visit counts and events, in Swetrix’s cloud or on your own server.',
+    links: { service: 'https://swetrix.com/', setting: 'https://swetrix.com/docs/install-script' },
+    fields: [
+      {
+        key: 'projectId',
+        label: 'Project ID',
+        info: 'The 12-character Project ID of your project in Swetrix, shown in its settings and in its installation snippet.',
+        placeholder: 'WvZCYTrOPzSK',
+        max: 12,
+        missing: 'Enter the Project ID of your project in Swetrix.',
+        text: trimmed,
+        problem: (v) => (SWETRIX_ID.test(v) ? null : 'Enter the 12-character Project ID Swetrix gives your project.')
+      },
+      requestField(
+        'script',
+        'Only for Swetrix you serve yourself or through a proxy: the script’s full address. Leave it empty to use Swetrix’s own.',
+        '/stats/swetrix.js'
+      ),
+      {
+        ...requestField(
+          'collector',
+          'Only for Swetrix you host yourself or reach through a proxy: the address its script sends to (apiURL), such as https://stats.example.com/backend/v1/log. Leave it empty for Swetrix’s cloud.',
+          '/stats/log'
+        ),
+        // The script adds its own slash after it.
+        text: (v) => requestText(v).replace(/(?<=.)\/$/, '')
+      }
+    ],
+    // An ID is letters, digits and dashes, and an address an origin or a path of unreserved characters.
+    tags: (s) => {
+      const { script, collector } = swetrixAddresses(s);
+      return `<script>window.soSwetrix?.load(${[script, s.projectId, collector].map((v) => JSON.stringify(v)).join(', ')});</script>`;
+    },
+    pageChanges: () => SWETRIX_QUEUE,
+    origins: [new URL(SWETRIX_SCRIPT).origin, new URL(SWETRIX_COLLECTOR).origin],
+    ownRequests: (s) => {
+      const { script, collector, own } = swetrixAddresses(s);
+      // Its page views, events and heartbeat.
+      return own ? [script, ...['/', '/custom', '/hb'].map((path) => `${collector}${path}`)] : [];
+    },
+    formEvent: () => ({
+      ready: 'window.soSwetrix?.report',
+      send: `(form) => window.soSwetrix.report({ ev: ${JSON.stringify(FORM_EVENT_NAME)}, meta: { form } })`
+    }),
+    // Through the queue until it is counting.
+    event: () => '(name, url) => window.soSwetrix?.track({ ev: name, meta: { url } })',
+    consent: () => ({ denied: 'window.soSwetrix?.stop();' })
   },
   {
     id: 'pinterestTag',
