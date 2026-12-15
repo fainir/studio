@@ -306,7 +306,8 @@ export async function prepareSiteFolderUpdate(
   plan: SiteFolderPlan
 ): Promise<string> {
   const pending = Object.create(null) as Record<string, string[]>;
-  for (const [rel, hashes] of Object.entries(record.files)) if (!plan.kept.includes(rel)) pending[rel] = [...hashes];
+  // A kept file stays named, vouching for nothing, so an update stopped before its folder is swept still looks there.
+  for (const [rel, hashes] of Object.entries(record.files)) pending[rel] = plan.kept.includes(rel) ? [] : [...hashes];
   for (const [rel, hash] of next)
     pending[rel] = [...new Set([...(Object.hasOwn(pending, rel) ? pending[rel] : await recordedHashes(root, record, rel)), hash])];
   return recordSiteFolder(userData, root, projectId, pending, id);
@@ -356,7 +357,9 @@ export async function applySiteFolderUpdate(
       .readdir(at)
       .catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? [] : Promise.reject(e)));
     for (const name of names) {
-      if (!TMP.test(name) || !(await here())) continue;
+      const rel = dir === '.' ? name : `${dir}/${name}`;
+      // A file the website delivers is never taken for one, whatever its name.
+      if (!TMP.test(name) || next.has(rel) || (Object.hasOwn(record.files, rel) && record.files[rel].length) || !(await here())) continue;
       if (
         await fs.rm(join(at, name), { force: true }).then(
           () => true,
@@ -365,7 +368,7 @@ export async function applySiteFolderUpdate(
       ) {
         touched.add(at);
         for (let d = dir; d !== '.'; d = dirname(d)) emptied.add(d);
-      } else leftovers.add(dir === '.' ? name : `${dir}/${name}`);
+      } else leftovers.add(rel);
     }
   };
   const removeStale = async (rel: string) => {
@@ -389,7 +392,7 @@ export async function applySiteFolderUpdate(
     // Stopped part way: the record accepts the new contents only of the files actually written, so nothing else that
     // appears where the website would have put a file is ever taken for one it delivered.
     const files = Object.create(null) as Record<string, string[]>;
-    for (const [rel, hashes] of Object.entries(record.files)) if (!plan.kept.includes(rel)) files[rel] = [...hashes];
+    for (const [rel, hashes] of Object.entries(record.files)) files[rel] = plan.kept.includes(rel) ? [] : [...hashes];
     for (const rel of written) files[rel] = [...new Set([...(Object.hasOwn(files, rel) ? files[rel] : []), next.get(rel)!])];
     for (const rel of leftovers) files[rel] = [];
     await recordSiteFolder(userData, root, projectId, files, id).catch(() => undefined);

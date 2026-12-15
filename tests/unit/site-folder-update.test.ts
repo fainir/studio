@@ -281,7 +281,10 @@ describe('a recorded website folder', () => {
     expect(first.done).toEqual({ recorded: true, leftovers: [left] });
     // Recorded holding nothing of the website's, so it never vouches for a file there.
     expect((await recordedSiteFolder(userData, site, 'pr_1'))!.files).toEqual({ 'index.html': expect.any(Array), [left]: [] });
-    expect((await update(userData, site, withdrawn)).done).toEqual({ recorded: true, leftovers: [left] });
+    // Never planned as a file of the website's, kept or removed.
+    const second = await update(userData, site, withdrawn);
+    expect(second.plan).toEqual({ conflicts: [], remove: [], kept: [] });
+    expect(second.done).toEqual({ recorded: true, leftovers: [left] });
     vi.restoreAllMocks();
     expect((await update(userData, site, withdrawn)).done).toEqual({ recorded: true, leftovers: [] });
     expect(contents(site)).toEqual({ 'blog/spring/index.html': 'spring, edited', 'index.html': 'home A' });
@@ -366,6 +369,18 @@ describe('a recorded website folder', () => {
     expect(done).toEqual({ recorded: true, leftovers: [] });
     expect(readFileSync(join(site, 'old.html'), 'utf8')).toBe('edited');
     expect(Object.keys((await recordedSiteFolder(userData, site, 'pr_1'))!.files)).toEqual(['index.html']);
+  });
+
+  it('still names a kept file, vouching for nothing, while an update is pending, so a stopped one sweeps its folder next time', async () => {
+    const userData = temp('userdata');
+    const site = await exported(userData, { 'index.html': 'home', 'old/index.html': 'old' });
+    writeFileSync(join(site, 'old/index.html'), 'edited');
+    const next = (await hashSiteFiles(tree({ 'index.html': 'home' }))).files;
+    const record = (await recordedSiteFolder(userData, site, 'pr_1'))!;
+    const plan = await planSiteFolderUpdate(site, record, next);
+    expect(plan.kept).toEqual(['old/index.html']);
+    await prepareSiteFolderUpdate(userData, 'pr_1', site, (await folderIdentity(site))!, record, next, plan);
+    expect((await recordedSiteFolder(userData, site, 'pr_1'))!.files['old/index.html']).toEqual([]);
   });
 });
 
