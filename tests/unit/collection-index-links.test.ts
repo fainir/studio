@@ -132,7 +132,7 @@ describe('links to a collection index', () => {
     const s = linkFirst(blog(), INDEX);
     expect(collectionLinkUses(s, 'posts')).toHaveLength(1);
     expect(() => applyOperations(s, [{ type: 'collection.remove', collectionId: 'posts' }])).toThrow(
-      /1 link outside the Posts collection point to its list or its entries \(in Header\)/
+      /1 link outside the Posts collection points to its list or its entries: “Home” in Header\./
     );
     // Its own posts' links to it go with it.
     const own = run(blog(), {
@@ -153,7 +153,7 @@ describe('links to a collection index', () => {
     const linked = linkFirst(blog(), INDEX);
     expect(() =>
       applyOperations(linked, [{ type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: false } }])
-    ).toThrow(/1 link goes to the Posts index \(in Header\)/);
+    ).toThrow(/1 link goes to the Posts index: “Home” in Header\./);
     // A post's text holding one holds it on too: the post could not be saved with a link to no index.
     const own = run(blog(), {
       type: 'entry.create',
@@ -164,10 +164,44 @@ describe('links to a collection index', () => {
     });
     expect(() =>
       applyOperations(own, [{ type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: false } }])
-    ).toThrow(/1 link goes to the Posts index \(in One \(Posts\)\)/);
+    ).toThrow(/1 link goes to the Posts index: “all posts” in One \(Posts\)\./);
     // Moving it keeps its index, so nothing holds that back.
     expect(run(linked, { type: 'collection.update', collectionId: 'posts', route: '/journal/' }).collections.posts.settings.route).toBe(
       '/journal/'
+    );
+  });
+
+  it('names every link holding an index on, by its text and where it is, at the first attempt', () => {
+    const linked = linkFirst(blog(), INDEX);
+    const label = menuLinks(linked)[0].label;
+    const post = (id: string, title: string, body: string[]): EditOperation => ({
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: id,
+      title,
+      body
+    });
+    const s = run(
+      linked,
+      post('en_one1', 'One', ['See [all posts](collection:posts).']),
+      post('en_two2', 'Two', ['See [all posts](collection:posts).']),
+      post('en_three', 'Three', ['Read [the blog](collection:posts) and [the blog](collection:posts) again.']),
+      post('en_four4', 'Four', ['Back to [every post](collection:posts).'])
+    );
+    const all = `“${label}” in Header, “all posts” in One (Posts), “all posts” in Two (Posts), “the blog” in Three (Posts) (2 links), “every post” in Four (Posts)`;
+    expect(() =>
+      applyOperations(s, [{ type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: false } }])
+    ).toThrow(`6 links go to the Posts index: ${all}. Point them elsewhere before turning the index off.`);
+    // The collection's own layout holds it too, and is named with the rest.
+    const inLayout = structuredClone(s);
+    const layout = inLayout.collections.posts.settings.template!;
+    layout.nodes.n_back1 = { id: 'n_back1', kind: 'link', name: 'Back', label: 'All work', link: INDEX } as never;
+    expect(() =>
+      applyOperations(inLayout, [{ type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: false } }])
+    ).toThrow(/7 links go to the Posts index: .*“All work” in Posts layout/);
+    // Removing the collection takes its own posts' links with it, and names the rest the same way.
+    expect(() => applyOperations(s, [{ type: 'collection.remove', collectionId: 'posts' }])).toThrow(
+      `1 link outside the Posts collection points to its list or its entries: “${label}” in Header. Point it elsewhere first.`
     );
   });
 
