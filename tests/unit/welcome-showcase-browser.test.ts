@@ -654,6 +654,8 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
       expect(await browse.locator('.welcome-new').getAttribute('aria-hidden')).toBe('true');
       const described = await browse.getAttribute('aria-describedby');
       expect(await page.locator(`[id="${described}"]`).textContent()).toBe('New theme designs since you last looked');
+      // The hint is only the description: never shown in the rail.
+      expect(await page.locator(`[id="${described}"]`).isHidden()).toBe(true);
       const edges = () =>
         page.evaluate<{
           home: number;
@@ -663,6 +665,7 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
           badgeEnd: number;
           row: number;
           cut: number;
+          ellipsis: string;
           badgeCut: number;
         }>(
           `(() => {
@@ -678,25 +681,28 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
               labelEnd: box(label).right,
               badge: box(badge).left,
               badgeEnd: box(badge).right,
-              row: box(browse).right,
+              // The row's trailing edge, inside its padding: where the shortcut hints end.
+              row: box(browse).right - parseFloat(getComputedStyle(browse).paddingRight),
               cut: label.scrollWidth - label.clientWidth,
+              ellipsis: getComputedStyle(label).textOverflow,
               badgeCut: badge.scrollWidth - badge.clientWidth
             };
           })()`
         );
-      // Both names start on the rail's one text line, and the badge follows the name, inside the row.
+      // Both names start on the rail's one text line, and the badge follows the name, on the row's trailing edge.
       const seen = await edges();
       expect(seen.label).toBe(seen.home);
       expect(seen.badge).toBeGreaterThanOrEqual(seen.labelEnd);
-      expect(seen.badgeEnd).toBeLessThanOrEqual(seen.row);
+      expect(seen.badgeEnd).toBeCloseTo(seen.row, 0);
       // A name too long for the row is the part cut short: it ends in its ellipsis, and the badge stays whole after it.
       await browse.locator('.label').evaluate((el) => (el.textContent = 'Browse every theme design in the catalogue'));
       const long = await edges();
       expect(long.cut).toBeGreaterThan(0);
+      expect(long.ellipsis).toBe('ellipsis');
       expect(long.badgeCut).toBeLessThanOrEqual(0);
       expect(long.label).toBe(long.home);
       expect(long.badge).toBeGreaterThanOrEqual(long.labelEnd);
-      expect(long.badgeEnd).toBeLessThanOrEqual(long.row);
+      expect(long.badgeEnd).toBeCloseTo(long.row, 0);
       expect(errors).toEqual([]);
     } finally {
       await close();
@@ -707,6 +713,8 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
     const { page, close } = await open([]);
     try {
       await answer(page, view());
+      // The catalogue is on show, so a New badge would be by now.
+      await expect.poll(async () => (await cardKeys(page)).length).toBeGreaterThan(0);
       const rail = page.locator('.welcome-side');
       const browse = rail.getByRole('button', { name: 'Browse themes', exact: true });
       await browse.waitFor();
