@@ -22,7 +22,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream, promises as fs, type Stats } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { BACKUP_KEEP_MAX, isBackupKeep } from '@shared/backup';
 import { slugify } from '@shared/routes';
 import type { ProjectState } from '@shared/types';
@@ -36,7 +36,7 @@ import { atomicWrite, safeJoin, syncDir } from './fsutil';
 import { usableManifest } from './damaged-records';
 import { markHandover } from './handover-marker';
 import { isPrivateFileName } from './private-files';
-import { FATAL_CODES } from './session-shared';
+import { FATAL_CODES, LOCAL_DIR } from './session-shared';
 
 /** One backup this computer wrote and recorded: the folder it went to, its name there, its size, time and SHA-256. */
 export interface BackupFile {
@@ -681,10 +681,80 @@ export class BackupRecordsUnreadable extends Error {
   }
 }
 
-/** The records as read: those that can be used, and the others, kept as they are (never used, never lost). */
+/** The records as read: those that can be used, the others (kept as they are, never used, never lost), and the claims. */
 export interface Records {
   records: Record<string, BackupRecord>;
   others: Record<string, unknown>;
+  /**
+   * What is set aside for a folder a ZIP file is being unpacked into (#6533), by the token of its claim (Claim): kept on
+   * disk until the copy is known to have landed there (dropped) or not (put back), so an app run that stops in between
+   * loses neither. One that can't be used is kept as it is, as the others are.
+   */
+  claims: Record<string, unknown>;
+}
+
+/** The records of every project kept for the folder `dir`, set aside while a copy is unpacked into it (setAside). */
+interface Claim {
+  dir: string;
+  projects: Record<string, unknown>;
+}
+
+const validClaim = (c: unknown): c is Claim => isObject(c) && typeof c.dir === 'string' && isObject(c.projects);
+
+/** The name of the mark, in its `.siteorigin` folder, of the copy unpacked under a claim's token (#6533). */
+const claimMark = (token: string) => `unpacked-${token}`;
+const CLAIM_MARK = /^unpacked-[a-f0-9]{32}$/;
+/** Only a token this app makes is ever part of a path: a records file changed by hand can say anything. */
+const CLAIM_TOKEN = /^[a-f0-9]{32}$/;
+
+/**
+ * Mark the copy being unpacked in `staged` as the one unpacked under the claim `token` (#6533), and as no other: the mark
+ * of a folder tried before (someone else's files in it) is removed, so it never goes with the copy. A ZIP file's own
+ * `.siteorigin` is never unpacked (isLocalState), so no ZIP file brings one.
+ */
+export async function markUnpacked(staged: string, token: string | null): Promise<void> {
+  const local = join(staged, LOCAL_DIR);
+  const there = await fs.readdir(local).catch((e: NodeJS.ErrnoException) => {
+    if (e.code === 'ENOENT') return [] as string[];
+    throw e;
+  });
+  for (const name of there.filter((n) => CLAIM_MARK.test(n))) await fs.rm(join(local, name), { force: true });
+  if (!token) return;
+  await fs.mkdir(local, { recursive: true });
+  await fs.writeFile(join(local, claimMark(token)), '', { flag: 'wx' });
+  await syncDir(local);
+  await syncDir(staged);
+}
+
+/**
+ * Whether the copy unpacked under `token` is in the folder `dir` (#6533): true when the folder holds its mark, false when
+ * something else is there (the project it was unpacked over, put back), and null when nothing is (the copy may have
+ * been moved away, and the empty folder claimed for it says nothing of where it went) or that can't be told now.
+ */
+async function claimLanded(dir: string, token: string): Promise<boolean | null> {
+  // What is at `p` by its own type, never through a link: none (null), or undefined when that can't be told.
+  const at = (p: string) =>
+    fs.lstat(p).then(
+      (st) => st,
+      (e: NodeJS.ErrnoException) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? null : undefined)
+    );
+  const folder = await at(dir);
+  if (!folder) return null;
+  if (!folder.isDirectory()) return false;
+  if (!(await fs.readdir(dir).catch(() => [])).length) return null;
+  const local = await at(join(dir, LOCAL_DIR));
+  if (local === undefined) return null;
+  if (!local?.isDirectory()) return false;
+  const mark = await at(join(dir, LOCAL_DIR, claimMark(token)));
+  if (mark === undefined) return null;
+  // Its move on disk, as landed makes sure, before anything is dropped for it.
+  return (
+    !!mark?.isFile() &&
+    (await syncDir(dirname(dir)).then(
+      () => true,
+      () => null
+    ))
+  );
 }
 
 /**
@@ -702,6 +772,8 @@ export class BackupStore {
   private writes: Promise<unknown> = Promise.resolve();
   /** Updates queued or being written. */
   private queued = 0;
+  /** The claims of copies this app run is unpacking: never settled from their folder, which says nothing yet (#6533). */
+  private unpacking = new Set<string>();
 
   constructor(private readonly file: () => string) {}
 
@@ -720,6 +792,14 @@ export class BackupStore {
     return !this.unwritten.has(key);
   }
 
+  /** Run `change` once every change queued before it is done, counted as one still to be written until it is. */
+  private queue<T>(change: () => Promise<T>): Promise<T> {
+    const run = this.writes.then(change);
+    this.queued++;
+    this.writes = run.catch(() => undefined).finally(() => this.queued--);
+    return run;
+  }
+
   private load(): Promise<Records> {
     const file = this.file();
     this.cache ??= fs.readFile(file, 'utf8').then(
@@ -731,28 +811,23 @@ export class BackupStore {
           parsed = undefined;
         }
         const projects = (parsed as { projects?: unknown } | undefined)?.projects;
+        const claims = (parsed as { claims?: unknown } | undefined)?.claims;
         // Not whole (a read cut short, or a file emptied or damaged): read again next time, never taken as no records,
         // since writing those would lose every other project's.
-        if (!isObject(parsed) || !isObject(projects)) {
+        if (!isObject(parsed) || !isObject(projects) || (claims !== undefined && !isObject(claims))) {
           this.cache = null;
           throw new BackupRecordsUnreadable(file, 'the file isn’t whole');
         }
-        const records: Record<string, BackupRecord> = {};
-        const others: Record<string, unknown> = {};
-        for (const [k, r] of Object.entries(projects)) {
-          // A number kept that JSON can't write back (`1e400` read as Infinity, written as null) is kept as one that
-          // can't be kept, removing nothing (pruneBackups), so the record outlives the next write (#6459).
-          if (validRecord(r)) records[k] = Number.isFinite(r.keep) ? r : { ...r, keep: 0 };
-          else others[k] = r;
-        }
-        return { records, others };
+        const read: Records = { records: {}, others: {}, claims: { ...claims } };
+        for (const [k, r] of Object.entries(projects)) sortInto(read, k, r);
+        return read;
       },
       (e: NodeJS.ErrnoException) => {
         // None there (no such file, or a file where a folder of its path would be): no records yet, read again next time,
         // so a file put back meanwhile (one set right by hand) is read, never written over.
         if (e.code === 'ENOENT' || e.code === 'ENOTDIR') {
           this.cache = null;
-          return { records: {}, others: {} };
+          return { records: {}, others: {}, claims: {} };
         }
         // Couldn't be read now: read again next time, never taken as no records.
         this.cache = null;
@@ -762,18 +837,92 @@ export class BackupStore {
     return this.cache;
   }
 
-  /** Write `records`, with the others read that aren't `dropped` or replaced by one of them, then take them. */
-  private async write(read: Records, records: Record<string, BackupRecord>, dropped: string[] = []): Promise<void> {
+  /**
+   * Write `records` and `claims`, with the others read that aren't `dropped` or replaced by one of them, then take them.
+   */
+  private async write(
+    read: Records,
+    records: Record<string, BackupRecord>,
+    dropped: string[] = [],
+    claims: Record<string, unknown> = read.claims
+  ): Promise<void> {
     const others = Object.fromEntries(Object.entries(read.others).filter(([k]) => !(k in records) && !dropped.includes(k)));
-    await atomicWrite(this.file(), JSON.stringify({ projects: { ...others, ...records } }, null, 2), { mode: 0o600 });
+    const projects = { ...others, ...records };
+    const text = JSON.stringify(Object.keys(claims).length ? { projects, claims } : { projects }, null, 2);
+    await atomicWrite(this.file(), text, { mode: 0o600 });
     read.others = others;
+    read.claims = claims;
     this.unwritten.clear();
     // Written: kept as read from now on.
     this.cache ??= Promise.resolve(read);
   }
 
+  /** Write the records as taken already: one the disk refuses is written with the next write (`taken` names what is). */
+  private async writeTaken(read: Records, taken: string[]): Promise<void> {
+    for (const k of taken) this.unwritten.add(k);
+    this.cache ??= Promise.resolve(read);
+    await this.write(read, { ...read.records });
+  }
+
+  /**
+   * The claims on the folder `dir` left by an app run that stopped before it knew whether its copy landed there: none
+   * while a copy is being unpacked into it in this one, since the folder says nothing yet.
+   */
+  private unsettled(read: Records, dir: string): Array<[string, Claim]> {
+    const on = Object.entries(read.claims).filter(
+      (e): e is [string, Claim] => CLAIM_TOKEN.test(e[0]) && validClaim(e[1]) && e[1].dir === dir
+    );
+    return on.some(([t]) => this.unpacking.has(t)) ? [] : on;
+  }
+
+  /** Put back what the claim `token` set aside, each only where nothing has been kept as its key since, and drop it. */
+  private reinstate(read: Records, token: string, claim: Claim): string[] {
+    const back = Object.entries(claim.projects).filter(([k]) => !(k in read.records) && !(k in read.others));
+    for (const [k, r] of back) sortInto(read, k, r);
+    delete read.claims[token];
+    return [token, ...back.map(([k]) => k)];
+  }
+
+  /**
+   * Settle the claims on the folder `dir` that no copy being unpacked now holds (#6533), as the folder `found` (`dir`
+   * itself, or where the project once there was found since: move) says: dropped when its copy is there, its mark then
+   * removed (and every other claim on `dir` when that is where the copy is); put back when something other than a copy
+   * is, the newest first, and never for a copy; kept while nothing is there or that can't be told. Taken whether or not
+   * it can be written: the folder says the same next time. Whether any is kept.
+   */
+  private async settle(read: Records, dir: string, found = dir): Promise<boolean> {
+    const claims = this.unsettled(read, dir).reverse();
+    const there: Array<boolean | null> = [];
+    for (const [token] of claims) there.push(await claimLanded(found, token));
+    const copy = there.includes(true);
+    const taken: string[] = [];
+    claims.forEach(([token, claim], i) => {
+      if (there[i] || (copy && found === dir)) {
+        delete read.claims[token];
+        taken.push(token);
+      } else if (there[i] === false && !copy) taken.push(...this.reinstate(read, token, claim));
+    });
+    const kept = !copy && there.includes(null);
+    if (!taken.length) return kept;
+    const written = await this.writeTaken(read, taken).then(
+      () => true,
+      () => false
+    );
+    if (written)
+      for (const [t] of claims.filter((_, i) => there[i]))
+        await fs.rm(join(found, LOCAL_DIR, claimMark(t)), { force: true }).catch(() => undefined);
+    return kept;
+  }
+
   async get(key: string): Promise<BackupRecord | null> {
-    return (await this.load()).records[key] ?? null;
+    const dir = backupKeyFolder(key);
+    const read = await this.load();
+    if (!this.unsettled(read, dir).length) return read.records[key] ?? null;
+    return this.queue(async () => {
+      const now = await this.load();
+      await this.settle(now, dir);
+      return now.records[key] ?? null;
+    });
   }
 
   /**
@@ -787,8 +936,9 @@ export class BackupStore {
     change: (r: BackupRecord | null) => BackupRecord | null,
     opts: { asked?: boolean } = {}
   ): Promise<BackupRecord | null> {
-    const run = this.writes.then(async () => {
+    return this.queue(async () => {
       const read = await this.load();
+      await this.settle(read, backupKeyFolder(key));
       const all = read.records;
       const was = all[key] ?? null;
       const next = change(was);
@@ -811,20 +961,21 @@ export class BackupStore {
       if (opts.asked) take();
       return next;
     });
-    this.queued++;
-    this.writes = run.catch(() => undefined).finally(() => this.queued--);
-    return run;
   }
 
   /**
    * Give the record kept as `from` to `to` (a project whose folder moved, #6364), and write the records. Nothing changes
    * when there is none as `from`, or `to` has one of its own already (one that can't be used is replaced): whether it was moved.
+   * What a ZIP file unpacked into `from` set aside is settled first, as the project found in `to` says: throws, nothing
+   * moved, when there is no record to move and that can't be told now, so the folder can be found again.
    */
   async move(from: string, to: string): Promise<boolean> {
-    const run = this.writes.then(async () => {
+    return this.queue(async () => {
       const read = await this.load();
+      const kept = await this.settle(read, backupKeyFolder(from), backupKeyFolder(to));
       const all = read.records;
       const record = all[from];
+      if (!record && kept) throw new Error(`Whether the project in ${backupKeyFolder(to)} was unpacked from a ZIP file can’t be told now.`);
       if (from === to || !record || all[to]) return false;
       const after = { ...all, [to]: record };
       delete after[from];
@@ -833,56 +984,74 @@ export class BackupStore {
       delete all[from];
       return true;
     });
-    this.writes = run.catch(() => undefined);
-    return run;
   }
 
   /**
-   * Remove the record of every project kept for the project folder `dir`, whatever its ID (a folder just made there holds
-   * none of them), and write the records if there was one. Taken only once written, so a removal that failed changes nothing.
-   * Returns what was removed, for `restore` to put back should no project land in the folder after all (#6472).
+   * Set aside the record of every project kept for the project folder `dir`, whatever its ID (a folder just made there
+   * holds none of them), for a copy being unpacked into it (#6439): a claim on the folder, kept on disk until the copy has
+   * landed there (landed) or not (putBack), so the next app run can tell from the folder should this one stop before
+   * then (#6533). Made too when only a claim an app run that stopped left is on the folder: the copy's landing drops that
+   * one as well, and a copy that doesn't leaves it as it was. Taken only once written, so one that failed changes nothing.
+   * Returns the claim's token (markUnpacked), or null when there is nothing to set aside.
    */
-  async forgetFolder(dir: string): Promise<Records> {
-    const run = this.writes.then(async () => {
+  async setAside(dir: string): Promise<string | null> {
+    return this.queue(async () => {
       const read = await this.load();
-      const all = read.records;
-      const gone = [...Object.keys(all), ...Object.keys(read.others)].filter((k) => backupKeyFolder(k) === dir);
-      const removed: Records = { records: {}, others: {} };
-      if (!gone.length) return removed;
-      for (const k of gone) {
-        if (all[k]) removed.records[k] = all[k];
-        else removed.others[k] = read.others[k];
-      }
-      const after = Object.fromEntries(Object.entries(all).filter(([k]) => !gone.includes(k)));
-      await this.write(read, after, gone);
-      for (const k of gone) delete all[k];
-      return removed;
+      const keys = [...Object.keys(read.records), ...Object.keys(read.others)].filter((k) => backupKeyFolder(k) === dir);
+      if (!keys.length && !this.unsettled(read, dir).length) return null;
+      const token = randomBytes(16).toString('hex');
+      const projects = Object.fromEntries(keys.map((k) => [k, read.records[k] ?? read.others[k]]));
+      const claims = { ...read.claims, [token]: { dir, projects } satisfies Claim };
+      const after = Object.fromEntries(Object.entries(read.records).filter(([k]) => !keys.includes(k)));
+      await this.write(read, after, keys, claims);
+      for (const k of keys) delete read.records[k];
+      this.unpacking.add(token);
+      return token;
     });
-    this.writes = run.catch(() => undefined);
-    return run;
   }
 
   /**
-   * Put back what `forgetFolder` removed (#6472), each only where nothing has been kept as its key since, and write the
-   * records. Taken before the write, as what a backup records is, so one the disk refuses now is written with the next change.
+   * The copy unpacked under the claim `token` landed in its folder `dir`: what was set aside for it is dropped, with any
+   * claim an app run that stopped left there, and the copy's mark removed once that is written (until then the folder
+   * says so, to the next app run too).
    */
-  async restore(removed: Records): Promise<void> {
-    const run = this.writes.then(async () => {
+  async landed(token: string, dir: string): Promise<void> {
+    return this.queue(async () => {
+      this.unpacking.delete(token);
       const read = await this.load();
-      const all = read.records;
-      const free = (k: string) => !all[k] && !(k in read.others);
-      const records = Object.entries(removed.records).filter(([k]) => free(k));
-      const others = Object.entries(removed.others).filter(([k]) => free(k));
-      if (!records.length && !others.length) return;
-      for (const [k, r] of records) all[k] = r;
-      for (const [k, r] of others) read.others[k] = r;
-      for (const [k] of [...records, ...others]) this.unwritten.add(k);
-      this.cache ??= Promise.resolve(read);
-      await this.write(read, { ...all });
+      if (!(token in read.claims)) return;
+      // The move on disk before the claim goes: a power cut never keeps one without the other.
+      await syncDir(dirname(dir));
+      // Every other claim on the folder goes too: it holds this copy now.
+      const gone = [token, ...this.unsettled(read, dir).map(([t]) => t)];
+      for (const t of gone) delete read.claims[t];
+      await this.writeTaken(read, gone);
+      await fs.rm(join(dir, LOCAL_DIR, claimMark(token)), { force: true }).catch(() => undefined);
     });
-    this.writes = run.catch(() => undefined);
-    return run;
   }
+
+  /**
+   * Put back what the claim `token` set aside (#6472), each only where nothing has been kept as its key since, and write
+   * the records. Taken before the write, as what a backup records is: one the disk refuses is written with the next
+   * change, and until then is on disk as the claim, which the next app run puts back from the folder (#6533).
+   */
+  async putBack(token: string): Promise<void> {
+    return this.queue(async () => {
+      this.unpacking.delete(token);
+      const read = await this.load();
+      const claim = read.claims[token];
+      if (!validClaim(claim)) return;
+      await this.writeTaken(read, this.reinstate(read, token, claim));
+    });
+  }
+}
+
+/** Keep `r` as `key`'s record when it can be used, among the others otherwise. */
+function sortInto(read: Records, key: string, r: unknown) {
+  // A number kept that JSON can't write back (`1e400` read as Infinity, written as null) is kept as one that can't be
+  // kept, removing nothing (pruneBackups), so the record outlives the next write (#6459).
+  if (validRecord(r)) read.records[key] = Number.isFinite(r.keep) ? r : { ...r, keep: 0 };
+  else read.others[key] = r;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);

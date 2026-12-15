@@ -23,6 +23,7 @@ import {
   backupName,
   filesIn,
   lastWith,
+  markUnpacked,
   pruneBackups,
   writeBackup,
   type BackupFile,
@@ -30,6 +31,7 @@ import {
   type BackupStore
 } from '../project/backup-archive';
 import { isWithin } from '../project/backup-status';
+import type { Prepared } from '../unzip';
 
 /** What a backup reads of the open project (ProjectSession has all of it). */
 export interface BackupSession {
@@ -315,19 +317,26 @@ export class ProjectBackups {
   }
 
   /**
-   * A folder was just made at `dir` for a project unpacked from a ZIP file (#6439): a copy of its own, though it has the
-   * ID of a project that was in a folder by that path before (moved or deleted since). That project's record goes (its
-   * backup folder, schedule, owed backup and the list of backups it made), so this copy starts with no backups and
-   * never counts or removes those: they stay in their folder as they are. Throws when the records can't be written.
-   * Returns what puts them back, for an unpacking that leaves no copy in the folder after all (#6472): the project
-   * they belong to may come back to it.
+   * A folder was just made at `dir` for a project being unpacked from a ZIP file in `staged` (#6439): a copy of its own,
+   * though it has the ID of a project that was in a folder by that path before (moved or deleted since). That project's
+   * record is set aside (its backup folder, schedule, owed backup and the list of backups it made), so this copy starts
+   * with no backups and never counts or removes those: they stay in their folder as they are. Throws when the records
+   * can't be written. Returns what drops them once the copy has landed there, or puts them back should it not (#6472):
+   * the project they belong to may come back to it. The copy is marked with its claim, so an app run that stops before
+   * either is written leaves the next one to tell from the folder (#6533).
    */
-  async forgetFolder(dir: string): Promise<() => Promise<void>> {
+  async forgetFolder(dir: string, staged: string): Promise<Prepared> {
     // Said as the app's own record, never as the folder chosen (an error's code would be read as that folder's).
-    const removed = await this.deps.store.forgetFolder(dir).catch((e: unknown) => {
+    const token = await this.deps.store.setAside(dir).catch((e: unknown) => {
       throw new Error(`SiteOrigin Studio couldn’t update its record of automatic backups. ${e instanceof Error ? e.message : String(e)}`);
     });
-    return () => this.deps.store.restore(removed).catch(() => undefined);
+    const undo = token ? () => this.deps.store.putBack(token).catch(() => undefined) : async () => undefined;
+    // The copy's own folder, written as its other files are: a full disk is said as that folder's.
+    await markUnpacked(staged, token).catch(async (e: unknown) => {
+      await undo();
+      throw e;
+    });
+    return token ? { undo, landed: () => this.deps.store.landed(token, dir).catch(() => undefined) } : {};
   }
 
   /** The website was published: as a save, a backup follows once it is due. */

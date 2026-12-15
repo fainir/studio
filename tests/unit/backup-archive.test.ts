@@ -44,6 +44,7 @@ const {
   clearStaging,
   folderProblem,
   lastWith,
+  markUnpacked,
   pruneBackups,
   writeBackup
 } = await import('../../src/main/project/backup-archive');
@@ -1236,8 +1237,8 @@ describe('the records of every project’s backups', () => {
     const written = JSON.parse(readFileSync(file, 'utf8')) as { projects: Record<string, unknown> };
     expect(written.projects).toEqual({ [a]: record('/Volumes/A'), [b]: record('/Volumes/B'), [c]: unusable });
     expect(await store.get(c)).toBeNull();
-    // Forgotten only with its folder.
-    await store.forgetFolder('/sites/c');
+    // Set aside only with its folder.
+    await store.setAside('/sites/c');
     expect(Object.keys((JSON.parse(readFileSync(file, 'utf8')) as { projects: object }).projects).sort()).toEqual([a, b].sort());
     // Replaced by a record that can be used: one of its own, or one moved there.
     writeFileSync(file, whole);
@@ -1269,7 +1270,7 @@ describe('the records of every project’s backups', () => {
     }
   });
 
-  it('forget every project kept for a folder made anew, and only those (#6439)', async () => {
+  it('set aside every project kept for a folder made anew, and only those (#6439)', async () => {
     const file = join(temp('store'), 'project-backups.json');
     const record = {
       folder: '/Volumes/Backup',
@@ -1288,29 +1289,29 @@ describe('the records of every project’s backups', () => {
     // A removal that couldn't be written changes nothing.
     chmodSync(dirname(file), 0o555);
     try {
-      if (process.platform !== 'win32') await expect(store.forgetFolder('/sites/storefront')).rejects.toThrow();
+      if (process.platform !== 'win32') await expect(store.setAside('/sites/storefront')).rejects.toThrow();
     } finally {
       chmodSync(dirname(file), 0o755);
     }
     for (const k of here) expect(await store.get(k)).toEqual(record);
-    await store.forgetFolder('/sites/storefront');
+    await store.setAside('/sites/storefront');
     for (const k of here) expect(await new BackupStore(() => file).get(k)).toBeNull();
     for (const k of kept) expect(await new BackupStore(() => file).get(k)).toEqual(record);
     // In turn with every other change: one asked for just before it is kept.
     const other = backupKey('p555', '/sites/other');
     const adding = store.update(other, () => record);
-    await store.forgetFolder('/sites/storefront-2');
+    await store.setAside('/sites/storefront-2');
     await adding;
     expect(await new BackupStore(() => file).get(other)).toEqual(record);
     expect(await new BackupStore(() => file).get(kept[0]!)).toBeNull();
     // None there: nothing written.
     const before = statSync(file).mtimeMs;
     await new Promise((r) => setTimeout(r, 20));
-    await store.forgetFolder('/sites/storefront');
+    await store.setAside('/sites/storefront');
     expect(statSync(file).mtimeMs).toBe(before);
   });
 
-  it('puts back records forgotten for a folder, each only where none has been kept since (#6472)', async () => {
+  it('puts back records set aside for a folder, each only where none has been kept since (#6472)', async () => {
     const file = join(temp('store'), 'project-backups.json');
     // Records this app can't use (a newer one's): one for the folder, one for another.
     const odd = backupKey('p777', '/sites/storefront');
@@ -1331,24 +1332,29 @@ describe('the records of every project’s backups', () => {
     };
     const here = [backupKey('p123', '/sites/storefront'), backupKey('p999', '/sites/storefront')];
     for (const k of here) await store.update(k, () => record);
-    const removed = await store.forgetFolder('/sites/storefront');
-    expect(removed).toEqual({ records: Object.fromEntries(here.map((k) => [k, record])), others: { [odd]: newer } });
+    const token = await store.setAside('/sites/storefront');
+    expect(token).toMatch(/^[a-f0-9]{32}$/);
+    // Kept on disk as the claim, the one that can't be used among them.
+    expect(JSON.parse(readFileSync(file, 'utf8')).claims).toEqual({
+      [token!]: { dir: '/sites/storefront', projects: { ...Object.fromEntries(here.map((k) => [k, record])), [odd]: newer } }
+    });
     expect(kept()[odd]).toBeUndefined();
     // One kept as its key since: it stays as it is.
     const since = { ...record, keep: 9 };
     await store.update(here[1]!, () => since);
-    await store.restore(removed);
+    await store.putBack(token!);
     expect(await new BackupStore(() => file).get(here[0]!)).toEqual(record);
     expect(await new BackupStore(() => file).get(here[1]!)).toEqual(since);
     expect(kept()[odd]).toEqual(newer);
-    // None to forget: nothing to put back.
-    expect(await store.forgetFolder('/sites/elsewhere')).toEqual({ records: {}, others: {} });
+    expect(JSON.parse(readFileSync(file, 'utf8')).claims).toBeUndefined();
+    // None to set aside: no claim.
+    expect(await store.setAside('/sites/elsewhere')).toBeNull();
     // A put-back the disk refuses is still taken, and written with the next change.
-    await store.forgetFolder('/sites/storefront');
+    const again = await store.setAside('/sites/storefront');
     if (process.platform !== 'win32') {
       chmodSync(dirname(file), 0o555);
       try {
-        await expect(store.restore(removed)).rejects.toThrow();
+        await expect(store.putBack(again!)).rejects.toThrow();
       } finally {
         chmodSync(dirname(file), 0o755);
       }
@@ -1358,7 +1364,168 @@ describe('the records of every project’s backups', () => {
       expect(await new BackupStore(() => file).get(here[0]!)).toEqual(record);
       expect(kept()[odd]).toEqual(newer);
       expect(kept()[unrelated]).toEqual(newer);
+      expect(JSON.parse(readFileSync(file, 'utf8')).claims).toBeUndefined();
     }
+  });
+
+  it('settle what was set aside for a ZIP file an app run stopped unpacking, as the folder says (#6533)', async () => {
+    const file = join(temp('store'), 'project-backups.json');
+    const sites = temp('sites');
+    const dir = join(sites, 'storefront');
+    const key = backupKey('p123', dir);
+    const odd = backupKey('p777', dir);
+    const newer = { made: 'by a newer app' };
+    const record = {
+      folder: '/backups',
+      intervalHours: 1,
+      keep: 2,
+      lastAt: 5,
+      failure: null,
+      pruneProblem: null,
+      pending: true,
+      files: []
+    };
+    const written = () => JSON.parse(readFileSync(file, 'utf8')) as { projects: Record<string, unknown>; claims?: object };
+    const mark = (token: string) => join(dir, '.siteorigin', `unpacked-${token}`);
+    /** A ZIP file's unpacking into `dir` begun, its copy marked, then the app stopped: `landed` once moved into place. */
+    const stopped = async (landed: boolean) => {
+      const store = new BackupStore(() => file);
+      const token = (await store.setAside(dir))!;
+      const staged = join(temp('open'), 'staged');
+      mkdirSync(staged);
+      await markUnpacked(staged, token);
+      if (landed) renameSync(staged, dir);
+      return token;
+    };
+    writeFileSync(file, JSON.stringify({ projects: { [key]: record, [odd]: newer } }));
+    // Stopped before the move, with nothing in the folder since: kept aside, and on disk, until something is.
+    await stopped(false);
+    expect(await new BackupStore(() => file).get(key)).toBeNull();
+    expect(written().projects).toEqual({});
+    // The empty folder claimed for the copy says nothing of where the copy went.
+    mkdirSync(dir);
+    expect(await new BackupStore(() => file).get(key)).toBeNull();
+    // The project put back: its records are its own again, the one that can't be used as it was.
+    writeFileSync(join(dir, 'siteorigin.project.json'), '{}');
+    expect(await new BackupStore(() => file).get(key)).toEqual(record);
+    expect(written()).toEqual({ projects: { [key]: record, [odd]: newer } });
+    rmSync(dir, { recursive: true });
+
+    // Stopped once the copy was in place: dropped, and its mark with them.
+    const landed = await stopped(true);
+    expect(existsSync(mark(landed))).toBe(true);
+    expect(await new BackupStore(() => file).update(key, (r) => r)).toBeNull();
+    expect(written()).toEqual({ projects: {} });
+    expect(existsSync(mark(landed))).toBe(false);
+    expect(readdirSync(join(dir, '.siteorigin'))).toEqual([]);
+    rmSync(dir, { recursive: true });
+
+    // The copy moved away and found again elsewhere (#6364): its mark says it is the copy, so nothing moves with it.
+    writeFileSync(file, JSON.stringify({ projects: { [key]: record } }));
+    await stopped(true);
+    const elsewhere = join(sites, 'storefront-moved');
+    renameSync(dir, elsewhere);
+    expect(await new BackupStore(() => file).move(key, backupKey('p123', elsewhere))).toBe(false);
+    expect(written()).toEqual({ projects: {} });
+    rmSync(elsewhere, { recursive: true });
+    // Found in a folder that says nothing: nothing moves, and the folder can be found again.
+    writeFileSync(file, JSON.stringify({ projects: { [key]: record } }));
+    await stopped(false);
+    mkdirSync(elsewhere);
+    await expect(new BackupStore(() => file).move(key, backupKey('p123', elsewhere))).rejects.toThrow();
+    // The project itself found there, with no mark: its records go with it.
+    writeFileSync(join(elsewhere, 'siteorigin.project.json'), '{}');
+    expect(await new BackupStore(() => file).move(key, backupKey('p123', elsewhere))).toBe(true);
+    expect(written()).toEqual({ projects: { [backupKey('p123', elsewhere)]: record } });
+    rmSync(elsewhere, { recursive: true });
+
+    // Unpacked into the folder again: a claim left there stays as it is unless the new copy lands.
+    writeFileSync(file, JSON.stringify({ projects: { [key]: record } }));
+    const left = await stopped(false);
+    const store = new BackupStore(() => file);
+    mkdirSync(dir);
+    const again = (await store.setAside(dir))!;
+    expect(again).toMatch(/^[a-f0-9]{32}$/);
+    expect(written().claims).toEqual({ [left]: { dir, projects: { [key]: record } }, [again]: { dir, projects: {} } });
+    // Never settled from the folder while a copy is on the way, whatever is there now.
+    writeFileSync(join(dir, 'theirs.txt'), '');
+    expect(await store.get(key)).toBeNull();
+    rmSync(join(dir, 'theirs.txt'));
+    await store.putBack(again);
+    expect(written()).toEqual({ projects: {}, claims: { [left]: { dir, projects: { [key]: record } } } });
+    const third = (await store.setAside(dir))!;
+    await store.landed(third, dir);
+    expect(written()).toEqual({ projects: {} });
+    rmSync(dir, { recursive: true });
+
+    // A claim's key that is no token this app made is never part of a path, and never lost.
+    const foreign = { dir, projects: { [key]: record } };
+    writeFileSync(file, JSON.stringify({ projects: {}, claims: { '../../outside': foreign } }));
+    mkdirSync(dir);
+    writeFileSync(join(dir, 'siteorigin.project.json'), '{}');
+    expect(await new BackupStore(() => file).update(key, (r) => r)).toBeNull();
+    expect(written()).toEqual({ projects: {}, claims: { '../../outside': foreign } });
+    rmSync(dir, { recursive: true });
+
+    // A copy that landed on a retry, the first try's claim left too: found elsewhere, it takes neither one's records.
+    writeFileSync(file, JSON.stringify({ projects: { [key]: record } }));
+    const first = await stopped(false);
+    const retry = await stopped(true);
+    expect(Object.keys(written().claims!)).toEqual([first, retry]);
+    renameSync(dir, elsewhere);
+    expect(await new BackupStore(() => file).move(key, backupKey('p123', elsewhere))).toBe(false);
+    expect(written()).toEqual({ projects: {}, claims: { [first]: { dir, projects: { [key]: record } } } });
+    rmSync(elsewhere, { recursive: true });
+    // In its own folder, every claim on it goes.
+    await stopped(true);
+    expect(await new BackupStore(() => file).get(key)).toBeNull();
+    expect(written()).toEqual({ projects: {} });
+    rmSync(dir, { recursive: true });
+
+    // Moved back as a switch is called off: a claim on the folder it leaves that can't be told never keeps its record.
+    const back = join(sites, 'storefront-back');
+    const claim = { dir: back, projects: {} };
+    writeFileSync(file, JSON.stringify({ projects: { [backupKey('p123', back)]: record }, claims: { ['c'.repeat(32)]: claim } }));
+    expect(await new BackupStore(() => file).move(backupKey('p123', back), key)).toBe(true);
+    expect(written()).toEqual({ projects: { [key]: record }, claims: { ['c'.repeat(32)]: claim } });
+
+    // Landed, but the disk refuses to drop the claim: the mark stays, so the next app run drops it.
+    if (process.platform !== 'win32') {
+      writeFileSync(file, JSON.stringify({ projects: { [key]: record } }));
+      const refused = new BackupStore(() => file);
+      const token = (await refused.setAside(dir))!;
+      const staged = join(temp('open'), 'staged');
+      mkdirSync(staged);
+      await markUnpacked(staged, token);
+      renameSync(staged, dir);
+      chmodSync(dirname(file), 0o555);
+      try {
+        await expect(refused.landed(token, dir)).rejects.toThrow();
+      } finally {
+        chmodSync(dirname(file), 0o755);
+      }
+      expect(await refused.get(key)).toBeNull();
+      expect(existsSync(mark(token))).toBe(true);
+      expect(await new BackupStore(() => file).get(key)).toBeNull();
+      expect(written()).toEqual({ projects: {} });
+      expect(existsSync(mark(token))).toBe(false);
+    }
+  });
+
+  it('mark only the copy being unpacked, never with the mark of a folder tried before (#6533)', async () => {
+    const staged = temp('staged');
+    const first = 'a'.repeat(32);
+    const second = 'b'.repeat(32);
+    await markUnpacked(staged, first);
+    writeFileSync(join(staged, '.siteorigin', 'other'), 'kept');
+    await markUnpacked(staged, second);
+    expect(readdirSync(join(staged, '.siteorigin')).sort()).toEqual(['other', `unpacked-${second}`]);
+    await markUnpacked(staged, null);
+    expect(readdirSync(join(staged, '.siteorigin'))).toEqual(['other']);
+    // Nothing to mark and no folder for it: none made.
+    const bare = temp('bare');
+    await markUnpacked(bare, null);
+    expect(readdirSync(bare)).toEqual([]);
   });
 });
 
