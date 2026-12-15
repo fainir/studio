@@ -333,15 +333,18 @@ export function ComputedList({
         : {})
     };
     if (locked && !bound(SKIP_SHOWN_PROP)) skippedEmpty.text = `${skippedEmpty.text} Unlock design editing to show them here too.`;
-    // Entries are ready, but with no pages of their own no pin, filter or publishing brings one here. A pin that could
-    // not show even with them says so too.
+    // Entries are ready, but with no pages of their own no pin, filter or publishing brings one here. A pin or filter
+    // that would keep the list empty even with them is named too.
     const pagesOff = !!collection && pin !== 'elsewhere' && entriesLackPages(collection);
     const pagesOffText = [
-      `The entries in ${named} have no pages of their own, and this list shows only entries that have one.`,
+      `The entries in ${named} have no pages of their own, which this list needs.`,
       settingsOffered
-        ? `To show them here, turn on “A page for each entry” in the Collection settings of ${named}. To keep them without pages, use a section whose list shows a collection instead.`
+        ? `Turn on “A page for each entry” in the Collection settings of ${named}. To keep them without pages, use a section whose list shows a collection instead.`
         : `“A page for each entry” is off in the Collection settings of ${named}.${locked ? ' Unlock design editing to turn it on.' : ''}`,
-      ...(pin === 'draft' || pin === 'missing' ? [pinWords[pin]] : [])
+      ...(pin === 'draft' ? [`The pinned entry, “${pinned?.entry.title}”, is also a draft.`] : []),
+      ...(pin === 'missing' ? [pinWords.missing] : []),
+      ...(pin === 'none' && missingTerm('categories', query.category) ? [`${named} also has no category called “${query.category}”.`] : []),
+      ...(pin === 'none' && missingTerm('tags', query.tag) ? [`${named} also has no tag called “${query.tag}”.`] : [])
     ].join(' ');
     // What else it leaves out, for the line under its rows.
     const skips = !!query.skipShown && !query.entry;

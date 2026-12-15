@@ -1893,6 +1893,10 @@ function pinFix(
     unlisted: 'has no page on the site',
     here: 'is the entry this page shows'
   }[why];
+  // Without entry pages no other pin can show either, nor the automatic choice; a pin that could not show with them is
+  // named as well.
+  const pagesOff = why === 'elsewhere' ? undefined : pagesOffFix(state, def, props, entry);
+  if (pagesOff) return why === 'unlisted' ? pagesOff : `${pinned} ${reason}. ${pagesOff}`;
   return `${pinned} ${reason}: ${why === 'draft' ? 'publish it, pin another' : 'pin another'} or set it back to Automatic`;
 }
 

@@ -82,12 +82,12 @@ function render(element: ReactElement, state: ProjectState, snapshot: Record<str
   );
 }
 
-/** The feed's empty state: what it says, and the button it offers. */
-function empty({ s, home, nodeId, node }: ReturnType<typeof placed>, snapshot?: Record<string, unknown>) {
+/** The feed in the Inspector. */
+function list({ s, home, nodeId, node }: ReturnType<typeof placed>, snapshot?: Record<string, unknown>) {
   const [name, schema] = Object.entries(s.components[node.definitionId].properties).find(
     ([, p]) => p.type === 'list' && p.feed === 'entries'
   )!;
-  const html = render(
+  return render(
     createElement(lists.ComputedList as never, {
       name,
       schema: schema as ListProp,
@@ -98,7 +98,11 @@ function empty({ s, home, nodeId, node }: ReturnType<typeof placed>, snapshot?: 
     s,
     snapshot
   );
-  const box = /<div class="computed-empty"><p>(.*?)<\/p>(.*?)<\/div>/.exec(html);
+}
+
+/** Its empty state: what it says, and the button it offers. */
+function empty(at: ReturnType<typeof placed>, snapshot?: Record<string, unknown>) {
+  const box = /<div class="computed-empty"><p>(.*?)<\/p>(.*?)<\/div>/.exec(list(at, snapshot));
   return { text: box?.[1], buttons: [...(box?.[2] ?? '').matchAll(/<button[^>]*>([^<]*)</g)].map((m) => m[1]) };
 }
 
@@ -124,14 +128,16 @@ describe('a post feed of a collection whose entries have no pages', () => {
   it('names the missing pages and the collection, with both ways forward, and opens that collection', () => {
     const { text, buttons } = empty(placed([SALTMARSH, DRAFT]));
     expect(text).toContain(PAGES_OFF);
-    expect(text).toContain('turn on “A page for each entry” in the Collection settings of Selected work');
+    expect(text).toContain('Turn on “A page for each entry” in the Collection settings of Selected work');
     expect(text).toContain('use a section whose list shows a collection instead');
     expect(text).not.toMatch(/published yet|draft/i);
     expect(buttons).toEqual(['Open Selected work']);
   });
 
   it('shows the entry once pages are on', () => {
-    expect(empty(placed([SALTMARSH], {}, true)).text).toBeUndefined();
+    const html = list(placed([SALTMARSH], {}, true));
+    expect(html).toContain('Saltmarsh Press');
+    expect(html).not.toContain('computed-empty');
   });
 
   it('keeps an empty collection and one of drafts alone apart from it, and opens the same collection', () => {
@@ -148,9 +154,11 @@ describe('a post feed of a collection whose entries have no pages', () => {
       expect(text).toContain(PAGES_OFF);
       expect(buttons).toEqual(['Open Selected work']);
     }
-    // A pin that could not show with pages either says so too.
+    // A pin or filter that would keep it empty with pages is named too.
+    expect(empty(placed([SALTMARSH], { category: 'gone' })).text).toContain('Selected work also has no category called “gone”.');
+    expect(empty(placed([SALTMARSH], { entry: 'en_gone' })).text).toContain('The pinned entry no longer exists.');
     expect(empty(placed([SALTMARSH, DRAFT], { entry: 'en_plans' })).text).toMatch(
-      /have no pages of their own.*“Secret plans”, is a draft\. Publish it to show it here\.$/
+      /have no pages of their own.*“Secret plans”, is also a draft\.$/
     );
     // One in another collection is empty for that reason alone.
     expect(empty(placed([SALTMARSH], { entry: 'en_note' })).text).toContain('is in Journal, not Selected work.');
@@ -185,6 +193,7 @@ describe('a post feed of a collection whose entries have no pages', () => {
       expect(message).toContain('turn on “A page for each entry” in Collection settings');
       expect(message).not.toMatch(/add some|pin another/);
     }
+    expect(finding(placed([SALTMARSH, DRAFT], { entry: 'en_plans' }))).toContain(`“Secret plans”, is a draft. ${PAGES_OFF}`);
     expect(finding(placed([DRAFT]))).toContain('add some');
     expect(finding(placed([SALTMARSH], { entry: 'en_note' }))).toContain('is in another collection');
   });
