@@ -247,8 +247,8 @@ describe('the website around a scheduled time', () => {
     const released = new Date(release).toUTCString();
     const s = run(
       seoSite().state,
-      // The fixture's other post, backdated so no unscheduled day dates the channel after the release.
-      update('en_spring', { publishedAt: '2026-12-01' }),
+      // The fixture's other post, released that day too but dated earlier on purpose: the feed keeps its day.
+      update('en_spring', { publishedAt: '2026-12-01', publishAt: '2026-12-14T12:00:00Z' }),
       // A control released at 23:55 on 14 December, Cape Town time: midnight UTC of its day comes first.
       create('en_lantern', 'Lantern walk', { publishedAt: '2026-12-14', publishAt: '2026-12-14T23:55:00+02:00' }),
       create('en_prize', 'Drawing prize', { publishedAt: '2026-12-15', updatedAt: '2026-12-15', publishAt: '2026-12-15T00:02:00+02:00' })
@@ -277,6 +277,7 @@ describe('the website around a scheduled time', () => {
       // A revision on its publication day dates the channel as the publication does.
       expect(built, path).toBe(released);
       expect(items.find((i) => i.title === 'Lantern walk')?.pubDate, path).toBe('Mon, 14 Dec 2026 00:00:00 GMT');
+      expect(items.find((i) => i.title === 'Spring pottery classes')?.pubDate, path).toBe('Tue, 01 Dec 2026 00:00:00 GMT');
       // Newest first by day, as before.
       expect(
         items.map((i) => i.title),
@@ -284,6 +285,7 @@ describe('the website around a scheduled time', () => {
       ).toEqual(['Drawing prize', 'Lantern walk', 'Spring pottery classes']);
     }
     // Both feeds name each post by the same ID.
+    expect(after[0].items[0].guid).toBe(`${s.manifest.projectId}:en_prize`);
     expect(after[0].items.map((i) => i.guid)).toEqual(after[1].items.map((i) => i.guid));
     // Exactly at its release, too.
     expect(feeds(release)).toEqual(after);

@@ -222,7 +222,7 @@ function buildFeed(state: ProjectState, only?: string): Feed | null {
   });
   // A collection's own feed is in its language; the site's, in the site's.
   const language = only === undefined ? siteLanguage(state.site) : collectionLanguage(live, live.collections[only]?.settings);
-  const built = moments.length ? Math.max(...moments) : undefined;
+  const built = moments.reduce<number | undefined>((newest, ms) => (newest === undefined || ms > newest ? ms : newest), undefined);
   const channel = only === undefined ? siteChannel(state, base) : collectionChannel(live, base, only);
   return {
     ...channel,
