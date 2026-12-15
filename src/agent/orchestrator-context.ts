@@ -253,7 +253,7 @@ export function blueprintsNow(attempt: RunAttempt) {
 
 // An image still waiting for the author's own picture is the author's to choose (Project health and validate_project
 // list it): left out of what every request carries.
-export function diagnostics(attempt: RunAttempt) {
+export function diagnostics(attempt: RunAttempt): ReturnType<typeof diagnosticsContext> {
   const { startBuild, indent, diagnosticOrder, startRules } = attempt;
 
   return diagnosticsContext(

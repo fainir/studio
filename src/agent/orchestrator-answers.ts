@@ -31,7 +31,19 @@ import {
   roomToFix,
   unfinishedPages
 } from './orchestrator-checks';
-import { captureReview, completeRun, finish, revertAndFinish, reviewFields, reviewSaid, versionsNotSaved } from './orchestrator-ending';
+import {
+  type Leave,
+  type Round,
+  captureReview,
+  completeRun,
+  ended,
+  finish,
+  nextStep,
+  revertAndFinish,
+  reviewFields,
+  reviewSaid,
+  versionsNotSaved
+} from './orchestrator-ending';
 import {
   addActivity,
   changedHere,
@@ -53,7 +65,6 @@ import {
   pointsThroughEditor
 } from './orchestrator-prompts';
 import { LIMITS } from './orchestrator-shared';
-import type { Leave } from './orchestrator-stream';
 
 /** What the card says of a change a request tried after its History step and never made (#2012). */
 const FOLLOW_UP_REFUSED = 'A change this request tried after that step was not made. Ask for it again in a new message.';
@@ -124,9 +135,9 @@ function resumeForNudge(attempt: RunAttempt, text: string) {
 
 /**
  * The model says its edit is finished: the application decides whether it really is, and keeps or undoes the work.
- * `'again'` sends the model back with what is left; `'ended'` gave the turn its result.
+ * What is left goes back to the model, in its next step; otherwise the turn is given its result.
  */
-export async function judgeEdit(attempt: RunAttempt): Promise<'again' | 'ended'> {
+export async function judgeEdit(attempt: RunAttempt): Promise<Round> {
   const { signal, macros } = attempt;
   // Links a "continue" brought back connect as soon as their page exists, even when nothing else changed.
   const carried = !changedHere(attempt) && macros.pendingLinks.length ? await connectLinks(attempt) : null;
@@ -145,25 +156,21 @@ export async function judgeEdit(attempt: RunAttempt): Promise<'again' | 'ended'>
         attempt.authority.kind === 'page' ? attempt.authority.label : undefined
       )
     );
-    return 'again';
+    return nextStep(attempt);
   }
 
   // The model says it is finished: the application decides whether it really is.
-  if (changedHere(attempt)) {
-    const checked = await checkChanges(attempt);
-    if (checked === 'again' || checked === 'ended') return checked;
-    await keepChanges(attempt, checked);
-  } else if (attempt.stepped) await finishStepped(attempt, attempt.stepped);
-  else if (attempt.restored) await finishRestored(attempt, attempt.restored);
-  else return await finishUnchanged(attempt, carried, waiting);
-  return 'ended';
+  if (changedHere(attempt)) return checkChanges(attempt);
+  if (attempt.stepped) return ended(finishStepped(attempt, attempt.stepped));
+  if (attempt.restored) return ended(finishRestored(attempt, attempt.restored));
+  return finishUnchanged(attempt, carried, waiting);
 }
 
 /**
  * Check what the run changed: its links, its build, the pages and shop sections it left unfinished, and the preview.
- * What it finds goes back to the model while there is room to fix it; otherwise it is returned for the result.
+ * What it finds goes back to the model while there is room to fix it; otherwise the changes are kept, with it said.
  */
-async function checkChanges(attempt: RunAttempt): Promise<'again' | 'ended' | CheckedChanges> {
+async function checkChanges(attempt: RunAttempt): Promise<Round> {
   const { run, msg, signal, runHost, session, briefAllowance, taskAllowance, macros, requestText, items, stubsNamed, owner } = attempt;
   owner.setStatus(run, 'validating');
   const v = addActivity(attempt, 'Checking the result', 'validate');
@@ -199,7 +206,7 @@ async function checkChanges(attempt: RunAttempt): Promise<'again' | 'ended' | Ch
       text: `Validation found new errors. Fix them, then finish:\n${fresh.map((d) => `- ${d.message}${where(d)}`).join('\n')}`
     });
     msg.text = '';
-    return 'again';
+    return nextStep(attempt);
   }
   v.status = 'done';
   // A run may not call itself finished with requested pages left as stubs. It is told once.
@@ -232,7 +239,7 @@ async function checkChanges(attempt: RunAttempt): Promise<'again' | 'ended' | Ch
         attempt.authority.kind === 'page' ? attempt.authority.label : undefined
       )
     );
-    return 'again';
+    return nextStep(attempt);
   }
   // The nudge lets the model leave a page that is already what was asked for, so a new page it named that holds an
   // opening section with something in it, for a request that built nothing out, stands as the model left it (#2822).
@@ -264,7 +271,7 @@ async function checkChanges(attempt: RunAttempt): Promise<'again' | 'ended' | Ch
       kind: 'user',
       text: `${shopAskable ? 'Call request_tools with groups ["shop"] first, for the tools named below. ' : ''}${emptyShopifyNudge(unchosen)}`
     });
-    return 'again';
+    return nextStep(attempt);
   }
   // A finished request whose new or changed components would show the same sample in every placement is sent
   // back once to bind their content, link site styles and expose their parts. What it leaves is listed on the
@@ -280,7 +287,7 @@ async function checkChanges(attempt: RunAttempt): Promise<'again' | 'ended' | Ch
     owner.setStatus(run, 'running');
     addActivity(attempt, 'Checking the components can be reused', 'reusability').status = 'done';
     items.push({ kind: 'user', text: reusabilityNudge(fixable, attempt.current.mode === 'definition') });
-    return 'again';
+    return nextStep(attempt);
   }
   // Pictures the run placed without alt text (#3967) are sent back once, while the model can ask the author what
   // they show: it cannot see them. What it still leaves blank is listed on the result, never refused.
@@ -299,7 +306,7 @@ async function checkChanges(attempt: RunAttempt): Promise<'again' | 'ended' | Ch
     owner.setStatus(run, 'running');
     addActivity(attempt, 'Checking the pictures have alt text', 'completeness').status = 'done';
     items.push({ kind: 'user', text: missingAltNudge(blankAlt, describes ? { state: session.state } : undefined) });
-    return 'again';
+    return nextStep(attempt);
   }
   // After the reusability repair is decided, which the shop sections never hold up.
   if (canChoose) unfinished.push(...unchosen.map((e) => emptyShopifyIssue(e)));
@@ -329,7 +336,7 @@ async function checkChanges(attempt: RunAttempt): Promise<'again' | 'ended' | Ch
       text: `The app checked the changed pages in the preview and found problems this request brought in. Fix them, then finish:\n${broke.map((b) => `- ${b.problems}`).join('\n')}`
     });
     msg.text = '';
-    return 'again';
+    return nextStep(attempt);
   }
   // A design made one's own (#3478) is kept only once both widths show it. What they find goes back to the model
   // on the repair budget; a check that cannot run, or problems left once it is spent, keep nothing.
@@ -367,7 +374,7 @@ async function checkChanges(attempt: RunAttempt): Promise<'again' | 'ended' | Ch
       text: `The app showed the new component on its own at phone and desktop widths and found problems. Fix them with upsert_managed_component and definitionId "${attempt.rebuildPin!.made}", then finish:\n${rebuilt.problems.map((m) => `- ${m}`).join('\n')}`
     });
     msg.text = '';
-    return 'again';
+    return nextStep(attempt);
   }
   // So is the motion of the code it wrote (#3512). Content it leaves hidden goes back to the model once, on a
   // budget of its own (never the repairs a broken page needs); what is left after that is listed, never rolled
@@ -382,10 +389,9 @@ async function checkChanges(attempt: RunAttempt): Promise<'again' | 'ended' | Ch
       text: `The app loaded the changed code in the preview with motion allowed and with reduced motion, and found content it keeps hidden. Keep the content visible as written (use the motion helpers), then finish:\n${motion.problems.map((m) => `- ${m}`).join('\n')}`
     });
     msg.text = '';
-    return 'again';
+    return nextStep(attempt);
   }
-
-  return { links, diags, unfinished, unchosen, canChoose, unresolved, rebuilt, motion };
+  return ended(keepChanges(attempt, { links, diags, unfinished, unchosen, canChoose, unresolved, rebuilt, motion }));
 }
 
 /** Keep the checked changes as one step of History, and give the turn its result. */
@@ -525,7 +531,7 @@ async function finishUnchanged(
   attempt: RunAttempt,
   carried: Awaited<ReturnType<typeof connectLinks>> | null,
   waiting: string[]
-): Promise<'again' | 'ended'> {
+): Promise<Round> {
   const { run, userMsg, msg, session, versionsQueued, macros, noteStage, items, owner } = attempt;
   // A run that changed only pinned notes (#2000) keeps them as its step, which its turn's Undo takes back.
   const noted = noteStage.changes().length > 0;
@@ -550,7 +556,7 @@ async function finishUnchanged(
     owner.setStatus(run, 'running');
     addActivity(attempt, 'Checking the design was built', 'completeness').status = 'done';
     items.push({ kind: 'user', text: REBUILD_NUDGE });
-    return 'again';
+    return nextStep(attempt);
   }
   // A request whose change was refused has been told why already: it is not sent back. A read or a change that
   // found nothing to change leaves the model free to make it.
@@ -562,7 +568,7 @@ async function finishUnchanged(
     owner.setStatus(run, 'running');
     addActivity(attempt, 'Checking the change was made', 'completeness').status = 'done';
     items.push({ kind: 'user', text: UNAPPLIED_EDIT_NUDGE });
-    return 'again';
+    return nextStep(attempt);
   }
   const committed = await completeRun(attempt, noted ? `AI: ${turnName(attempt.finalText, withoutCode(userMsg.text))}` : 'AI (no changes)');
   const kept: { changes?: Array<{ label: string }>; canUndo?: boolean } =

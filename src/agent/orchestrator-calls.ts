@@ -27,7 +27,7 @@ import {
 import type { ToolCall, ToolDefinition } from './types';
 import type { RunAttempt } from './orchestrator-attempt';
 import { owe } from './orchestrator-checks';
-import { revertAndFinish, stopAtLimit } from './orchestrator-ending';
+import { type Round, nextStep, revertAndFinish, stopAtLimit } from './orchestrator-ending';
 import {
   addActivity,
   alreadyRead,
@@ -108,6 +108,7 @@ interface AskedCall {
   mutating: boolean;
   /** Page and selection tools work from the current project, so several can safely run in one turn. */
   revisionBound: boolean;
+  /** What the call assigns, to tell it sent again: read once it is within the run's limits (holdCall). */
   assignmentKey: string | null;
 }
 /** A call with what came of it. */
@@ -176,7 +177,7 @@ function startReads(attempt: RunAttempt, batch: CallBatch, index: number) {
  */
 function holdCall(attempt: RunAttempt, batch: CallBatch, asked: AskedCall): 'skip' | Promise<void> | null {
   const { tools } = batch;
-  const { call, args, mutating, revisionBound, assignmentKey } = asked;
+  const { call, args, mutating, revisionBound } = asked;
   const { limitMs, timeLimit, items } = attempt;
   if (mutating && batch.authorEdited && tools.some((t) => t.name === call.name)) {
     const skipped = stamp(
@@ -299,7 +300,7 @@ function holdCall(attempt: RunAttempt, batch: CallBatch, asked: AskedCall): 'ski
     // Every call of the turn still needs a result before the next request; none is sent.
     return stopAtLimit(attempt, `the limit of ${LIMITS.toolCalls} tool calls`, 'tool limit');
   }
-
+  const assignmentKey = (asked.assignmentKey = assignmentKeyFor(call.name, args));
   if (
     assignmentKey &&
     attempt.assignment?.key === assignmentKey &&
@@ -520,8 +521,8 @@ function recordOutcome(attempt: RunAttempt, batch: CallBatch, ran: RanCall): Pro
   return null;
 }
 
-/** Run the calls of one response, in order. True when the attempt ended with one of them. */
-export async function runCalls(attempt: RunAttempt, step: FittedStep, done: ModelReply): Promise<boolean> {
+/** Run the calls of one response, in order, then enter the next step, unless the attempt ended with one of them. */
+export async function runCalls(attempt: RunAttempt, step: FittedStep, done: ModelReply): Promise<Round> {
   const { tools } = step;
   const { signal, session, ask, perf, startDefinition, items, host } = attempt;
   attempt.declinedWrite = false;
@@ -554,12 +555,12 @@ export async function runCalls(attempt: RunAttempt, step: FittedStep, done: Mode
     // What the call asks for, however it was encoded; the history keeps the text the model sent.
     const args = decodedArguments(call);
 
-    const asked: AskedCall = { call, args, mutating, revisionBound, assignmentKey: assignmentKeyFor(call.name, args) };
+    const asked: AskedCall = { call, args, mutating, revisionBound, assignmentKey: null };
     const held = holdCall(attempt, batch, asked);
     if (held === 'skip') continue;
     if (held) {
       await held;
-      return true;
+      return 'ended';
     }
     const activity = addActivity(
       attempt,
@@ -597,7 +598,7 @@ export async function runCalls(attempt: RunAttempt, step: FittedStep, done: Mode
         'repeating the same step',
         'The AI kept asking for the same information it already had instead of answering. Try asking again, or use a larger model.'
       );
-      return true;
+      return 'ended';
     }
     // Only a read whose result the model has seen counts: the same new read sent twice in one response is no loop.
     if (repeat && repeat.turn < attempt.turns) batch.repeatedNow++;
@@ -655,7 +656,7 @@ export async function runCalls(attempt: RunAttempt, step: FittedStep, done: Mode
     const ended = recordOutcome(attempt, batch, { ...asked, activity, offered, snapshot, repeat, outcome });
     if (ended) {
       await ended;
-      return true;
+      return 'ended';
     }
   }
   endTurn();
@@ -664,6 +665,5 @@ export async function runCalls(attempt: RunAttempt, step: FittedStep, done: Mode
     attempt.repeatNudged = true;
     items.push({ kind: 'user', text: ASK_REPEAT_NUDGE });
   }
-
-  return false;
+  return nextStep(attempt);
 }

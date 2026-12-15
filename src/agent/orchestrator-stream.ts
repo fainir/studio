@@ -8,7 +8,7 @@ import { teacherRefusal } from './teacher';
 import type { AdapterNote, CanonicalModelRequest, ModelEvent } from './types';
 import type { RunAttempt } from './orchestrator-attempt';
 import { diagnostics, heardSteers, requestMessage } from './orchestrator-context';
-import { failForContext, revertAndFinish, stopAtLimit } from './orchestrator-ending';
+import { type Leave, type Round, failForContext, revertAndFinish, stopAtLimit } from './orchestrator-ending';
 import { dropRouted, runTools } from './orchestrator-groups';
 import { addActivity, changedHere, readRevision, readState } from './orchestrator-project';
 import { UNCHANGED, hasPrivateContext } from './orchestrator-prompts';
@@ -27,18 +27,21 @@ export type ModelReply = Extract<ModelEvent, { type: 'done' }>;
 /** A step the provider refused or failed. */
 type ModelFailure = Extract<ModelEvent, { type: 'error' }>;
 /** What a step came to: the model's reply, or why it has none. */
-interface StepReply {
+export interface StepReply {
   done: ModelReply | null;
   failed: ModelFailure | null;
 }
-/** How a part of a step leaves it: round to the next step, or the attempt's end, which the loop waits for. */
-export type Leave = 'again' | Promise<void>;
 
 /**
- * Send the step and read the model's reply. Null when the attempt ended instead: its tier was withdrawn, or the time
- * limit passed. The frontier check and the request that follows it stay in one function, so nothing comes between them.
+ * Send the step, read the model's reply, and go on to what `follow` makes of it. The attempt ends instead when its tier
+ * was withdrawn or the time limit passed. The frontier check, the request and what follows its reply are one function, so
+ * nothing the author does comes between them: `follow` is called in the tick that read the reply's end.
  */
-export async function streamStep(attempt: RunAttempt, step: SentStep): Promise<StepReply | null> {
+export async function streamStep(
+  attempt: RunAttempt,
+  step: SentStep,
+  follow: (reply: StepReply) => Round | Promise<Round>
+): Promise<Round> {
   const { budget, stableTools, stableSystem, tools, sentTools, sentSystem, taught } = step;
   const { run, msg, ctl, signal, ad, label, teacher, limitMs, timeLimit, items, owner, deps } = attempt;
   // The frontier is asked once more as its first request goes out (#3866), whether routing chose it or handed the
@@ -54,7 +57,7 @@ export async function streamStep(attempt: RunAttempt, step: SentStep): Promise<S
           `Automatic routing no longer offers ${turnModelText({ provider: ad.provider, label })}, so the request was not sent to it. ${UNCHANGED}`,
           'tier withdrawn'
         );
-      return null;
+      return 'ended';
     }
     // A Stop pressed while Settings were read is not missed: nothing is sent after it.
     if (signal.aborted) throw new Error('Canceled');
@@ -68,7 +71,7 @@ export async function streamStep(attempt: RunAttempt, step: SentStep): Promise<S
   const remaining = () => limitMs - (attempt.activeMs + Date.now() - attempt.lastResume);
   if (remaining() <= 0) {
     await stopAtLimit(attempt, timeLimit, 'time limit');
-    return null;
+    return 'ended';
   }
   let expired = false;
   const turn = new AbortController();
@@ -168,10 +171,9 @@ export async function streamStep(attempt: RunAttempt, step: SentStep): Promise<S
     // Valid work so far is kept, as at any other limit.
     msg.text = attempt.finalText;
     await stopAtLimit(attempt, timeLimit, 'time limit');
-    return null;
+    return 'ended';
   }
-
-  return { done, failed };
+  return follow({ done, failed });
 }
 
 /** What follows a request the provider refused or failed: the same step asked again with less, or the attempt's end. */

@@ -18,6 +18,7 @@ import { teacherFor } from './teacher';
 import { designReferenceScale } from './theme-design-reference';
 import { rebuildBrief } from './theme-rebuild';
 import type { RunAttempt } from './orchestrator-attempt';
+import { setUpAttempt } from './orchestrator-setup';
 import { endBeforeWork, finish } from './orchestrator-ending';
 import { adCaps, projectDiagnostics } from './orchestrator-project';
 import { UNCHANGED, askDestination } from './orchestrator-prompts';
@@ -92,8 +93,8 @@ async function withCodePartTexts(session: RunSession, authority: Authority): Pro
 }
 
 /**
- * Open the attempt: its model, then the project it may change, checked once more against what the request was about.
- * False when it ended there, its turn given its result.
+ * Open the attempt: its model, then the project it may change, checked once more against what the request was about, and
+ * what its steps run on (setUpAttempt). False when it ended there, its turn given its result.
  */
 export async function openAttempt(attempt: RunAttempt): Promise<boolean> {
   const { run, userMsg, msg, ctl, runId, signal, session, ask, owner, deps } = attempt;
@@ -296,5 +297,7 @@ export async function openAttempt(attempt: RunAttempt): Promise<boolean> {
   attempt.startDiagnostics = projectDiagnostics(attempt);
   attempt.steps = session.historyInfo();
   attempt.authority = await withCodePartTexts(session, requestAuthority(userMsg.context, session.state));
+  // Set up from here on in the same tick, so the request is read against the project its authority was read from.
+  await setUpAttempt(attempt);
   return true;
 }

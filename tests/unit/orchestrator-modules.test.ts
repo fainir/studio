@@ -3,6 +3,7 @@
  * always has, the modules it is built from never import it or each other back, and none grows past what can be read.
  */
 import { readFileSync, readdirSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
@@ -33,26 +34,41 @@ export type OrchestratorTypes = [
   RunSession
 ];
 
-/** Every module a source file imports, side-effect imports and re-exports included, as written. */
-const source = (name: string) => readFileSync(fileURLToPath(new URL(`../../src/agent/${name}.ts`, import.meta.url)), 'utf8');
+const agent = fileURLToPath(new URL('../../src/agent/', import.meta.url));
+const parsed = (name: string) =>
+  ts.createSourceFile(`${name}.ts`, readFileSync(join(agent, `${name}.ts`), 'utf8'), ts.ScriptTarget.Latest, true);
+/** Every module a source file imports, as written: types, side effects, re-exports and `import()` included. */
 const imported = (name: string): string[] => {
-  const text = source(name);
-  return [...text.matchAll(/^\s*(?:import|export)\s[^'";]*?\bfrom\s*['"]([^'"]+)['"]|^\s*import\s*['"]([^'"]+)['"]/gm)].map(
-    (m) => m[1] ?? m[2]
-  );
+  const found: string[] = [];
+  const visit = (node: ts.Node) => {
+    const from =
+      ts.isImportDeclaration(node) || ts.isExportDeclaration(node)
+        ? node.moduleSpecifier
+        : ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)
+          ? node.argument.literal
+          : ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword
+            ? node.arguments[0]
+            : undefined;
+    if (from && ts.isStringLiteralLike(from)) found.push(from.text);
+    ts.forEachChild(node, visit);
+  };
+  visit(parsed(name));
+  return found;
 };
-/** The orchestrator module `specifier` names, relative or through the `@agent` alias, or null for any other. */
-const orchestratorModule = (specifier: string): string | null =>
-  specifier.match(/^(?:\.\/|@agent\/)(orchestrator(?:-[a-z]+)?)(?:\.ts)?$/)?.[1] ?? null;
-
+/** The orchestrator module `specifier` leads to from src/agent, however it is spelled, or null for any other. */
+const orchestratorModule = (specifier: string): string | null => {
+  const path = specifier.startsWith('@agent/') ? join(agent, specifier.slice('@agent/'.length)) : join(agent, specifier);
+  const name = relative(agent, path).replace(/\.[jt]s$/, '');
+  return /^orchestrator(?:-[a-z]+)*$/.test(name) ? name : null;
+};
 /** The orchestrator modules `name` imports, as often as it does. */
 const reached = (name: string) =>
   imported(name)
     .map(orchestratorModule)
     .filter((m) => m !== null);
 /** Every module of the orchestrator's, by its file. */
-const modules = readdirSync(fileURLToPath(new URL('../../src/agent/', import.meta.url)))
-  .filter((f) => /^orchestrator(?:-[a-z]+)?\.ts$/.test(f))
+const modules = readdirSync(agent)
+  .filter((f) => /^orchestrator(?:-[a-z]+)*\.ts$/.test(f))
   .map((f) => f.replace(/\.ts$/, ''));
 
 describe('orchestrator modules', () => {
@@ -124,11 +140,12 @@ describe('orchestrator modules', () => {
 
   it('keeps each module under 1,500 lines, and each function under 500', () => {
     const long: string[] = [];
-    // The prompts are a table of texts and their small readers, split out before this limit was set (#3724).
-    for (const name of modules.filter((m) => m !== 'orchestrator-prompts')) {
-      const file = ts.createSourceFile(`${name}.ts`, source(name), ts.ScriptTarget.Latest, true);
+    for (const name of modules) {
+      const file = parsed(name);
+      // The prompts, texts and their small readers, were a little longer when this limit was set (#3724): no longer still.
+      const most = name === 'orchestrator-prompts' ? 1600 : 1500;
       const line = (at: number) => file.getLineAndCharacterOfPosition(at).line + 1;
-      if (line(file.end) > 1500) long.push(`${name}.ts: ${line(file.end)} lines`);
+      if (line(file.end) > most) long.push(`${name}.ts: ${line(file.end)} lines`);
       const visit = (node: ts.Node) => {
         if (ts.isFunctionLike(node)) {
           const lines = line(node.end) - line(node.getStart(file)) + 1;

@@ -649,6 +649,37 @@ export async function revertAndFinish(
   });
 }
 
+/** How a part of a step that waits for nothing leaves it: round to the next step, or the attempt's end, still to wait for. */
+export type Leave = 'again' | Promise<void>;
+/** Where a step leaves the attempt: in its next step, already entered, or ended with the turn's result given. */
+export type Round = 'again' | 'ended';
+
+/** The attempt's end, waited for. */
+export async function ended(end: Promise<void>): Promise<Round> {
+  await end;
+  return 'ended';
+}
+
+/**
+ * Enter the next step, unless the attempt is stopped or has reached a limit. Whatever sends the model back calls this
+ * itself, in the same tick, rather than leave it to the loop: in between, a message the author sends would be turned away
+ * from a run that goes on, or taken by one about to end.
+ */
+export function nextStep(attempt: RunAttempt): Round | Promise<Round> {
+  const { run, signal, limitMs, timeLimit } = attempt;
+  if (signal.aborted) throw new Error('Canceled');
+  if (++attempt.turns > LIMITS.modelTurns) return ended(stopAtLimit(attempt, `the limit of ${LIMITS.modelTurns} steps`, 'turn limit'));
+  attempt.activeMs += Date.now() - attempt.lastResume;
+  attempt.lastResume = Date.now();
+  if (attempt.activeMs > limitMs) return ended(stopAtLimit(attempt, timeLimit, 'time limit'));
+  // A step that goes ahead takes the author's messages again, after hearing those sent since the last (#4540).
+  run.steerable = true;
+  return 'again';
+}
+
+/** Leave a step as a part of it said to. */
+export const leave = (attempt: RunAttempt, how: Leave): Round | Promise<Round> => (how === 'again' ? nextStep(attempt) : ended(how));
+
 /**
  * The run reached a budget. Valid work so far is checked like a finished run's, the preview included, then kept as
  * one undoable step and the run ends partial, so the user can ask to continue. Work that does not validate, build
