@@ -155,9 +155,10 @@ function setUp(
       t.backups.detach(session);
     },
     /** Opened again in a new app run. */
-    reopen: async (opening: string) => {
+    reopen: async (opening: string, before?: (b: InstanceType<typeof ProjectBackups>) => Promise<void>) => {
       open = true;
       t.backups = make();
+      if (before) await before(t.backups);
       await t.backups.attach(session, opening);
     }
   };
@@ -1105,6 +1106,151 @@ describe('automatic backups', () => {
       await vi.advanceTimersByTimeAsync(24 * HOUR);
       await settle();
       expect(archive.writes).toHaveLength(2);
+    }
+  );
+
+  it.each([false, true])(
+    'make the backup owed once records that couldn’t be read as the project opened can be, with nothing saved meanwhile (#6467, overdue: %s)',
+    async (overdue) => {
+      const t = setUp();
+      await t.backups.attach(t.session, 'o1');
+      await t.backups.setFolder('o1', t.folder);
+      expect(await t.backups.setSchedule('o1', 1, 2)).toEqual({ ok: true });
+      expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
+      const lastAt = Date.now();
+      // Saved after the backup, then closed before the next was due: owed on record for the next opening.
+      t.backups.changed(t.session);
+      await settle();
+      t.close();
+      await settle();
+      expect(await t.record()).toMatchObject({ intervalHours: 1, keep: 2, pending: true });
+      if (overdue) await vi.advanceTimersByTimeAsync(2 * HOUR);
+      // The opening's reads of this computer's records fail (EIO); every read after them works.
+      const real = promises.readFile;
+      let failed = 0;
+      const spy = vi.spyOn(promises, 'readFile').mockImplementation(((file: Parameters<typeof real>[0], ...rest: unknown[]) => {
+        if (file === t.storeFile && failed < 2) {
+          failed++;
+          return Promise.reject(Object.assign(new Error(`EIO: i/o error, open '${t.storeFile}'`), { code: 'EIO' }));
+        }
+        return (real as (...a: unknown[]) => Promise<unknown>)(file, ...rest);
+      }) as typeof real);
+      try {
+        await t.reopen('o2');
+        expect(failed).toBe(2);
+        // Paused, and said to be: never shown as backups not set up.
+        const paused = t.backups.status(t.session)!;
+        expect(paused.automatic).toBeNull();
+        expect(paused.unreadable).toMatch(/couldn’t be read \(EIO\)/);
+        expect(backupSummary(paused)).toMatchObject({ tone: 'danger', title: 'Backup settings couldn’t be read.' });
+        await vi.advanceTimersByTimeAsync(BACKUP_RECHECK_MS);
+        await settle();
+        const back = t.backups.status(t.session)!;
+        expect(back.unreadable).toBeUndefined();
+        expect(back.automatic).toMatchObject({ folder: t.folder, intervalHours: 1, keep: 2, count: 1 });
+        if (overdue) {
+          // Due long ago: made a moment after the records are read again, with no save and no restart.
+          await vi.advanceTimersByTimeAsync(BACKUP_SETTLE_MS);
+          await settle();
+          expect(archive.writes).toHaveLength(2);
+        } else {
+          // Made once the hour has passed since the last one, with no save and no restart.
+          expect(archive.writes).toHaveLength(1);
+          await vi.advanceTimersByTimeAsync(lastAt + HOUR - Date.now() + BACKUP_SETTLE_MS);
+          await settle();
+          expect(archive.writes).toHaveLength(2);
+        }
+        expect(await t.record()).toMatchObject({ intervalHours: 1, keep: 2, pending: false });
+        expect(readdirSync(t.folder).filter((f) => f.endsWith('.zip'))).toHaveLength(2);
+      } finally {
+        spy.mockRestore();
+      }
+    }
+  );
+
+  it.each([
+    { codes: ['EIO'], closed: false },
+    { codes: ['EIO', 'EIO'], closed: false },
+    // Then missing a while as the next look moves it: moved once it is back, never given up on.
+    { codes: ['EIO', 'EIO', 'EIO', 'EIO', 'ENOENT'], closed: false },
+    // Closed before it could be moved: another copy may be in the folder when it opens again, so it isn't moved there.
+    { codes: ['EIO', 'EIO'], closed: true }
+  ])(
+    'move the record of a project found moved once the records can be read, saying it isn’t backed up until then (#6467, %o)',
+    async ({ codes, closed }) => {
+      const t = setUp();
+      await t.backups.attach(t.session, 'o1');
+      await t.backups.setFolder('o1', t.folder);
+      expect(await t.backups.setSchedule('o1', 1, 2)).toEqual({ ok: true });
+      expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
+      t.backups.changed(t.session);
+      await settle();
+      t.close();
+      await settle();
+      await vi.advanceTimersByTimeAsync(2 * HOUR);
+      // Found in another folder (Find folder…) while this computer's records can't be read for a moment.
+      const from = t.project;
+      const to = temp();
+      t.session.dir = to;
+      const real = promises.readFile;
+      let failed = 0;
+      const spy = vi.spyOn(promises, 'readFile').mockImplementation(((file: Parameters<typeof real>[0], ...rest: unknown[]) => {
+        if (file === t.storeFile && failed < codes.length) {
+          const code = codes[failed++]!;
+          return Promise.reject(Object.assign(new Error(`${code}: open '${t.storeFile}'`), { code }));
+        }
+        return (real as (...a: unknown[]) => Promise<unknown>)(file, ...rest);
+      }) as typeof real);
+      try {
+        await t.reopen('o2', async (b) => {
+          await expect(b.moved('p1', from, to, t.session)).rejects.toThrow(/couldn’t be read \(EIO\)/);
+        });
+        // The move, then the opening's move and its two reads.
+        expect(failed).toBe(Math.min(codes.length, 4));
+        if (codes.length > 1) {
+          // Not moved as it opened either: not set up here yet, and said so, never offered as backups to set up.
+          const paused = t.backups.status(t.session)!;
+          expect(paused.automatic).toBeNull();
+          expect(paused.unreadable).toMatch(/^This project’s automatic backups were set up in the folder it was in before, .*\(EIO\)/);
+          expect(backupSummary(paused)).toMatchObject({ tone: 'danger' });
+          await settle();
+          expect(archive.writes).toHaveLength(1);
+          if (closed) {
+            t.close();
+            await settle();
+            const copy = { ...t.session };
+            await t.backups.attach(copy, 'o3');
+            await settle();
+            expect(t.backups.status(copy)).toMatchObject({ automatic: null });
+            expect(t.backups.status(copy)!.unreadable).toBeUndefined();
+            expect(await new BackupStore(() => t.storeFile).get(`p1\n${from}`)).toMatchObject({ pending: true });
+            expect(archive.writes).toHaveLength(1);
+            return;
+          }
+          await vi.advanceTimersByTimeAsync(BACKUP_RECHECK_MS);
+          await settle();
+          if (codes.length > 4) {
+            expect(failed).toBe(5);
+            expect(t.backups.status(t.session)!.automatic).toBeNull();
+            expect(archive.writes).toHaveLength(1);
+            await vi.advanceTimersByTimeAsync(BACKUP_RECHECK_MS);
+            await settle();
+          }
+        }
+        // Moved (as it opened, once the records could be read), and the backup it owes made a moment later, with no
+        // save and no restart.
+        const back = t.backups.status(t.session)!;
+        expect(back.unreadable).toBeUndefined();
+        expect(back.automatic).toMatchObject({ folder: t.folder, intervalHours: 1, keep: 2, count: 1 });
+        await vi.advanceTimersByTimeAsync(BACKUP_SETTLE_MS);
+        await settle();
+        expect(archive.writes).toHaveLength(2);
+        const store = new BackupStore(() => t.storeFile);
+        expect(await store.get(`p1\n${from}`)).toBeNull();
+        expect(await store.get(`p1\n${to}`)).toMatchObject({ folder: t.folder, intervalHours: 1, keep: 2, pending: false });
+      } finally {
+        spy.mockRestore();
+      }
     }
   );
 

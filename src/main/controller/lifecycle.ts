@@ -2737,7 +2737,7 @@ export class ProjectLifecycle {
       const id = session.state.manifest.projectId;
       const from = await movedFrom(dir, id, replacedEntry).catch(() => undefined);
       try {
-        if (from !== undefined && (await this.peers.backups.moved(id, from, session.dir))) moved = { id, from };
+        if (from !== undefined && (await this.peers.backups.moved(id, from, session.dir, session))) moved = { id, from };
       } catch {
         replacedEntry = undefined;
       }
