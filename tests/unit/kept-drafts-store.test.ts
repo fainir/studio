@@ -250,6 +250,41 @@ describe('kept drafts on this computer', () => {
       expect(await texts(new KeptDraftStore(root))).toEqual(['heading:Reef trip 578 — 日本語 🌊', 'text:Take the last ferry 237.']);
     });
 
+    it('takes a draft out of the file when it returns while a drop of it finds nothing to write', async () => {
+      const text = await keptAside();
+      const store = new KeptDraftStore(root);
+      expect(await texts(store)).toEqual([]);
+      // The file returns once the drop's write has found it missing.
+      const real = fsp.stat.bind(fsp) as (...a: unknown[]) => Promise<unknown>;
+      let looks = 0;
+      vi.spyOn(fsp, 'stat').mockImplementation((async (path: unknown, ...rest: unknown[]) => {
+        try {
+          return await real(path, ...rest);
+        } finally {
+          if (String(path) === file() && ++looks === 2) writeFileSync(file(), text);
+        }
+      }) as never);
+      await store.drop(project, 'heading', 3);
+      expect(looks).toBeGreaterThan(2);
+      expect(await texts(new KeptDraftStore(root))).toEqual([]);
+    });
+
+    it('remembers drops asked for while a write is under way until the file has them', async () => {
+      const store = new KeptDraftStore(root);
+      expect(await store.put(project, draft('x', 1, 'x', 1))).toBe(true);
+      const real = fsp.open.bind(fsp) as (...a: unknown[]) => Promise<unknown>;
+      let dropping: Promise<unknown> | null = null;
+      vi.spyOn(fsp, 'open').mockImplementation(((path: unknown, ...rest: unknown[]) => {
+        if (!dropping && String(path).startsWith(root) && String(path).endsWith('.tmp'))
+          dropping = Promise.all([store.drop(project, 'x', 1), ...Array.from({ length: 300 }, (_, n) => store.drop(project, `o${n}`, 1))]);
+        return real(path, ...rest);
+      }) as never);
+      expect(await store.put(project, draft('y', 1, 'y', 2))).toBe(true);
+      await dropping;
+      await store.settled();
+      expect(await texts(new KeptDraftStore(root))).toEqual(['y:y']);
+    });
+
     it('never brings back from the file a draft the limit let go, when the write that let it go failed', async () => {
       const limits = { drafts: 1, bytes: 100 };
       const store = new KeptDraftStore(root, limits);

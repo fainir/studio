@@ -17,7 +17,7 @@ import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { KEPT_DRAFT_BYTES } from '@shared/api';
-import { atomicWrite } from './project/fsutil';
+import { atomicWrite, RenameConflict } from './project/fsutil';
 
 /** One draft as it is kept. */
 export interface KeptDraftRecord {
@@ -234,20 +234,31 @@ export class KeptDraftStore {
           if (added) this.trim(k);
           const drafts = [...k.drafts.values()];
           const onDisk = new Map(found.map((d) => [d.id, d.seq]));
-          // The file already keeps every version that would be written, and nothing else (a drop of a draft it never had).
-          if (onDisk.size === found.length && onDisk.size === drafts.length && drafts.every((d) => onDisk.get(d.id) === d.seq)) break;
           const unchanged = async () => (await this.stamp(key)) === stamp;
           const json = JSON.stringify({ dir: k.project.dir, projectId: k.project.projectId, drafts });
-          if (
-            drafts.length
-              ? await atomicWrite(this.file(key), json, { durable: false, mode: 0o600, beforeReplace: unchanged })
-              : (await unchanged()) && (await fs.rm(this.file(key), { force: true }), true)
-          )
-            break;
+          // The file already keeps every version that would be written, and nothing else (a drop of a draft it never had).
+          if (onDisk.size === found.length && onDisk.size === drafts.length && drafts.every((d) => onDisk.get(d.id) === d.seq)) {
+            if (await unchanged()) break;
+          } else if (!drafts.length) {
+            if (await unchanged()) {
+              await fs.rm(this.file(key), { force: true });
+              break;
+            }
+          } else {
+            // A rename held back for a moment (Windows) gives up when the file changes meanwhile: it is read again too.
+            const replaced = await atomicWrite(this.file(key), json, { durable: false, mode: 0o600, beforeReplace: unchanged }).catch(
+              (e: unknown) => {
+                if (e instanceof RenameConflict) return false;
+                throw e;
+              }
+            );
+            if (replaced) break;
+          }
           if (tries >= 3) throw new Error('The kept drafts file kept changing while it was written.');
         }
-        // Only once the file has none of the drafts dropped are the oldest drops forgotten.
-        trimDropped(k);
+        // Only once the file has none of the drafts dropped are the oldest drops forgotten, and not while a later change,
+        // a drop the file may not have yet, waits to be written.
+        if (!k.dirty) trimDropped(k);
       } catch (e) {
         // Tried again with the next change.
         k.dirty = true;
