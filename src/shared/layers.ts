@@ -19,7 +19,18 @@ import { isBinding, refKey } from '@shared/types';
 import { richTextToPlain, toRichText } from '@shared/richtext';
 import { sectionHeading } from '@shared/section-heading';
 import { childLists, displayName, type ParentInfo } from '@engine/tree';
-import { SIZES, defOf, partOf, placedStyles, present, visibilityOf, visibilityStyles, type Layer, type OwnVisibility, type Size } from '@shared/layer-visibility';
+import {
+  SIZES,
+  defOf,
+  partOf,
+  placedStyles,
+  present,
+  visibilityOf,
+  visibilityStyles,
+  type Layer,
+  type OwnVisibility,
+  type Size
+} from '@shared/layer-visibility';
 export { SIZES, type OwnVisibility, type Size };
 
 // ---------------------------------------------------------------------------
