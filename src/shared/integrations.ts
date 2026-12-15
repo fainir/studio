@@ -119,11 +119,19 @@
  *   clicks itself too, by the words on what was clicked, never what is typed. Each form the website sends is the
  *   conversion its conversion ID names, when it has one. LinkedIn has no call to take consent back: a withdrawal quiets
  *   the tag, clears what it kept on the site, and reloads the page without it.
+ * - Meta Pixel (#5787): Meta's base code (fbq) with the pixel ID, loading https://connect.facebook.net/en_US/fbevents.js,
+ *   as https://developers.facebook.com/docs/meta-pixel/get-started describes, without its <noscript> image, which would
+ *   report a visit before any consent. It is advertising. Its code's own counting of page changes is turned off, as it
+ *   goes by every change of address (a jump to an anchor, too): it hears of each page after the first
+ *   (Integration.pageChanges). Automatic events and automatic advanced matching are turned off in the page, whatever the
+ *   pixel's settings, as they read buttons and what visitors type into forms. Each form the website sends is a Lead named
+ *   by the form. On a site that asks for consent, a withdrawal revokes it (`fbq('consent', 'revoke')`) before the page
+ *   reloads.
  *
  * While the site asks visitors for consent, every integration waits for theirs, cookieless ones included.
  *
  * A published website moves between its pages without reloading (SvelteKit's router). Every service above but
- * GoatCounter follows that itself; one that counts only the page a visitor first opens asks to hear of each page after it
+ * GoatCounter, Matomo, Swetrix, the Pinterest Tag and the Meta Pixel follows that itself; one that counts only the page a visitor first opens asks to hear of each page after it
  * (Integration.pageChanges), and the website's layout then tells it (PAGE_CHANGE_EVENT).
  *
  * Every one but Cloudflare's (and Google Ads' without a conversion label, or LinkedIn's without a conversion ID) also counts the forms the website sends (#3613): `formEvent` is its call for one, which
@@ -160,7 +168,8 @@ export const INTEGRATION_IDS = [
   'clicky',
   'pinterestTag',
   'tiktokPixel',
-  'linkedinInsight'
+  'linkedinInsight',
+  'metaPixel'
 ] as const;
 export type IntegrationId = (typeof INTEGRATION_IDS)[number];
 
@@ -315,6 +324,11 @@ interface IntegrationBase {
   pageChanges?(settings: Readonly<Record<string, string>>): string;
   /** Where its code is served from and reports to, when it is the service's own (not the author's own address). */
   origins: readonly string[];
+  /**
+   * For an origin of `origins` that serves much else (www.facebook.com, with its pages and embeds), the paths there that
+   * are the service's: SiteOrigin Studio's hidden windows leave out only those (integrationRequest). None: the whole origin.
+   */
+  originPaths?: Readonly<Record<string, RegExp>>;
   /**
    * Its script's and reports' addresses at the author's own address (a self-hosted one, or a proxy), without their
    * queries: an https address, or a path on the site's own domain (/stats/api/event).
@@ -1058,6 +1072,67 @@ const linkedinQueue = (partnerId: string): string =>
   `window._linkedin_partner_id = '${partnerId}';\nwindow._linkedin_data_partner_ids = window._linkedin_data_partner_ids || [];\nwindow._linkedin_data_partner_ids.push(window._linkedin_partner_id);\nif (!window.lintrk) {\n\twindow.lintrk = function (a, b) { window.lintrk.q.push([a, b]); };\n\twindow.lintrk.q = [];\n}`;
 /** What the LinkedIn Insight Tag's code keeps in local storage: the browser's ID, and an email address hashed if a script gave it one. */
 const LINKEDIN_STORAGE = ['li_adsId', 'li_hem'];
+/** Where the Meta Pixel's code is served from. It loads the pixel's settings (/signals/config/<id>) from there too. */
+export const META_SCRIPT = 'https://connect.facebook.net/en_US/fbevents.js';
+/** Where the Meta Pixel reports its events, each at /tr/. */
+const META_REPORTS = ['https://www.facebook.com', 'https://www.instagram.com'];
+/** A Meta pixel ID, as Meta Events Manager gives every pixel (it calls them datasets): 15 or 16 digits for most. */
+const META_PIXEL_ID = /^[1-9][0-9]{13,17}$/;
+/** An escape that could spell a digit of an ID no candidate shows: a paste holding one is kept as typed. */
+const META_ESCAPES = /%[0-9a-f]{2}|&#|\\[xu0-9]/i;
+/** Meta's init call naming its pixel by an ID alone, however it is spelled: fbq('init', …), window['fbq']('init', …). */
+const META_INIT = /(?<![\w$-])fbq\b['"`\]?.\s]*\(\s*(['"`])init\1\s*,\s*(['"]?)([0-9]+)\2\s*[,)]/gi;
+/**
+ * An init left once those are taken out: named by a tag manager's {{variable}}, a script's own, after a comment, or
+ * another script's. The live ID may not be one the paste shows, so none is taken.
+ */
+const META_INIT_UNNAMED = /(['"`])init\1/i;
+/** What follows the ? in the address of the pixel's image, whose ids name its pixel. */
+const META_IMAGE = /(?<![\w.-]|[^/]\/)(?:www\.)?facebook\.com\/tr\/?\?([^\s"'<>]*)/gi;
+/** Room for the pixel's whole base code pasted for its ID, which is kept as the ID alone. */
+const META_PASTE_MAX = 4000;
+/**
+ * What is typed for the Meta pixel ID, as kept: the ID alone, also out of the pixel's base code pasted whole. A paste that
+ * names two IDs (a live one and one left commented out alike), or starts its pixel by anything but an ID, is kept as
+ * pasted for its check to refuse: which pixel is meant is never guessed.
+ */
+function metaPixelIdText(v: unknown): string {
+  const t = trimmed(v);
+  if (META_PIXEL_ID.test(t) || t.length > META_PASTE_MAX || META_ESCAPES.test(t)) return t;
+  if (META_INIT_UNNAMED.test(t.replace(META_INIT, ''))) return t;
+  const queries = [...t.matchAll(META_IMAGE)].flatMap((m) => m[1].split(/&(?:amp;)?/));
+  const ids = new Set([...t.matchAll(META_INIT)].map((m) => m[3]).concat(queries.filter((q) => /^id=/i.test(q)).map((q) => q.slice(3))));
+  const [id] = ids;
+  return ids.size === 1 && META_PIXEL_ID.test(id) ? id : t;
+}
+/**
+ * Meta's queue, as its base code makes it: each call waits on it until the pixel's code has loaded, which reads it in
+ * order and takes each call made after that. Two switches its code reads beside it: `disablePushState`, so it does not
+ * count changes of address itself, and `allowDuplicatePageViews`, without which it drops every PageView after the first.
+ */
+const META_QUEUE = `if (!window.fbq) {
+	const fbq = (window.fbq = function () { fbq.callMethod ? fbq.callMethod.apply(fbq, arguments) : fbq.queue.push(arguments); });
+	if (!window._fbq) window._fbq = fbq;
+	fbq.push = fbq;
+	fbq.loaded = true;
+	fbq.version = '2.0';
+	fbq.queue = [];
+}
+window.fbq.disablePushState = true;
+window.fbq.allowDuplicatePageViews = true;`;
+/**
+ * A page seen after the first. The pixel reads the address as it takes a call, and holds calls on its queue until its
+ * code and the pixel's settings have loaded, so a PageView still waiting there counts the page in view then: a page seen
+ * meanwhile adds none, as it would count that page twice. The pixel's own tags set it up: this never makes it before they
+ * have. A page brought back whole (the back-forward cache) is counted by Meta's code itself.
+ */
+const META_PAGE_SEEN = `() => {
+		const fbq = window.fbq;
+		if (typeof fbq !== 'function' || Array.from(fbq.queue ?? []).some((c) => c?.[0] === 'track' && c[1] === 'PageView')) return;
+		fbq('track', 'PageView');
+	}`;
+/** What the Meta Pixel's code keeps in local storage beside its cookies (the ad click's ID, where the visit came from). */
+const META_STORAGE = ['multiFbc', 'fbcEbpOrigin', 'lastExternalReferrer', 'lastExternalReferrerTime'];
 /** gtag.js, and where Google Analytics reports visits. */
 export const GTAG_SCRIPT = 'https://www.googletagmanager.com/gtag/js';
 /** Google's Consent Mode v2 signals: what a visitor's choice says about Google's storage and its use for advertising. */
@@ -2533,7 +2608,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     id: 'pinterestTag',
     name: 'Pinterest Tag',
     category: 'advertising',
-    rank: 3,
+    rank: 4,
     terms: ['Pinterest', 'pins', 'ads', 'advertising', 'conversion tracking', 'conversions', 'leads', 'pintrk', 'cookies'],
     summary:
       'Records the pages visitors see and the forms they send as leads for your Pinterest ads, so Pinterest can measure and optimize them. Sets cookies for advertising.',
@@ -2592,7 +2667,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     id: 'tiktokPixel',
     name: 'TikTok Pixel',
     category: 'advertising',
-    rank: 4,
+    rank: 5,
     terms: ['TikTok', 'ttq', 'ads', 'advertising', 'conversion tracking', 'conversions', 'pixel', 'cookies'],
     summary:
       'Records the pages visitors see and the forms they send for your TikTok ads, so TikTok can measure and optimize them. Sets cookies for advertising.',
@@ -2653,7 +2728,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     id: 'linkedinInsight',
     name: 'LinkedIn Insight Tag',
     category: 'advertising',
-    rank: 5,
+    rank: 6,
     terms: ['LinkedIn', 'lintrk', 'B2B', 'ads', 'advertising', 'conversion tracking', 'conversions', 'retargeting', 'pixel', 'cookies'],
     summary:
       'Records the pages visitors see, what they click and, if you choose, the forms they send for your LinkedIn ads, so LinkedIn can measure and optimize them. Sets cookies for advertising.',
@@ -2738,6 +2813,84 @@ export const INTEGRATIONS: readonly Integration[] = [
             send: `() => new Promise((done) => { const timer = setTimeout(done, 1000); window.lintrk('track', { conversion_id: ${Number(s.conversionId)}, commandCallback: () => (clearTimeout(timer), done()) }); })`
           }
         : null
+  },
+  {
+    id: 'metaPixel',
+    name: 'Meta Pixel',
+    category: 'advertising',
+    rank: 3,
+    terms: [
+      'Meta',
+      'Facebook',
+      'Instagram',
+      'fbq',
+      'ads',
+      'advertising',
+      'conversion tracking',
+      'conversions',
+      'leads',
+      'pixel',
+      'cookies'
+    ],
+    summary:
+      'Records the pages visitors see and the forms they send as leads for your Facebook and Instagram ads, so Meta can measure and optimize them. Sets cookies for advertising.',
+    links: {
+      service: 'https://business.facebook.com/events_manager2',
+      setting: 'https://www.facebook.com/business/help/952192354843755'
+    },
+    setup:
+      'The pixel is added with automatic events and automatic advanced matching off, so it never reads what visitors type into the site’s forms: keep both off in the pixel’s settings in Meta Events Manager too.',
+    // Its own on the site's domain: the browser's ID (_fbp), the ad click's (_fbc) and the lead's after one (_fbleid).
+    cookies: /^_fb(?:p|c|leid)$/,
+    advertising: true,
+    handover: 'it records the pages visitors see, and each form sent as a lead, for the site’s Facebook and Instagram ads',
+    fields: [
+      {
+        key: 'pixelId',
+        label: 'Pixel ID',
+        info: 'The number of your pixel, in Meta Events Manager under Data sources (where Meta may call it a dataset ID). You can paste the pixel’s whole base code here.',
+        placeholder: '1234567890123456',
+        max: META_PASTE_MAX,
+        missing: 'Enter the pixel ID from Meta Events Manager.',
+        takesAddress: true,
+        text: metaPixelIdText,
+        problem: (v) =>
+          META_PIXEL_ID.test(v)
+            ? null
+            : 'A Meta pixel ID is a number of 14 to 18 digits, such as 1234567890123456, from Meta Events Manager.'
+      }
+    ],
+    // The ID is digits alone, so it needs no escaping. Meta's queue, then, before the pixel starts, its automatic events
+    // and automatic advanced matching turned off (its settings, which load after, leave what the page turned off alone),
+    // then its init and PageView calls, as its base code has them: the PageView counts the page it starts on.
+    tags: (s) =>
+      `<script>${META_QUEUE}\nwindow.fbq('set', 'autoConfig', false, '${s.pixelId}');\nwindow.fbq('optOut', '${s.pixelId}', 'AutomaticMatching');\nwindow.fbq('init', '${s.pixelId}');\nwindow.fbq('track', 'PageView');</script>\n<script async src="${META_SCRIPT}"></script>`,
+    // A yes taken back: what still waits on the queue, before its code has read it, is dropped, so code that loads after
+    // (a reload the page holds up) sets up no pixel; then it is revoked (https://developers.facebook.com/docs/meta-pixel/implementation/gdpr),
+    // after which its code sends nothing, and what it kept in storage is cleared.
+    consent: (s) => ({
+      denied: `const fbq = window.fbq;
+			if (typeof fbq === 'function') {
+				if (Array.isArray(fbq.queue)) fbq.queue.length = 0;
+				fbq('consent', 'revoke');
+			}
+			try { for (const key of ${JSON.stringify(META_STORAGE)}) localStorage.removeItem(key); sessionStorage.removeItem('_fbq_rc_${s.pixelId}'); } catch {}`
+    }),
+    // Each page after the first (META_PAGE_SEEN).
+    pageChanges: () => META_PAGE_SEEN,
+    origins: [new URL(META_SCRIPT).origin, ...META_REPORTS],
+    originPaths: {
+      'https://connect.facebook.net': /^\/(?:[a-z]{2}_[A-Z]{2}\/fbevents\.js$|signals\/|log\/)/,
+      'https://www.facebook.com': /^\/(?:tr\/?$|privacy_sandbox\/)/,
+      'https://www.instagram.com': /^\/tr\/?$/
+    },
+    // Meta's standard event for a form sent, named by the form alone (https://developers.facebook.com/docs/meta-pixel/reference).
+    // Its call returns nothing to wait for, and its code holds it on the queue while the pixel's settings load: a form
+    // going on to the page after sending waits until the queue is empty, for a second at most.
+    formEvent: () => ({
+      ready: 'window.fbq?.callMethod',
+      send: "(form) => { window.fbq('track', 'Lead', { content_name: form }); return new Promise((done) => { const end = Date.now() + 1000, look = () => (window.fbq.queue?.length && Date.now() < end ? setTimeout(look, 25) : done()); look(); }); }"
+    })
   }
 ];
 
@@ -2942,6 +3095,13 @@ export const TURNSTILE_ORIGIN = 'https://challenges.cloudflare.com';
 /** Where the services' own code is served from and reports to, whatever a site's settings. */
 export const INTEGRATION_ORIGINS: readonly string[] = [...new Set([...INTEGRATIONS.flatMap((i) => i.origins), TURNSTILE_ORIGIN])];
 
+/** The paths of an origin that are a service's, for one that serves much else (Integration.originPaths). */
+const ORIGIN_PATHS: Readonly<Record<string, RegExp>> = Object.assign({}, ...INTEGRATIONS.map((i) => i.originPaths));
+
+/** Whether an address is a service's own: at one of their origins, and for one that serves much else, at the service's paths. */
+const serviceRequest = (at: URL): boolean =>
+  INTEGRATION_ORIGINS.includes(at.origin) && (ORIGIN_PATHS[at.origin]?.test(at.pathname) ?? true);
+
 /** The script and report addresses (origin and path) of the self-hosted integrations of the open project's builds. */
 const ownRequests = new Set<string>();
 /** Their paths on the site's own domain (a proxy there, #3618), as a build served from this computer asks for them. */
@@ -2991,7 +3151,7 @@ export function integrationRequest(url: string): boolean {
   try {
     const at = new URL(url);
     return (
-      INTEGRATION_ORIGINS.includes(at.origin) ||
+      serviceRequest(at) ||
       goatcounterAccount(at.hostname) ||
       ownRequests.has(`${at.origin}${at.pathname}`) ||
       (thisComputer(at.hostname) && ownPaths.has(at.pathname))

@@ -437,6 +437,23 @@ describe('the handover section of an exported README', () => {
     expect(projectHandover(s, trees(s))).not.toMatch(/1234567|87654321/);
   });
 
+  it('says the Meta Pixel records pages and forms, sets cookies for advertising and waits for Marketing, without its ID (#5787)', () => {
+    const s = handoverSite();
+    s.site.integrations = { metaPixel: { pixelId: '1234567890123456' } };
+    const line = () =>
+      projectHandover(s, trees(s))
+        .split('\n')
+        .find((l) => l.startsWith('- Meta Pixel:'));
+    expect(line()).toBe(
+      '- Meta Pixel: the service’s own account holds the data; it records the pages visitors see, and each form sent as a lead, for the site’s Facebook and Instagram ads; it sets cookies for advertising, and loads for every visitor without asking'
+    );
+    s.site.privacyConsent = true;
+    expect(line()).toBe(
+      '- Meta Pixel: the service’s own account holds the data; it records the pages visitors see, and each form sent as a lead, for the site’s Facebook and Instagram ads; it sets cookies for advertising, and loads only after a visitor agrees to Marketing'
+    );
+    expect(projectHandover(s, trees(s))).not.toContain('1234567890123456');
+  });
+
   it('names the purpose each service waits for, and how visitors answer them, only where Marketing is asked about (#5774)', () => {
     const s = handoverSite();
     s.site.privacyConsent = true;
