@@ -479,19 +479,28 @@ describe('an interrupted creation whose file cannot be read as the project opens
     expect(existsSync(join(dir, '.siteorigin/journal.json'))).toBe(false);
   }
 
-  it('never writes over a file it cannot read just now, and offers both versions once it can', async () => {
-    const { dir, pageId, pagePath, later, journal } = await interruptedCreation();
-    const real = fsp.readFile.bind(fsp) as (...args: unknown[]) => Promise<unknown>;
-    let failed = 0;
-    vi.spyOn(fsp, 'readFile').mockImplementation((async (...args: unknown[]) => {
-      if (!failed && String(args[0]).endsWith(pagePath)) {
-        failed++;
-        throw Object.assign(new Error('injected read failure'), { code: 'EIO' });
+  /**
+   * The next read of `rel` in `dir` that interrupted-save recovery makes fails once with `code`; returns how many reads
+   * it has failed.
+   */
+  function failReadOnce(dir: string, rel: string, code: string, call: 'readFile' | 'readdir' = 'readFile') {
+    const real = (fsp[call] as (...args: unknown[]) => Promise<unknown>).bind(fsp);
+    const failed = { count: 0 };
+    vi.spyOn(fsp, call).mockImplementation((async (...args: unknown[]) => {
+      if (!failed.count && String(args[0]) === join(dir, rel) && new Error().stack?.includes('recoverJournal')) {
+        failed.count++;
+        throw Object.assign(new Error('injected read failure'), { code });
       }
       return real(...args);
-    }) as typeof fsp.readFile);
+    }) as never);
+    return failed;
+  }
+
+  it.each(['EIO', 'EPERM'])('never writes over a file it cannot read just now (%s), and offers both versions once it can', async (code) => {
+    const { dir, pageId, pagePath, later, journal } = await interruptedCreation();
+    const failed = failReadOnce(dir, pagePath, code);
     await expect(reopen(dir)).rejects.toThrow(/could not be read just now/);
-    expect(failed).toBe(1);
+    expect(failed.count).toBe(1);
     vi.restoreAllMocks();
     // The newer file and the interrupted save both wait for an opening that can read the file.
     expect(readFileSync(join(dir, pagePath), 'utf8')).toBe(later);
@@ -515,6 +524,58 @@ describe('an interrupted creation whose file cannot be read as the project opens
       await offersBoth(dir, pagePath, later, pageId);
     }
   );
+
+  it('never takes a file it is deleting for gone while it cannot be read just now', async () => {
+    const { dir, s } = await make();
+    expect((await s.apply({ operations: [{ type: 'page.create', title: 'Draft' }] }, { label: 'x' })).ok).toBe(true);
+    const pageId = Object.values(s.state.pages).find((p) => p.title === 'Draft')!.id;
+    const pagePath = `siteorigin/pages/${pageId}.json`;
+    await s.close();
+    const siteBefore = readFileSync(join(dir, SITE), 'utf8');
+    const siteAfter = toJson({ ...JSON.parse(siteBefore), pageOrder: read(dir, SITE).pageOrder.filter((id: string) => id !== pageId) });
+    const page = readFileSync(join(dir, pagePath), 'utf8');
+    writeFileSync(join(dir, '.siteorigin/history/blobs', `${sha(siteAfter)}.json`), siteAfter);
+    const journal = JSON.stringify({
+      schemaVersion: SCHEMA_VERSION,
+      writes: [{ path: SITE, blob: sha(siteAfter), before: sha(siteBefore) }],
+      deletes: [{ path: pagePath, before: sha(page) }]
+    });
+    writeFileSync(join(dir, '.siteorigin/journal.json'), journal);
+    failReadOnce(dir, pagePath, 'EIO');
+    await expect(reopen(dir)).rejects.toThrow(/could not be read just now/);
+    vi.restoreAllMocks();
+    expect(readFileSync(join(dir, pagePath), 'utf8')).toBe(page);
+    expect(readFileSync(join(dir, '.siteorigin/journal.json'), 'utf8')).toBe(journal);
+    // Once it can be read, the deletion is finished.
+    const again = await reopen(dir);
+    expect(existsSync(join(dir, pagePath))).toBe(false);
+    expect(again.state.pages[pageId]).toBeUndefined();
+    expect(existsSync(join(dir, '.siteorigin/journal.json'))).toBe(false);
+  });
+
+  it('never deletes a collection while its entries cannot be listed just now', async () => {
+    const { dir, s } = await make();
+    const ops = [
+      { type: 'collection.create' as const, collectionId: 'posts' },
+      { type: 'entry.create' as const, collectionId: 'posts', entryId: 'en_soon', title: 'Coming soon' }
+    ];
+    expect((await s.apply({ operations: ops }, { label: 'x' })).ok).toBe(true);
+    await s.close();
+    const settingsPath = 'siteorigin/collections/posts/collection.json';
+    const settings = readFileSync(join(dir, settingsPath), 'utf8');
+    const journal = JSON.stringify({ schemaVersion: SCHEMA_VERSION, writes: [], deletes: [{ path: settingsPath, before: sha(settings) }] });
+    writeFileSync(join(dir, '.siteorigin/journal.json'), journal);
+    const failed = failReadOnce(dir, 'siteorigin/collections/posts/entries', 'EIO', 'readdir');
+    await expect(reopen(dir)).rejects.toThrow(/could not be read just now/);
+    expect(failed.count).toBe(1);
+    vi.restoreAllMocks();
+    expect(readFileSync(join(dir, settingsPath), 'utf8')).toBe(settings);
+    expect(readFileSync(join(dir, '.siteorigin/journal.json'), 'utf8')).toBe(journal);
+    // Once they can be listed, the collection stays with its entry.
+    const again = await reopen(dir);
+    expect(readFileSync(join(dir, settingsPath), 'utf8')).toBe(settings);
+    expect(again.state.collections?.posts).toBeDefined();
+  });
 
   it('still finishes the creation when the file is not there', async () => {
     const { dir, pageId, pagePath, local } = await interruptedCreation();

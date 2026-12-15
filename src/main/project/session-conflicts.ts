@@ -1334,21 +1334,17 @@ export async function recoverJournal(
   // A project file as this save finds it, or null when it is not there. One that cannot be read just now is never taken
   // for none (#6409): a creation's replay would write over whatever another computer put there, so opening stops with the
   // save kept, to be finished, or held against that file, once it can be read.
+  const unread = (path: string, e: NodeJS.ErrnoException) =>
+    Promise.reject(
+      strict
+        ? e
+        : new Error(
+            `This project has an interrupted save that could not be finished, because ${path} could not be read just now. Check that you can read it, then open the project again.`,
+            { cause: e }
+          )
+    );
   const onDisk = (path: string) =>
-    session
-      .diskPresent(path)
-      .catch((e: NodeJS.ErrnoException) =>
-        passing(e)
-          ? Promise.reject(
-              strict
-                ? e
-                : new Error(
-                    `This project has an interrupted save that could not be finished, because ${path} could not be read just now. Check that you can read it, then open the project again.`,
-                    { cause: e }
-                  )
-            )
-          : null
-      );
+    session.diskPresent(path).catch((e: NodeJS.ErrnoException) => (passing(e) ? unread(path, e) : null));
   const j = await readIfExists(session.local('journal.json'));
   // One that is there but cannot be read is never taken for none: the next save would replace the only copy of what
   // it was saving (#1435). Nor, in a Retry, one that cannot even be looked at.
@@ -1604,9 +1600,11 @@ export async function recoverJournal(
     // held above): an entry is never left without its collection, which would stop the project opening.
     const settingsOf = collectionPathOf(d.path);
     if (settingsOf && settingsOf.entryId === undefined) {
+      // Entries that cannot be listed just now are never taken for none (#6409).
+      const entries = `${DOC_DIR}/collections/${settingsOf.collectionId}/entries`;
       const left = await fs
-        .readdir(join(session.dir, DOC_DIR, 'collections', settingsOf.collectionId, 'entries'))
-        .catch(() => [] as string[]);
+        .readdir(join(session.dir, entries))
+        .catch((e: NodeJS.ErrnoException) => (isMissing(e) ? ([] as string[]) : unread(entries, e)));
       if (left.some((f) => isCanonicalPath(`${DOC_DIR}/collections/${settingsOf.collectionId}/entries/${f}`))) continue;
     }
     await session.removeCanonical(d.path);
