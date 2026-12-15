@@ -53,13 +53,18 @@ export interface BackupFile {
    * has them all. One lacking a file never displaces the newest backup made with it (pruneBackups, #6475).
    */
   lacking?: string[];
-  /** The files of library items the site doesn't use it was made without: never said, but never taken to be in it. */
-  absent?: string[];
   /**
    * When it was last kept for files a newer backup lacks, it couldn't be read to check it was still as written (#6433):
    * held online only, or unreadable. It never stands alone for them then (settle). Absent once checked.
    */
   unchecked?: boolean;
+  /**
+   * The files it was made with, of those any backup can be made without, by their paths in the project: every library
+   * item's original and smaller copies that are there and whole, used or not, and every document and project code
+   * component's file it holds. Only a file it lists is taken to be in it (#6530): a backup of a version that never had a
+   * picture or a post doesn't list its files, and is never kept or named for them.
+   */
+  held: string[];
 }
 
 /** The automatic backups of one project on this computer (its folder and ID: backupKey). */
@@ -205,8 +210,8 @@ async function removeLocalState(root: string, rel = ''): Promise<void> {
  * files' manifest read, and none of the problems that stop a project with inconsistent documents from opening. Returns
  * what it read.
  */
-async function checkOpens(dir: string): Promise<ProjectState> {
-  const { state } = await readProject(dir);
+async function checkOpens(dir: string): Promise<{ state: ProjectState; raw: ReadonlyMap<string, string> }> {
+  const { state, raw } = await readProject(dir);
   const manifest = await fs.readFile(join(dir, 'siteorigin', 'generated-manifest.json'), 'utf8').catch(() => null);
   // Empty or absent, opening starts from none; otherwise it takes what it parses as the generated files' record.
   if (manifest) {
@@ -249,25 +254,42 @@ async function checkOpens(dir: string): Promise<ProjectState> {
         .map((d) => d.message)
         .join(' ')}`
     );
-  return state;
+  return { state, raw };
 }
 
 /**
- * The files the site uses the project unpacked at `dir` is without (BackupFile.lacking), by path: each missing or
- * damaged file of a library image, document, video, recording or font the site uses, as Project health counts it as a
- * problem, and each project code component's file.
+ * What the project unpacked at `dir` (read as `state`, its documents' text `raw`) is without and what it has, by path.
+ * Without (BackupFile.lacking): each missing or damaged file of a library image, document, video, recording or font the
+ * site uses, as Project health counts it as a problem, and each project code component's file. Has (BackupFile.held):
+ * every library item's file that is there and whole, used or not, and every document and code component's file read.
  */
-async function lackingFiles(dir: string, state: ProjectState): Promise<{ lacking: string[]; absent: string[] }> {
+async function backupContents(
+  dir: string,
+  state: ProjectState,
+  raw: ReadonlyMap<string, string>
+): Promise<{ lacking: string[]; held: string[] }> {
   const used = assetUsages(state);
-  // Only those the site uses are looked at: an unused picture's copies are never read.
-  const assets = Object.fromEntries(Object.entries(state.assets.assets).filter(([id]) => used[id]));
+  const assets = state.assets.assets;
+  // Every library item's files are looked at, used or not, as Project health looks at those it uses: one used again
+  // later is in this backup only if it was here and whole (#6530).
   const missing = await findMissingAssetFiles(dir, assets);
   const paths = new Set<string>();
-  const fileOf = new Map(Object.values(assets).map((a) => [a.id, a.file]));
+  const unwhole = new Set<string>();
+  const fileOf = new Map(Object.values(assets).map((a) => [a?.id, a?.file]));
   for (const m of missing) {
     const file = fileOf.get(m.assetId);
-    if (m.original && typeof file === 'string') paths.add(file);
-    for (const v of m.variants) paths.add(v);
+    for (const f of [...(m.original && typeof file === 'string' ? [file] : []), ...m.variants]) {
+      unwhole.add(f);
+      if (used[m.assetId]) paths.add(f);
+    }
+  }
+  // The others of the files findMissingAssetFiles looks at, as it looks at them: an original, and the smaller copies of
+  // anything but a font.
+  const held = new Set<string>();
+  for (const a of Object.values(assets)) {
+    if (!a || !HELD_KINDS.has(a.kind) || typeof a.file !== 'string') continue;
+    for (const f of [a.file, ...(a.kind === 'font' ? [] : (a.variants ?? []).map((v) => v?.file))])
+      if (typeof f === 'string' && !unwhole.has(f)) held.add(f);
   }
   // A project code component whose file is gone (#6419): deleted outside the app, its code is only in the editor and in
   // older backups, whatever the watcher has said of it by the time they would be pruned.
@@ -280,14 +302,13 @@ async function lackingFiles(dir: string, state: ProjectState): Promise<{ lacking
     }
   };
   for (const c of Object.values(state.components)) if (c.sourcePath && (await gone(c.sourcePath))) paths.add(c.sourcePath);
-  // Those of library items the site doesn't use, only looked at (BackupFile.absent): one used again later is known to
-  // be in no backup made while it was gone (#6475).
-  const absent = new Set<string>();
-  for (const [id, a] of Object.entries(state.assets.assets))
-    for (const rel of used[id] ? [] : [a?.file, ...(a?.variants ?? []).map((v) => v?.file)])
-      if (typeof rel === 'string' && (await gone(rel))) absent.add(rel);
-  return { lacking: [...paths].sort(), absent: [...absent].sort() };
+  // Every document read, and each code component's file read: what reading the project found there.
+  for (const rel of raw.keys()) if (!paths.has(rel)) held.add(rel);
+  return { lacking: [...paths].sort(), held: [...held].sort() };
 }
+
+/** The kinds of library item whose files findMissingAssetFiles looks at. */
+const HELD_KINDS: ReadonlySet<string> = new Set(['image', 'document', 'video', 'audio', 'font']);
 
 /**
  * Make a backup of the project `capture` copies into the folder it is given, and put it in `folder` as `name`. Throws,
@@ -332,7 +353,8 @@ export async function writeBackup(opts: {
     const check = join(staging, 'check');
     await fs.mkdir(check);
     await extractEntries(zip, read.entries, read.root, check, signal);
-    const { lacking, absent } = await lackingFiles(check, await checkOpens(check));
+    const opened = await checkOpens(check);
+    const { lacking, held } = await backupContents(check, opened.state, opened.raw);
     signal?.throwIfAborted();
     const digest = await sha256(zip);
     // Into the folder under a name no backup has, then compared with what was checked, then named.
@@ -382,7 +404,7 @@ export async function writeBackup(opts: {
       sha256: digest,
       at: Date.now(),
       ...(lacking.length ? { lacking } : {}),
-      ...(absent.length ? { absent } : {}),
+      held,
       synced
     };
   } finally {
@@ -497,7 +519,8 @@ export async function pruneBackups(
   let good = 0;
   // The files every backup kept so far was made without. For each, the newest backup made with it stays too, past the
   // number kept (#6349): a backup made after a file went missing never displaces the last one that has it, whatever
-  // else that one lacks (#6475).
+  // else that one lacks (#6475), and one that doesn't hold it (a backup of a version without it) never stands in for
+  // it (#6530).
   let need: Set<string> | null = null;
   // Of those, the files a backup kept for them that couldn't be checked has, and those only such backups have (settle).
   const doubt = new Set<string>();
@@ -543,11 +566,14 @@ export async function pruneBackups(
   };
 }
 
-/** Of `need`, the files `f` was made without too. */
-const lackedBy = (need: ReadonlySet<string>, f: BackupFile) =>
-  new Set([...(f.lacking ?? []), ...(f.absent ?? [])].filter((p) => need.has(p)));
+/** Of `need`, the files `f` was made without too: those it doesn't hold (BackupFile.held). */
+function lackedBy(need: ReadonlySet<string>, f: BackupFile): Set<string> {
+  if (!need.size) return new Set();
+  const held = new Set(f.held);
+  return new Set([...need].filter((p) => !held.has(p)));
+}
 
-/** Whether `f` was made with any of `need`: it lacks fewer than all of them. */
+/** Whether `f` holds any of `need`: it lacks fewer than all of them. */
 const hasSome = (f: BackupFile, need: ReadonlySet<string>) => lackedBy(need, f).size < need.size;
 
 /**
@@ -558,8 +584,8 @@ const hasSome = (f: BackupFile, need: ReadonlySet<string>) => lackedBy(need, f).
  */
 function settle(need: ReadonlySet<string>, f: BackupFile, doubt: Set<string>, unsure: Set<string>): Set<string> {
   const lacked = lackedBy(need, f);
-  const lacks = new Set([...(f.lacking ?? []), ...(f.absent ?? [])]);
-  for (const p of [...unsure]) if (!lacks.has(p)) unsure.delete(p);
+  const held = new Set(f.held);
+  for (const p of [...unsure]) if (held.has(p)) unsure.delete(p);
   if (!f.unchecked) return lacked;
   const has = [...need].filter((p) => !lacked.has(p));
   for (const p of has) if (doubt.has(p)) unsure.add(p);
@@ -593,7 +619,7 @@ async function checkBackup(file: string, f: BackupFile, st: Stats, signal?: Abor
 
 /**
  * Of a folder's backups, newest first, those after the first that have what it was made without (#6475): for each file
- * it lacks, the newest made with it, each named once; and how many of those files none of them was made with.
+ * it lacks, the newest that holds it (#6530), each named once; and how many of those files none of them holds.
  */
 export function lastWith(newestFirst: readonly BackupFile[]): { holders: BackupFile[]; unheld: number } {
   const [newest, ...older] = newestFirst;
@@ -837,6 +863,9 @@ export class BackupStore {
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
+/** A list of paths, as a record holds one. */
+const isPathList = (x: unknown) => Array.isArray(x) && x.every((p) => typeof p === 'string');
+
 function validRecord(r: unknown): r is BackupRecord {
   const x = r as BackupRecord;
   return (
@@ -855,7 +884,8 @@ function validRecord(r: unknown): r is BackupRecord {
         typeof f.mtime === 'number' &&
         typeof f.sha256 === 'string' &&
         typeof f.at === 'number' &&
-        [f.lacking, f.absent].every((x) => x === undefined || (Array.isArray(x) && x.every((p) => typeof p === 'string'))) &&
+        (f.lacking === undefined || isPathList(f.lacking)) &&
+        isPathList(f.held) &&
         (f.unchecked === undefined || typeof f.unchecked === 'boolean')
     )
   );

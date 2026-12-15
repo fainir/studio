@@ -681,7 +681,10 @@ export class ProjectBackups {
             missing = [...missing, ...(this.deps.missing?.(o.session) ?? [])];
           }
         });
-        return missing.length ? { ...made, lacking: [...new Set([...(made.lacking ?? []), ...missing])].sort() } : made;
+        // Of those, the ones the copy is without: one put back in time for it is in the backup (BackupFile.held).
+        const held = new Set(made.held);
+        const without = missing.filter((p) => !held.has(p));
+        return without.length ? { ...made, lacking: [...new Set([...(made.lacking ?? []), ...without])].sort() } : made;
       } catch (e) {
         if (!(e instanceof BackupRaced) || attempt >= tries || signal.aborted || this.deps.waitReason(o.session)) throw e;
       }
