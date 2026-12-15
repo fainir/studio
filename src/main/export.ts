@@ -715,7 +715,7 @@ async function leaveOutRetired(copy: string, dir: string, listed: Set<string>, s
   const look = async (rel: string) => {
     const raw = await fs.readFile(join(copy, rel), 'utf8').catch(() => null);
     if (raw === null) return void (unreadable = true);
-    const text = rel.toLowerCase() === 'siteorigin.project.json' ? withoutStarterMarks(raw) : raw;
+    const text = rel === 'siteorigin.project.json' ? withoutStarterMarks(raw) : raw;
     for (const t of tokens) if (!found.has(t) && text.includes(t)) found.add(t);
     named.scan(text);
     done = candidates.every(kept);
