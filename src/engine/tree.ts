@@ -402,7 +402,9 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
     const dest = to && PROP_NAME.exec(to);
     // An href or a click handler of its own decides where the link goes instead, unless the handler only tidies up
     // (`onclick={chose}`, which closes the menu).
-    const elsewhere = [...tag.attrs].some(([k, v]) => k === 'href' || k === '...' || (/^on(:|[a-z])/i.test(k) && !tidies(v)));
+    const elsewhere = [...tag.attrs].some(
+      ([k, v]) => k === 'href' || k === 'children' || k === '...' || (/^on(:|[a-z])/i.test(k) && !tidies(v))
+    );
     // The design's own words on a link to somewhere else share them with another destination.
     // So are its marked words on a link laid out in a way not read here (`<span>{actionLabel}</span>`).
     if (prop && !(word && prop[2] === word[1] && dest && !elsewhere)) {
@@ -420,7 +422,7 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
       const made = (name: string) =>
         !props.has(name) ||
         new RegExp(`\\{@const\\s+[^=}]*?(?<![\\w$])${name.replace(/\$/g, '\\$')}(?![\\w$])`).test(source) ||
-        new RegExp(`\\{#snippet\\s+${name.replace(/\$/g, '\\$')}\\s*[(<]`).test(source);
+        new RegExp(`\\{#snippet\\s+${name.replace(/\$/g, '\\$')}\\s*[(<]`).test(source.replace(/<!--[\s\S]*?-->/g, ''));
       // One inside a block still shares its words or destination with the links outside it, so it is kept to count.
       if (inBlock(source, at)) out.push({ list: PROPS, text: word[1], link: dest[1], blocked: true });
       else if (!made(word[1]) && !made(dest[1])) out.push({ list: PROPS, text: word[1], link: dest[1] });
@@ -459,12 +461,12 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
  * can change what it shows.
  */
 function wrappedWord(content: string): { word: RegExpExecArray; prop: RegExpExecArray } | null {
-  const rest = content.replace(/<SoIcon(?:\s+[\w:-]+(?:="[^"{}<>]*")?)*\s*\/>/g, ' ');
+  const rest = content.replace(/<SoIcon(?:\s+[\w:-]+(?:="[^"{}<>]*"|='[^'{}<>]*')?)*\s*\/>/g, ' ');
   const open = /^\s*<(span|bdi|strong|em|b)(?=[\s>])/.exec(rest);
   if (!open) return null;
   const tag = readTag(rest, open[0].length);
   if (!tag.attrs || [...tag.attrs.keys()].some((k) => k !== CODE_TEXT_ATTR && k !== 'class')) return null;
-  const inner = new RegExp(`^\\{\\s*([A-Za-z_$][\\w$]*)\\s*\\}</${open[1]}>\\s*$`).exec(rest.slice(tag.end));
+  const inner = new RegExp(`^\\s*\\{\\s*([A-Za-z_$][\\w$]*)\\s*\\}\\s*</${open[1]}>\\s*$`).exec(rest.slice(tag.end));
   const marker = tag.attrs.get(CODE_TEXT_ATTR);
   const prop = marker === undefined ? null : PROP_TEXT_HOOK.exec(marker);
   const word = inner && PROP_NAME.exec(inner[1]);
@@ -473,7 +475,7 @@ function wrappedWord(content: string): { word: RegExpExecArray; prop: RegExpExec
 
 /** Names a click handler's body may read that could send the visitor somewhere other than the link's destination. */
 const ELSEWHERE_WORDS =
-  /(?<![\w$])(?:location|href|window|document|history|globalThis|self|top|parent|opener|event|arguments|eval|goto|import)(?![\w$])/;
+  /(?<![\w$])(?:location|href|window|document|history|globalThis|self|top|parent|opener|event|arguments|eval|goto|import|new)(?![\w$])|\)\s*\(/;
 /** Words that read like a call but call nothing (`if (open)`). */
 const NOT_CALLS = new Set(['if', 'while', 'for', 'switch', 'return', 'catch', 'typeof', 'void', 'await', 'in', 'of', 'do', 'else']);
 
@@ -502,14 +504,15 @@ function tidyHandlers(source: string): (handler: string) => boolean {
     let i = start;
     for (; i < script.length && depth > 0; i++) {
       const c = script[i];
-      if (c === '"' || c === "'" || c === '`') return false;
+      // A string, a regular expression or a computed name can hide where the body ends or what it calls.
+      if ('"\'`/\\['.includes(c)) return false;
       if (c === '{') depth++;
       else if (c === '}') depth--;
     }
     if (depth > 0) return false;
     const body = script.slice(start, i - 1);
     if (ELSEWHERE_WORDS.test(body)) return false;
-    for (const m of body.matchAll(/([\w$.?]*[\w$])\s*(?:\?\.)?\s*\(/g)) {
+    for (const m of body.matchAll(/(?<![\w$.?])([\w$.?]+)\s*\(/g)) {
       if (NOT_CALLS.has(m[1])) continue;
       if (!/^[A-Za-z_$][\w$]*$/.test(m[1]) || !check(m[1], seen)) return false;
     }
@@ -519,7 +522,7 @@ function tidyHandlers(source: string): (handler: string) => boolean {
     const name = PROP_NAME.exec(handler)?.[1];
     if (!name) return false;
     let ok = known.get(name);
-    if (ok === undefined) known.set(name, (ok = check(name, new Set())));
+    if (ok === undefined) known.set(name, (ok = known.size < 16 && check(name, new Set())));
     return ok;
   };
 }

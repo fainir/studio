@@ -725,6 +725,9 @@ describe('contact details keep their link with the visible address or number', (
       `\n\tfunction go() { location.href = '/x'; }`,
       `\n\tfunction go() { closeMenu(); window.open(actionLink.href); }`,
       `\n\tfunction go() { navigate(); }`,
+      `\n\tfunction go() { routes[selected](); }`,
+      `\n\tfunction go() { closeMenu()(); }`,
+      `\n\tfunction go() { openSub = /}/; away(); }`,
       `\n\tfunction go(event) { event.preventDefault(); }`,
       `\n\tfunction go() { closeMenu(); }\n\tgo = () => { history.back(); };`,
       `\n\tfunction go() { away(); }\n\tfunction away() { document.location.assign('/x'); }`
@@ -749,10 +752,15 @@ describe('contact details keep their link with the visible address or number', (
     for (const block of [
       `{#snippet callLink(actionLink)}${cruet}{/snippet}`,
       `{#snippet outer(row)}{#snippet inner()}{/snippet}${cruet}{/snippet}`,
+      `{#snippet outer(actionLink)}{#snippet inner()}${cruet}{/snippet}{/snippet}`,
+      cruet.replace('onclick={chose}', 'children={alternate}'),
       `{#if a}{#snippet actionLink()}<b>x</b>{/snippet}${cruet}{/if}`,
       `{#each rows as row}${cruet}{/each}`
     ])
       expect(propLinkPairs(code(block)), block).toEqual([]);
+    // Markup laid out another way, or a comment that names such a snippet, changes nothing.
+    const loose = cruet.replace('name="phone"', "name='phone'").replace('>{actionLabel}<', '>\n\t{actionLabel}\n<');
+    expect(propLinkPairs(code(`<!-- {#snippet actionLink()} -->${loose}`))).toEqual(pair);
 
     // Placed on a page, the header warns while its words show one number and its link dials another, and not once they
     // agree, for a deliberate label, or for the same number written another way.
@@ -1158,6 +1166,10 @@ describe('contact links in the shipped theme', () => {
         [`<SoLink link={${'{'.repeat(50000)}`]
       ])
         itemLinkPairs(code(lines), 'ways');
+      // So do click handlers: one with a very long name in it, and very many of them.
+      const click = (name: string) => `<SoLink link={way.link} onclick={${name}}>x</SoLink>`;
+      itemLinkPairs(code([`<script>function chose() { ${'a'.repeat(78_000)} }</script>${click('chose')}`]), 'ways');
+      itemLinkPairs(code([Array.from({ length: 1500 }, (_, i) => click(`go${i}`)).join('')]), 'ways');
     });
     expect(spent).toBeLessThan(300);
   });
