@@ -141,8 +141,8 @@ describe('a refused edit’s notice', () => {
     const owner = { kind: 'page' as const, id: session!.state.site.homePageId };
     await store.applyOps(
       [
-        { type: 'node.rename', owner, nodeId: first.id, name: 'Fees' },
-        { type: 'node.setContent', owner, nodeId: first.id, field: 'anchor', value: 'fees' }
+        { type: 'node.setContent', owner, nodeId: first.id, field: 'anchor', value: 'fees' },
+        { type: 'node.rename', owner, nodeId: first.id, name: 'Fees' }
       ],
       'Set link'
     );
@@ -169,7 +169,9 @@ describe('a refused edit’s notice', () => {
     await open(applyOperations(put.state, [bind('first')]).state);
     const text = (value: string) => typed([{ type: 'node.setContent', owner, nodeId, field: 'text', value }]);
     await text('');
-    expect(errors()).toHaveLength(1);
+    await text('Start');
+    expect(errors()).toEqual([]);
+    await text('');
     await store.applyOps([bind('second')], 'Bind');
     await text('Fees');
     expect(session!.state.components[definitionId].properties.second.default).toBe('Fees');

@@ -65,7 +65,8 @@ import {
   type OwnerRef,
   type ProjectState,
   type StyleScope,
-  type StyleState
+  type StyleState,
+  isBinding
 } from '@shared/types';
 import { VIEWPORT_PRESETS, scopeForWidth, type ViewportPreset } from '@shared/styles';
 import type { SampleContactKind } from '@shared/sample-contact';
@@ -668,7 +669,7 @@ function toastRefusal(text: string, field: string, seq: number): void {
  */
 function retireRefusals(opening: string, operations: EditOperation[], seq: number): void {
   const toasts = getState().toasts;
-  const fields = new Set([operations, ...operations.map((op) => [op])].map((ops) => fieldOf(opening, ops)));
+  const fields = new Set([operations, ...operations.map((op) => [op])].map((ops) => refusalFieldOf(opening, ops)));
   const older = (t: Toast) => Object.entries(t.refused ?? {}).some(([f, at]) => fields.has(f) && at < seq);
   if (!toasts.some(older)) return;
   setState({
@@ -685,16 +686,21 @@ const refusesValue = (error: ApplyResult['error']) => error?.code === 'INVALID_A
 
 /**
  * Whether a typed batch writes one field a later save of it answers for. A gesture's key leaves out what it chose, and
- * data attributes are several values typed apart under one key (see editSignature), and a definition's layer writes
- * whichever property it is bound to, which its key doesn't name.
+ * data attributes are several values typed apart under one key (see editSignature).
  */
 const isOneField = (base: ProjectSnapshot, operations: EditOperation[]) =>
-  readFields(base.state, operations) !== null &&
-  !operations.some(
-    (op) =>
-      (op.type === 'node.setContent' && op.owner.kind === 'component' && op.field !== 'anchor') ||
-      ('field' in op && op.field === 'dataAttributes')
+  readFields(base.state, operations) !== null && !operations.some((op) => 'field' in op && op.field === 'dataAttributes');
+
+/** The field a refusal is about. A definition's layer writes the property it is bound to, which fieldOf leaves out. */
+const refusalFieldOf = (opening: string, operations: EditOperation[]) => {
+  const components = getState().snapshot?.state.components;
+  const bound = operations.map((op) =>
+    op.type === 'node.setContent' && op.owner.kind === 'component'
+      ? Object.values(components?.[op.owner.id]?.tree?.nodes[op.nodeId] ?? {}).filter(isBinding)
+      : null
   );
+  return `${fieldOf(opening, operations)}\n${JSON.stringify(bound)}`;
+};
 
 /** One committed change, in the opening of the project it was made in (see `undoAction`). */
 export interface UndoTarget {
@@ -3987,7 +3993,8 @@ export async function commitOps(
         if (r.error?.code === 'STALE_REVISION') toastHere(message, at);
         // Named, since it stays until dismissed: once the field has moved on, it still says which edit it was (#5819).
         else if (copy) toast(refusedEditText(label, message), 'error', copy);
-        else if (refusesValue(r.error) && typed?.base && isOneField(typed.base, operations)) toastRefusal(message, field, typed.seq);
+        else if (refusesValue(r.error) && typed?.base && isOneField(typed.base, operations))
+          toastRefusal(message, refusalFieldOf(workspaceKey, operations), typed.seq);
         else toast(message, 'error');
       }
       // Not written to the project's folder: what was typed is kept, to copy (or try again), never only put back. One
@@ -4522,6 +4529,7 @@ export function retryUnfinishedSave(): Promise<RetrySaveResult> {
 }
 
 async function retryNow(opening: string): Promise<RetrySaveResult> {
+  const asked = ++commitSeq;
   const r: RetrySaveResult = await api.project.retrySave(opening).catch((e: unknown) => ({ ok: false as const, message: errorText(e) }));
   if (!r.ok) return r;
   const snap = await api.project.snapshot().catch(() => null);
@@ -4540,7 +4548,7 @@ async function retryNow(opening: string): Promise<RetrySaveResult> {
           : [{ ...h, save: 'failed' as const, note: 'Not saved yet: saving can go on again now, so this edit can be saved again.' }]
     )
   });
-  for (const h of finished) retireRefusals(opening, h.operations, h.seq);
+  for (const h of finished) retireRefusals(opening, h.operations, asked);
   for (const note of r.notes) toast(note);
   return r;
 }
