@@ -71,6 +71,9 @@ export const UNSETTLED =
 export const HISTORY_UNREADABLE =
   'History could not be read as the project opened, so earlier steps can’t be undone for now. It was left as it is: open the project again once it can be read to get them back. Changes you make until then can be undone only until the project closes.';
 
+export const HISTORY_BEHIND =
+  'History opened as an earlier list than the one last saved, perhaps while a sync catches up, so its latest steps can’t be undone for now. It was left as it is: open the project again once the sync has finished to get them back. Changes you make until then can be undone only until the project closes.';
+
 export const LOCK_UNCHECKED = 'The project lock could not be checked, so nothing was changed. Try again.';
 
 /** A page's document path, capturing the page ID. */

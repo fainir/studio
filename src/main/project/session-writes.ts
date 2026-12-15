@@ -310,6 +310,8 @@ export interface WritesHost {
   storeBlobs: (blobs: Map<string, string>) => Promise<void>;
   /** History's file could not be read as the project opened (#6424): a change never writes it. */
   readonly historyUnread: boolean;
+  /** The revision History's file was written at as the session last read or wrote it (#6532). */
+  listedRevision: number;
   sweepSoon: () => void;
   unloadedEdit: (skip: Set<string>) => Promise<string | null>;
   unsettled: boolean;
@@ -786,6 +788,7 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
         ...(listed ? [] : [{ path: session.local('state.json'), data: toJson({ revision: session.revision }) }])
       ]);
       session.savedRevision = session.revision;
+      if (listed) session.listedRevision = session.revision;
       if (!journaled) announce();
     } finally {
       await Promise.all(staged.map((f) => f.discard()));

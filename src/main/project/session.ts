@@ -119,6 +119,7 @@ import {
   absentFiles,
   expectedDocuments,
   isRecordedNote,
+  historyBehind,
   isRecordedPath,
   MISSING_AT_OPEN,
   missingNote,
@@ -161,6 +162,7 @@ import {
   DiskConflictError,
   foreignJournal,
   GuardRefusal,
+  HISTORY_BEHIND,
   HISTORY_UNREADABLE,
   historyRevision,
   LOCAL_DIR,
@@ -917,6 +919,10 @@ export class ProjectSession extends EventEmitter {
    * project is opened again with the file readable.
    */
   private historyUnread = false;
+  /** History's file was read as an earlier list than the one last saved (#6532): held as historyUnread is, and said so. */
+  private historyBehind = false;
+  /** The revision History's file was written at as this session last read or wrote it (HistoryFile.revision, #6532). */
+  private listedRevision = 0;
   /**
    * The versions in History's store as the project opened with no History file (#6424): any of them may be a step of a
    * list moved away just then, so none is collected while the project stays open, nor any file its steps may name.
@@ -1305,6 +1311,13 @@ export class ProjectSession extends EventEmitter {
     s.historyUnread = listed === false;
     if (s.historyUnread) s.openNotes.push(HISTORY_UNREADABLE);
     else if (listed === null) s.storedUnlisted = await storedVersions(s.local('history', 'blobs'));
+    // An earlier list than the one the documents were last recorded after (#6532), read before a sync caught up: held
+    // as one that could not be read is, so nothing only its later steps name is collected and it is never written over.
+    // The record that tells it is left as it is too, so the next opening that reads the earlier list tells it again.
+    else if (await listBehind(listed, s.local(SAVED_DOCUMENTS_FILE))) {
+      s.historyUnread = s.historyBehind = true;
+      s.openNotes.push(HISTORY_BEHIND);
+    }
     // A document saved before that is gone from the folder now is held as last saved before the documents are read, so
     // it is read as the project's and its absence never passes for a change (#6376).
     const missing = await s.holdMissingDocuments(historyText);
@@ -1356,6 +1369,7 @@ export class ProjectSession extends EventEmitter {
     const loading = perf.span('session.open.localState');
     const historyFile = historyText ? (JSON.parse(historyText) as HistoryFile) : null;
     s.history = usableHistory(historyFile);
+    s.listedRevision = historyRevision(historyFile);
     // Before the first sweep, which collects what no saved version names.
     await s.versions.load();
     await s.recoverRestore();
@@ -1487,7 +1501,7 @@ export class ProjectSession extends EventEmitter {
     const lost = [...this.lostDocs].filter(([path]) => !existsSync(join(this.dir, path)) && !hashes.has(path));
     this.lostDocs = new Map(lost);
     const cli = (await readCliJournal(this.dir).catch(() => null))?.lastTransactionId ?? null;
-    const record = savedDocumentsOf(new Map([...hashes, ...lost]), this.history, this.revision, cli);
+    const record = savedDocumentsOf(new Map([...hashes, ...lost]), this.history, this.revision, this.listedRevision, cli);
     await atomicWrite(this.local(SAVED_DOCUMENTS_FILE), JSON.stringify(record));
   }
 
@@ -2165,9 +2179,8 @@ export class ProjectSession extends EventEmitter {
           );
         const pin = themePinProblem(read.state);
         if (pin) throw new Error(pin);
-        const historyFile = await readPresent(this.local('history', 'history.json')).then((t) =>
-          t ? (JSON.parse(t) as HistoryFile) : null
-        );
+        const listText = await readPresent(this.local('history', 'history.json'));
+        const historyFile = listText ? (JSON.parse(listText) as HistoryFile) : null;
         const history = usableHistory(historyFile);
         const local = await readPresent(this.local('state.json'));
         const recorded: unknown = local ? JSON.parse(local).revision : 0;
@@ -2187,10 +2200,11 @@ export class ProjectSession extends EventEmitter {
         this.state = shareUnchanged(this.state, this.docs, read.state, nextDocs);
         this.docs = nextDocs;
         this.history = history;
-        // Read whole now, History is the session's to write again (#6424).
-        if (Array.isArray(historyFile?.entries) && this.historyUnread) {
-          this.historyUnread = false;
-          this.openNotes = this.openNotes.filter((n) => n !== HISTORY_UNREADABLE);
+        this.listedRevision = historyRevision(historyFile);
+        // Read whole now, and no earlier than the list last saved, History is the session's to write again (#6424, #6532).
+        if (Array.isArray(historyFile?.entries) && this.historyUnread && !(await listBehind(listText!, this.local(SAVED_DOCUMENTS_FILE)))) {
+          this.historyUnread = this.historyBehind = false;
+          this.openNotes = this.openNotes.filter((n) => n !== HISTORY_UNREADABLE && n !== HISTORY_BEHIND);
         }
         this.revision = revision;
         // What the files the website's are generated into say is this app's, as a reopen reads it: a claim made only
@@ -4591,6 +4605,8 @@ type SessionSees = {
   history: ProjectSession['history'];
   historyByteLimit: ProjectSession['historyByteLimit'];
   historyUnread: ProjectSession['historyUnread'];
+  historyBehind: ProjectSession['historyBehind'];
+  listedRevision: ProjectSession['listedRevision'];
   holdConflict: ProjectSession['holdConflict'];
   holdDeletedCode: ProjectSession['holdDeletedCode'];
   iconsAsked: ProjectSession['iconsAsked'];
@@ -4814,6 +4830,20 @@ async function readHistoryFile(path: string): Promise<string | null | false> {
   } catch (e) {
     return (e as NodeJS.ErrnoException).code === 'ENOENT' ? null : false;
   }
+}
+
+/**
+ * Whether History's file `text`, as read, is an earlier list than the one the record of the documents as saved at
+ * `recordPath` was written after (#6532, saved-documents.ts historyBehind). A record that can't be read tells nothing.
+ */
+async function listBehind(text: string, recordPath: string): Promise<boolean> {
+  let file: HistoryFile | null;
+  try {
+    file = JSON.parse(text) as HistoryFile;
+  } catch {
+    return false;
+  }
+  return historyBehind(readSavedDocuments(await readIfExists(recordPath).catch(() => null)), historyRevision(file));
 }
 
 /** The hashes of the versions History's store holds. */

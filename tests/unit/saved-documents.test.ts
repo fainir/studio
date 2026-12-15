@@ -20,6 +20,7 @@ import { ProjectSession } from '../../src/main/project/session';
 import {
   absentFiles,
   expectedDocuments,
+  historyBehind,
   isRecordedPath,
   MISSING_AT_OPEN,
   missingNote,
@@ -54,6 +55,7 @@ function entry(id: string, revision: number, docs: HistoryEntry['docs']): Histor
 const history = (entries: HistoryEntry[], cursor = entries.length): HistoryFile => ({ schemaVersion: 1, entries, cursor });
 const record = (over: Partial<SavedDocuments> = {}): SavedDocuments => ({
   revision: 10,
+  listed: 10,
   applied: [],
   cli: null,
   docs: { [PAGE]: h('a'), [POST]: h('b') },
@@ -172,6 +174,15 @@ describe('what the project last saved', () => {
     );
   });
 
+  it('tells a list written before the one the record was written after (#6532)', () => {
+    expect(historyBehind(record({ listed: 12 }), 11)).toBe(true);
+    // The list the record was written after, or one written since (a crash before the record caught up).
+    expect(historyBehind(record({ listed: 12 }), 12)).toBe(false);
+    expect(historyBehind(record({ listed: 12 }), 13)).toBe(false);
+    // With no record, nothing tells.
+    expect(historyBehind(null, 0)).toBe(false);
+  });
+
   it('reads only a record this app wrote', () => {
     expect(readSavedDocuments(JSON.stringify(record()))).toEqual(record());
     for (const bad of [
@@ -180,6 +191,8 @@ describe('what the project last saved', () => {
       '{',
       '[]',
       JSON.stringify({ ...record(), revision: -1 }),
+      JSON.stringify({ ...record(), listed: undefined }),
+      JSON.stringify({ ...record(), listed: 1.5 }),
       JSON.stringify({ ...record(), applied: [1] }),
       JSON.stringify({ ...record(), cli: 3 }),
       JSON.stringify({ ...record(), docs: { [PAGE]: 'short' } }),
