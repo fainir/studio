@@ -98,6 +98,8 @@ function calls(text: string, ...wanted: [name: string, args: unknown][]): ModelE
 
 const BUSINESS = { themeId: 'foundation', kitId: 'business', rationale: 'A clear business site with services and contact pages.' };
 const STUDIO = { themeId: 'foundation', kitId: 'studio', rationale: 'A portfolio for the work itself.' };
+// Fewer than three designs are recommended only with why (#5340): the fixtures here recommend one or two.
+const FEWER = 'No more fit.';
 
 /** A runtime the test drives, standing in for the process #128 starts. */
 function fakeRuntime(adapter: AgentModelAdapter, state: BundledModelState) {
@@ -256,7 +258,7 @@ describe('a startup chat run', () => {
       run: async () => ({ ok: true, content: { details: 'a'.repeat(30000) } })
     };
     const adapter = new FakeAdapter(
-      [calls('', ['recommend_designs', { designs: [BUSINESS] }]), calls('', ['read_specs', {}]), said('Too large.')],
+      [calls('', ['recommend_designs', { designs: [BUSINESS], fewer: FEWER }]), calls('', ['read_specs', {}]), said('Too large.')],
       { contextWindowTokens: 6000 }
     );
     const h = harness({ configured: adapter, tools: [specs] });
@@ -340,7 +342,7 @@ describe('a startup chat run', () => {
     const adapter = new FakeAdapter([
       calls('Let me look.', ['search_designs', { query: 'business' }]),
       calls('', ['read_design', { themeId: 'foundation', kitId: 'business' }]),
-      calls('', ['recommend_designs', { designs: [BUSINESS] }]),
+      calls('', ['recommend_designs', { designs: [BUSINESS], fewer: FEWER }]),
       said('Business fits a plumbing company: it has services and contact pages.')
     ]);
     const h = harness({ configured: adapter });
@@ -405,7 +407,7 @@ describe('a startup chat run', () => {
 
   it('sends the answered exchanges again, with the designs each recommended by ID, so a follow-up can name one', async () => {
     const adapter = new FakeAdapter([
-      calls('', ['recommend_designs', { designs: [BUSINESS, STUDIO] }]),
+      calls('', ['recommend_designs', { designs: [BUSINESS, STUDIO], fewer: FEWER }]),
       said('Business or Studio.'),
       said('Studio, then.')
     ]);
@@ -430,10 +432,10 @@ describe('a startup chat run', () => {
   it('answers with the brief its last recommendation gave, which a later one without a brief takes away', async () => {
     const brief = { purpose: 'A plumbing company in Durban', visitorGoal: 'Book a call-out' };
     const adapter = new FakeAdapter([
-      calls('', ['recommend_designs', { designs: [BUSINESS], brief }]),
+      calls('', ['recommend_designs', { designs: [BUSINESS], fewer: FEWER, brief }]),
       said('Business fits.'),
-      calls('', ['recommend_designs', { designs: [BUSINESS, STUDIO], brief: { ...brief, audience: 'Homeowners' } }]),
-      calls('', ['recommend_designs', { designs: [STUDIO] }]),
+      calls('', ['recommend_designs', { designs: [BUSINESS, STUDIO], fewer: FEWER, brief: { ...brief, audience: 'Homeowners' } }]),
+      calls('', ['recommend_designs', { designs: [STUDIO], fewer: FEWER }]),
       said('Studio, then.'),
       said('Nothing else fits.')
     ]);
@@ -770,7 +772,7 @@ describe('a startup chat run', () => {
 
   it('answers with the designs already recommended when it runs out of steps, rather than losing them', async () => {
     const adapter = new FakeAdapter([
-      calls('', ['recommend_designs', { designs: [BUSINESS] }]),
+      calls('', ['recommend_designs', { designs: [BUSINESS], fewer: FEWER }]),
       ...Array.from({ length: MAX_MODEL_STEPS }, () => calls('Still looking.', ['search_designs', { query: 'shop' }]))
     ]);
     const h = harness({ configured: adapter });
@@ -787,7 +789,7 @@ describe('a startup chat run', () => {
       { id: 'same', name: 'search_designs', arguments: '{}' }
     ];
     const broken = new FakeAdapter([
-      calls('', ['recommend_designs', { designs: [BUSINESS] }]),
+      calls('', ['recommend_designs', { designs: [BUSINESS], fewer: FEWER }]),
       ...Array.from({ length: MAX_MODEL_STEPS - 2 }, () => calls('', ['search_designs', { query: 'shop' }])),
       [{ type: 'done', stopReason: 'tool_use', text: 'Odd.', toolCalls: twice }]
     ]);
@@ -1324,7 +1326,7 @@ describe('ending a startup chat run', () => {
       async function* () {
         yield { type: 'text', delta: 'Thinking' } as ModelEvent;
         await gate;
-        yield* calls('', ['recommend_designs', { designs: [BUSINESS] }]);
+        yield* calls('', ['recommend_designs', { designs: [BUSINESS], fewer: FEWER }]);
       },
       said('Business.')
     ]);
@@ -1364,9 +1366,9 @@ describe('ending a startup chat run', () => {
     };
     const adapter = new FakeAdapter([
       said('Earlier.'),
-      calls('', ['recommend_designs', { designs: [STUDIO] }], ['slow_look', {}]),
+      calls('', ['recommend_designs', { designs: [STUDIO], fewer: FEWER }], ['slow_look', {}]),
       said('A: Studio.'),
-      calls('', ['recommend_designs', { designs: [BUSINESS] }]),
+      calls('', ['recommend_designs', { designs: [BUSINESS], fewer: FEWER }]),
       said('B: Business.')
     ]);
     const h = harness({ configured: adapter, tools: [slowTool] });

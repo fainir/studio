@@ -288,10 +288,7 @@
     border-radius: var(--r-md);
   }
   /* The others in a carousel show their picture only: their words come in as they come into view, and a press on them
-     brings them there. */
-  .is-carousel .finder-rec:not(.is-current) {
-    cursor: pointer;
-  }
+     brings them there (with the arrow: the hand is a link's alone, primitives.css). */
   .is-carousel .finder-rec > .finder-rec-copy {
     transition: opacity 180ms ease-out;
   }
@@ -305,10 +302,6 @@
      radius its own, and the whole of it the pointer's way to Preview. */
   .finder-rec > .finder-rec-cover {
     flex: none;
-    cursor: pointer;
-  }
-  .finder-rec > .finder-rec-cover:disabled {
-    cursor: default;
   }
   .finder-rec > .finder-rec-cover > :is(.starter-art, .kit-cover-card) {
     width: 100%;
