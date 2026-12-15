@@ -2,7 +2,7 @@
  * The properties of a component's design that nothing in it shows any more (#6508): what Same everywhere leaves behind
  * when it fixes the last text, link, picture, icon or tag that showed one. Each placement's value stays stored, and
  * shows again once the design shows the property again. Until then a placement's Content leaves the field out
- * (shared/hidden-fields.ts), and nothing asks for a value there.
+ * (placementHiddenProps), and nothing asks for a value there.
  *
  * Only managed designs are read: what a code component does with its properties is its code's to say. And only the
  * content and choices an element of a design shows through a binding: a yes/no, a number, a list or a site style can
@@ -10,6 +10,7 @@
  */
 import { isEmbedContract } from '@shared/embed';
 import { ENTRY_QUERY_PROPS, listsEntries } from '@shared/entry-feed';
+import { contentHiddenProps } from '@shared/hidden-fields';
 import { ruleReaders } from '@shared/prop-rules';
 import type { ComponentDefinition, ProjectState, PropSchema } from '@shared/types';
 import { bindingSites } from './schema';
@@ -66,3 +67,9 @@ export function unusedProps(
   known.set(def.id, out);
   return out;
 }
+
+/** Every property a placement's Content leaves out: what its own settings leave idle, and what its design does not show. */
+export const placementHiddenProps = (...[state, def, ...rest]: Parameters<typeof contentHiddenProps>): string[] => [
+  ...contentHiddenProps(state, def, ...rest),
+  ...unusedProps(state, def)
+];

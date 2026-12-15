@@ -6,11 +6,10 @@ import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { locateField } from '@engine/locate';
 import { madeRequiredBy, requiredProblems } from '@engine/required';
-import { unusedProps } from '@engine/unused-props';
+import { placementHiddenProps, unusedProps } from '@engine/unused-props';
 import { generateProject } from '@generator/index';
 import { applyOperations } from '@pipeline/apply';
 import { blocksSaving, introducedDiagnostics, validateState } from '@pipeline/validate';
-import { contentHiddenProps } from '@shared/hidden-fields';
 import type { EditOperation } from '@shared/ops';
 import type { ComponentDefinition, InstanceNode, ProjectState } from '@shared/types';
 import { bindExistingOp, bindNewProperty, placementsMissing, setRequiredOp, unbindOp } from '../../src/renderer/src/lib/component-contract';
@@ -38,7 +37,7 @@ function pair() {
   s = run(s, set(first, 'text', 'Join the waiting list.'), set(second, 'text', 'Ask at the desk.'), set(first, 'text2', 'Bring boots.'));
   const def = (st: ProjectState): ComponentDefinition => st.components[defId];
   const node = (st: ProjectState, id = first) => st.pages[owner.id].nodes[id] as InstanceNode;
-  const hidden = (st: ProjectState, id = first) => contentHiddenProps(st, def(st), node(st, id).props, node(st, id).variants);
+  const hidden = (st: ProjectState, id = first) => placementHiddenProps(st, def(st), node(st, id).props, node(st, id).variants);
   const para = (st: ProjectState, prop: string) =>
     Object.values(def(st).tree!.nodes).find((n) => n.kind === 'text' && (n.text as { $prop?: string }).$prop === prop)!.id;
   const locate = (st: ProjectState, prop: string) => locateField(st, { owner, nodeId: first, prop });
