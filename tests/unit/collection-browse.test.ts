@@ -696,6 +696,8 @@ describe('the matching code', () => {
     expect(h.sharedUnavailable(controls, '?browse.field.price.min=lots&browse.field.garden=maybe')).toBe(false);
     expect(h.sharedUnavailable(controls, '?browse.terms.region=&browse.terms.region=%20&browse.field.motive.min=lots')).toBe(false);
     expect(h.sharedUnavailable(controls, '?browse.field.motive.min=3')).toBe(true);
+    // A choice field's empty option is one a link can name: no longer offered, it is said.
+    expect(h.sharedUnavailable(controls, '?browse.field.status=')).toBe(true);
     // A term that takes an old ID takes it from the term that had it: deleted later, its links name no other term.
     const retaken = run(reused, {
       type: 'collection.removeTerm',
@@ -708,6 +710,9 @@ describe('the matching code', () => {
       view: { ...none, choices: { 'field.status': ['sale'] }, sort: 'field.price:asc' },
       unavailable: true
     });
+    // So does one renamed to it.
+    const taken = rename(once, 'south', 'North', 'north');
+    expect(taken.collections.homes.settings.taxonomies.region.terms['northern-shore']).toEqual({ label: 'Northern Shore' });
     // An old ID two terms claim (a file edited by hand) names neither, and one that is no term ID is none.
     const claimed = structuredClone(once);
     const region = claimed.collections.homes.settings.taxonomies.region.terms;

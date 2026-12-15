@@ -555,8 +555,8 @@ function readShared(controls, search) {
 			const now = (v) => (has(v) ? v : f.renamed && Object.prototype.hasOwnProperty.call(f.renamed, v) && has(f.renamed[v]) ? f.renamed[v] : null);
 			const asked = params.getAll(SHARED + f.key);
 			const picked = asked.map(now);
-			// A blank one asks for nothing, unless it is an option (an empty one a choice field offers).
-			if (asked.some((v, i) => picked[i] === null && v.trim())) unavailable = true;
+			// A blank term asks for nothing (no term's ID is blank); a choice field's empty option is one it may offer.
+			if (asked.some((v, i) => picked[i] === null && (v.trim() || !f.key.startsWith('terms.')))) unavailable = true;
 			const values = f.options.map((o) => o.value).filter((v) => picked.includes(v));
 			if (values.length) criteria.choices[f.key] = values;
 		} else if (f.kind === 'yesno') {
@@ -863,7 +863,8 @@ export const BROWSE_SVELTE = String.raw`<script>
 			({ query, choices, yesno, min, max, sort } = saved.criteria);
 			settle();
 			more_pages = saved.morePages;
-			unavailable = false;
+			// What the address it comes back to names, as a reload of a shared link still names it.
+			unavailable = !!address && sharedUnavailable(controls, location.search);
 		}
 	}));
 
