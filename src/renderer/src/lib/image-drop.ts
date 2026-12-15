@@ -257,7 +257,11 @@ function assetIdsIn(value: unknown, out: string[] = []): string[] {
  */
 export function blockedWhy(state: ProjectState, at: PointedAt): string {
   const src = at.picture?.src ?? '';
-  const holders = collectionsShownAt(state, at.chain).flatMap((collection) =>
+  // A picture the section holds itself is not named for an entry that happens to hold the same file.
+  const ctx = at.chain[0] && parseCtx(at.chain[0].ctx);
+  const node = ctx ? resolveRef(state, { owner: ctx.owner, instancePath: ctx.path, nodeId: at.chain[0].node }).node : undefined;
+  const mine = node?.kind === 'instance' && assetIdsIn(node.props).some((id) => assetFiles(state, id).some((f) => showsFile(src, f)));
+  const holders = (mine ? [] : collectionsShownAt(state, at.chain)).flatMap((collection) =>
     Object.values(collection.entries)
       // A draft is not on the page, and a featured image is named by its ID alone.
       .filter(

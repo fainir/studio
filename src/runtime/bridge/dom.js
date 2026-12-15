@@ -288,16 +288,23 @@ export function pictureAround(el) {
   return el.closest('.so-img-frame') || el.closest('.so-img, img, picture');
 }
 /**
- * The picture under a point where what is there was hit outside its own box: a card's title link stretched over the
- * whole card by its pseudo-element. Only a picture inside what it is stretched to (its offset parent) counts.
+ * The picture under a point where what is there was hit through something laid over it: a card's title link stretched
+ * over the whole card by its pseudo-element, or an empty overlay. Only a picture inside what that is positioned in (its
+ * offset parent) counts, and nothing behind an opaque fill. Read through the prototypes: a form's controls can be named
+ * like any of these.
  */
 export function pictureUnder(hit, x, y) {
-  for (const r of hit.getClientRects()) if (x >= r.left && x < r.right && y >= r.top && y < r.bottom) return null;
-  const card = hit.offsetParent;
+  if (!(hit instanceof HTMLElement)) return null;
+  const within = (r) => x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+  const text = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent').get;
+  if (Array.prototype.some.call(Element.prototype.getClientRects.call(hit), within) && text.call(hit).trim()) return null;
+  const card = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetParent').get.call(hit);
   if (!card) return null;
+  const holds = (outer, el) => Node.prototype.contains.call(outer, el);
   for (const el of document.elementsFromPoint(x, y)) {
-    const pic = card.contains(el) ? pictureAround(el) : null;
-    if (pic && card.contains(pic)) return pic;
+    const pic = holds(card, el) ? pictureAround(el) : null;
+    if (pic && holds(card, pic)) return pic;
+    if (!holds(el, hit) && !/rgba|\/|transparent/.test(getComputedStyle(el).backgroundColor)) return null;
   }
   return null;
 }

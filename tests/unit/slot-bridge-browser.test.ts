@@ -178,5 +178,13 @@ describe.skipIf(!browserInstalled)('a placement’s empty slots in the preview (
     expect(await pointed('card-1', await boxOf('card-picture'))).toEqual({ src: '/story.png', node: 'story' });
     // Off the picture, the stretched link is over no picture.
     expect(await pointed('card-2', await boxOf('card-text'))).toMatchObject({ src: null });
+    // An empty overlay with a box of its own is over the picture too; an opaque fill over it hides it.
+    await frame.evaluate(`document.querySelector('.card a').style.cssText = 'position:absolute;inset:0'`);
+    await frame.evaluate(`document.querySelector('.card a').textContent = ''`);
+    expect(await pointed('card-3', await boxOf('card-picture'))).toEqual({ src: '/story.png', node: 'story' });
+    await frame.evaluate(
+      `document.querySelector('.card a').insertAdjacentHTML('beforebegin', '<div style="position:absolute;inset:0;background:#fff"></div>')`
+    );
+    expect(await pointed('card-4', await boxOf('card-picture'))).toMatchObject({ src: null });
   });
 });

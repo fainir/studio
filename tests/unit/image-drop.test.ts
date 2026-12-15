@@ -1074,6 +1074,12 @@ describe('an entry’s picture (#6427)', () => {
     expect(resolveImageDrop(state, targets, { chain: at, picture: null })).toBeNull();
   });
 
+  it('names no entry for a picture the section holds itself, though an entry holds the same file', () => {
+    const { state, owner, at } = team();
+    (state.pages[owner.id].nodes[at[0].node] as InstanceNode).props.backdrop = { assetId: nook.id, alt: '' };
+    expect(blockedWhy(state, { chain: at, picture: { src: '/assets/img_nook.png', own: false } })).toMatch(/can’t be replaced/);
+  });
+
   it('names no entry for a picture none holds', () => {
     const { state, at } = team();
     expect(blockedWhy(state, { chain: at, picture: { src: '/assets/img_studio.png', own: false } })).toBe(

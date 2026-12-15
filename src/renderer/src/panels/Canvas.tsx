@@ -4833,6 +4833,8 @@ export function Canvas() {
       setDragging(false);
       setImageDrop(null);
       if (!commit || !over || getState().snapshot?.workspaceKey !== opening) return;
+      // A release on a picture that takes nothing says why, whatever the drag showed before it.
+      if (aim.kind === 'none' && aim.why) return void toast(`${word} wasn’t placed. ${aim.why}.`, 'info');
       const at = aim.kind === 'insert' ? aim.aim.at : null;
       // What is at the release point is not what the drag showed there as it was let go (the pointer outran the page's
       // answers, or the page moved under it): neither is done. Nothing shown yet promised nothing, so it is done.
@@ -4845,7 +4847,6 @@ export function Canvas() {
       if (aim.kind === 'image') void dropAsset(drag.assetId, aim.target, revision);
       else if (at) void dropAssetAt(drag.assetId, at, revision);
       else if (aim.kind === 'insert' && aim.aim.refused) toast(`${word} wasn’t placed: ${aim.aim.refused}`, 'info');
-      else if (aim.kind === 'none' && aim.why) toast(`${word} wasn’t placed. ${aim.why}.`, 'info');
     };
     const mine = (ev: PointerEvent) => ev.pointerId === start.pointerId;
     const move = (ev: PointerEvent) => {
