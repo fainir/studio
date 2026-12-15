@@ -284,3 +284,94 @@ describe('kept drafts on this computer', () => {
     });
   });
 });
+
+describe('kept drafts of a project whose folder moved (#6531)', () => {
+  const moved: KeptProject = { dir: '/projects/delivered/acme', projectId: 'p_1' };
+
+  it('follow it to its new folder, where a store opened again finds them, and leave nothing in the old one', async () => {
+    await new KeptDraftStore(root).put(project, draft('heading', 3, 'Reef trip 578 — 日本語 🌊'));
+    const store = new KeptDraftStore(root);
+    expect(await store.move(project, moved)).toEqual({ moved: ['heading'], behind: false });
+    expect(await texts(store, moved)).toEqual(['heading:Reef trip 578 — 日本語 🌊']);
+    expect(await texts(store)).toEqual([]);
+    await store.settled();
+    expect(readdirSync(root)).toEqual([`${keptDraftsKey(moved)}.json`]);
+    expect(await texts(new KeptDraftStore(root), moved)).toEqual(['heading:Reef trip 578 — 日本語 🌊']);
+    // And back again, as a folder moved back to its old place is.
+    expect(await store.move(moved, project)).toEqual({ moved: ['heading'], behind: false });
+    expect(await texts(new KeptDraftStore(root))).toEqual(['heading:Reef trip 578 — 日本語 🌊']);
+  });
+
+  it('leave a draft the new folder has a version of, or dropped, in each folder as it is, and move the rest', async () => {
+    const store = new KeptDraftStore(root);
+    await store.put(project, draft('heading', 5, 'old place', 1));
+    await store.put(project, draft('intro', 1, 'intro', 2));
+    await store.put(project, draft('footer', 1, 'footer', 3));
+    await store.put(project, draft('aside', 3, 'aside here', 4));
+    await store.put(moved, draft('heading', 3, 'new place', 5));
+    await store.put(moved, draft('aside', 3, 'aside there', 6));
+    await store.drop(moved, 'footer', 1);
+    // Its own version of the heading is older: the newer one left behind is said.
+    expect(await store.move(project, moved)).toEqual({ moved: ['intro'], behind: true });
+    expect(await texts(store, moved)).toEqual(['intro:intro', 'heading:new place', 'aside:aside there']);
+    expect(await texts(store)).toEqual(['heading:old place', 'footer:footer', 'aside:aside here']);
+  });
+
+  it('never move to another project, or when there is nothing to move', async () => {
+    const store = new KeptDraftStore(root);
+    await store.put(project, draft('heading', 1));
+    expect(await store.move(project, { ...moved, projectId: 'p_2' })).toEqual({ moved: [], behind: false });
+    expect(await store.move(project, project)).toEqual({ moved: [], behind: false });
+    expect(await store.move(moved, project)).toEqual({ moved: [], behind: false });
+    expect(await texts(store)).toEqual(['heading:words 1']);
+  });
+
+  it('stay where they were when the new folder’s file cannot be written', async () => {
+    await new KeptDraftStore(root).put(project, draft('heading', 1));
+    const store = new KeptDraftStore(root);
+    const rename = vi.spyOn(fsp, 'rename').mockRejectedValue(Object.assign(new Error('EACCES'), { code: 'EACCES' }));
+    await expect(store.move(project, moved)).rejects.toThrow('EACCES');
+    rename.mockRestore();
+    expect(await texts(store, moved)).toEqual([]);
+    expect(await texts(store)).toEqual(['heading:words 1']);
+    await store.settled();
+    expect(await texts(new KeptDraftStore(root))).toEqual(['heading:words 1']);
+    expect(await texts(new KeptDraftStore(root), moved)).toEqual([]);
+  });
+
+  it('stay only where they were when they cannot be taken out of the old folder’s file', async () => {
+    await new KeptDraftStore(root).put(project, draft('heading', 1));
+    const store = new KeptDraftStore(root);
+    const rm = vi.spyOn(fsp, 'rm').mockRejectedValueOnce(Object.assign(new Error('EBUSY'), { code: 'EBUSY' }));
+    await expect(store.move(project, moved)).rejects.toThrow('EBUSY');
+    rm.mockRestore();
+    await store.settled();
+    expect(await texts(store)).toEqual(['heading:words 1']);
+    expect(await texts(store, moved)).toEqual([]);
+    expect(await texts(new KeptDraftStore(root))).toEqual(['heading:words 1']);
+    expect(await texts(new KeptDraftStore(root), moved)).toEqual([]);
+  });
+
+  it('move back only those named, as a move undone does, leaving the new folder’s own', async () => {
+    const store = new KeptDraftStore(root);
+    await store.put(project, draft('heading', 1, 'moved', 1));
+    await store.put(moved, draft('intro', 1, 'its own', 2));
+    const { moved: ids } = await store.move(project, moved);
+    expect(ids).toEqual(['heading']);
+    // A drop of an older version in the old folder doesn't hold it back.
+    await store.drop(project, 'heading', 0);
+    expect(await store.move(moved, project, ids)).toEqual({ moved: ['heading'], behind: false });
+    expect(await texts(store)).toEqual(['heading:moved']);
+    expect(await texts(store, moved)).toEqual(['intro:its own']);
+  });
+
+  it('move nothing, and push nothing out, when together they would be more than one project keeps', async () => {
+    const store = new KeptDraftStore(root, { drafts: 2, bytes: 1024 });
+    await store.put(project, draft('heading', 1, 'a', 1));
+    await store.put(project, draft('intro', 1, 'b', 2));
+    await store.put(moved, draft('footer', 1, 'c', 3));
+    await expect(store.move(project, moved)).rejects.toThrow();
+    expect(await texts(store)).toEqual(['heading:a', 'intro:b']);
+    expect(await texts(store, moved)).toEqual(['footer:c']);
+  });
+});

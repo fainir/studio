@@ -287,6 +287,53 @@ export class KeptDraftStore {
     await this.write(k).catch(() => undefined);
   }
 
+  /**
+   * The project's drafts kept in its folder `from`, moved with it to `to` (#6531): its own folder, moved or renamed and
+   * found again. Only `ids` when given (a move undone). A draft `to` has a version of, or dropped, stays as it is in each
+   * folder, so neither a move nor its undoing ever loses one; a drop counts up to its own version, as for a put. Resolves
+   * to the IDs moved, and whether one newer than `to` has was left `behind` in `from`. Rejects, with every draft where it
+   * was, when it could not be done: a file that could not be read or written, or more drafts together than one project
+   * keeps (none is ever pushed out by a move).
+   */
+  move(from: KeptProject, to: KeptProject, ids?: readonly string[]): Promise<{ moved: string[]; behind: boolean }> {
+    return this.track(this.moveNow(from, to, ids));
+  }
+
+  private async moveNow(from: KeptProject, to: KeptProject, ids?: readonly string[]): Promise<{ moved: string[]; behind: boolean }> {
+    if (from.projectId !== to.projectId || keptDraftsKey(from) === keptDraftsKey(to)) return { moved: [], behind: false };
+    const a = this.kept(from);
+    const b = this.kept(to);
+    await Promise.all([a.loaded, b.loaded]);
+    if (!a.ready || !b.ready) throw new Error('The kept drafts could not be read.');
+    const named = [...a.drafts.values()].filter((d) => (!ids || ids.includes(d.id)) && (b.dropped.get(d.id) ?? -1) < d.seq);
+    const moving = named.filter((d) => !b.drafts.has(d.id));
+    const behind = named.some((d) => b.drafts.has(d.id) && b.drafts.get(d.id)!.seq < d.seq);
+    if (!moving.length) return { moved: [], behind };
+    if (b.drafts.size + moving.length > this.limits.drafts) throw new Error('Too many drafts to keep together.');
+    for (const d of moving) b.drafts.set(d.id, d);
+    // Out of `to` again, but for a version kept there meanwhile.
+    const unmove = () => moving.forEach((d) => b.drafts.get(d.id) === d && b.drafts.delete(d.id));
+    try {
+      await this.write(b);
+    } catch (e) {
+      unmove();
+      throw e;
+    }
+    // Only what was moved leaves: a version kept in `from` meanwhile stays there.
+    const left = moving.filter((d) => a.drafts.get(d.id) === d);
+    for (const d of left) a.drafts.delete(d.id);
+    try {
+      await this.write(a);
+    } catch (e) {
+      // Still in `from`'s file: kept there alone, so no copy outlives the draft discarded in either folder.
+      for (const d of left) if (!a.drafts.has(d.id)) a.drafts.set(d.id, d);
+      unmove();
+      await this.write(b).catch(() => undefined);
+      throw e;
+    }
+    return { moved: moving.map((d) => d.id), behind };
+  }
+
   /** Resolves once every put and drop asked for so far has finished (closing a project, quitting). */
   async settled(): Promise<void> {
     while (this.ops.size) await Promise.allSettled([...this.ops]);
