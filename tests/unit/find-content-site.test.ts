@@ -265,7 +265,8 @@ describe('the holding page shown in the site’s place (#6501)', () => {
       expect(ms.every((m) => !m.blocked)).toBe(true);
       const { plan, after } = replaced(s, ms, NEW);
       expect(plan.operations).toEqual([{ type: 'site.update', holdingTitle: `Write to ${NEW}`, holdingMessage: `Changes go to\n${NEW}.` }]);
-      expect(plan.changes.map((c) => c.after)).toEqual([`Write to ${NEW}`, `Changes go to\n${NEW}.`]);
+      // The review shows each on one line; the site keeps the message’s line break.
+      expect(plan.changes.map((c) => c.after)).toEqual([`Write to ${NEW}`, `Changes go to ${NEW}.`]);
       expect(after.site.holdingPage).toEqual({ title: `Write to ${NEW}`, message: `Changes go to\n${NEW}.` });
       expect(findContent(after, OLD)).toEqual([]);
     }
