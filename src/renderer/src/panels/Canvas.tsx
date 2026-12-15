@@ -1838,7 +1838,14 @@ export function Canvas() {
     const shown = s.snapshot ? shownView(s.snapshot.state, s.pageId, s.templateMode)?.route : undefined;
     const at = frameAt.current;
     const frame = frameRef.current;
-    if (s.mode === 'preview' && frame && s.frameReady && s.runtime.state === 'ready' && at && !(shown && samePath(addressPath(at), shown))) {
+    if (
+      s.mode === 'preview' &&
+      frame &&
+      s.frameReady &&
+      s.runtime.state === 'ready' &&
+      at &&
+      !(shown && samePath(addressPath(at), shown))
+    ) {
       reloadingFrame(scrollMemory.current, session);
       frame.src = s.runtime.url + at.split('#')[0];
       return;

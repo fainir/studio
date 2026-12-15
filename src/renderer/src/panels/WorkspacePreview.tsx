@@ -235,7 +235,13 @@ export function WorkspacePreview({
       const m = acceptMessage(e, frame.current, origin, session, view.current);
       if (!m) return;
       view.current = viewAfter(m, view.current);
-      const p = m.payload as { path?: unknown; message?: unknown; file?: unknown; view?: unknown; preview?: { mounted?: unknown; error?: unknown } };
+      const p = m.payload as {
+        path?: unknown;
+        message?: unknown;
+        file?: unknown;
+        view?: unknown;
+        preview?: { mounted?: unknown; error?: unknown };
+      };
       if (m.type === 'ready') {
         // Shown as visitors see it.
         postToFrame(frame.current, origin, session, 'mode', { mode: 'preview' }, view.current);
