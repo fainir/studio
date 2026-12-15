@@ -662,15 +662,19 @@ function toastRefusal(text: string, field: string, seq: number): void {
   setState({ toasts: getState().toasts.map((t) => (t.id === id ? { ...t, refused: { ...said?.refused, [field]: seq } } : t)) });
 }
 
-/** Retire what refusals of `field` sent before the save `seq` said. One of a commit made after it stays. */
-function retireRefusals(field: string, seq: number): void {
+/**
+ * Retire what refusals of the fields `operations` write said before the save `seq` of them, each operation's field
+ * too: a batch can save one (a link picker naming a section with no ID). One of a commit made after it stays.
+ */
+function retireRefusals(opening: string, operations: EditOperation[], seq: number): void {
   const toasts = getState().toasts;
-  const older = (t: Toast) => (t.refused?.[field] ?? seq) < seq;
+  const fields = new Set([operations, ...operations.map((op) => [op])].map((ops) => fieldOf(opening, ops)));
+  const older = (t: Toast) => Object.entries(t.refused ?? {}).some(([f, at]) => fields.has(f) && at < seq);
   if (!toasts.some(older)) return;
   setState({
     toasts: toasts.flatMap((t) => {
       if (!older(t)) return [t];
-      const rest = Object.fromEntries(Object.entries(t.refused!).filter(([f]) => f !== field));
+      const rest = Object.fromEntries(Object.entries(t.refused!).filter(([f, at]) => !fields.has(f) || at >= seq));
       return Object.keys(rest).length ? [{ ...t, refused: rest }] : [];
     })
   });
@@ -3841,6 +3845,8 @@ export async function commitOps(
         picks: picksSoFar()
       }
     : null;
+  // This commit's place among the edits (see retireRefusals).
+  const order = typed?.seq ?? ++commitSeq;
   coalesceKey ??= draft?.coalesce;
   if (typed) newestCommit.set(fieldOf(typed.base?.workspaceKey, operations), typed.seq);
   // A tentative edit that cannot be written cleanly waits for the field to be left.
@@ -3993,7 +3999,7 @@ export async function commitOps(
     landed({ ok: true });
     // An edit refused before, made now: nothing of it is left to copy (#5819).
     retireCopyOffers(workspaceKey, operations, asked);
-    if (typed) retireRefusals(field, typed.seq);
+    retireRefusals(workspaceKey, operations, order);
     typed?.saved?.(r.revision);
     return { ...r, workspaceKey };
   } catch (e) {
@@ -4518,6 +4524,7 @@ async function retryNow(opening: string): Promise<RetrySaveResult> {
   // still be saved again from its row, which checks it against the project first.
   const project = snap?.workspaceKey === opening ? snap.state : null;
   const kept = (h: HeldEdit) => h.workspace === opening && h.phase === 'failed' && (h.save === 'unfinished' || h.save === 'blocked');
+  const finished = project ? getState().heldEdits.filter((h) => kept(h) && heldInProject(project, h)) : [];
   setState({
     heldEdits: getState().heldEdits.flatMap((h) =>
       !kept(h)
@@ -4527,6 +4534,7 @@ async function retryNow(opening: string): Promise<RetrySaveResult> {
           : [{ ...h, save: 'failed' as const, note: 'Not saved yet: saving can go on again now, so this edit can be saved again.' }]
     )
   });
+  for (const h of finished) retireRefusals(opening, h.operations, h.seq);
   for (const note of r.notes) toast(note);
   return r;
 }
@@ -4620,6 +4628,7 @@ export async function applyHeld(id: number, opts: { replace?: boolean; stopRunId
       );
     patchHeld(id, { stopping: false, writing: true });
     setState({ pendingSave: getState().pendingSave + 1 });
+    const sent = ++commitSeq;
     const writing = sendEdit(
       { operations: h.operations, expectedRevision: snap.revision },
       { label: h.label, opening: h.workspace },
@@ -4644,7 +4653,7 @@ export async function applyHeld(id: number, opts: { replace?: boolean; stopRunId
         ...outcome('saved'),
         ...landedRename(id, r, shownField(h.operations[0], expected[0]))
       });
-      return retireRefusals(fieldOf(h.workspace, h.operations), h.seq);
+      return retireRefusals(h.workspace, h.operations, sent);
     }
     setState({ pendingSave });
     // The live session's connection let it down (#4650): it waits for the connection again, and one that may have reached
@@ -4734,7 +4743,7 @@ export async function replayOfflineHeld(opening: string, go: () => boolean = () 
     if (heldInProject(snap.state, h)) {
       setState({ heldEdits: removeHeld(id) });
       retireCopyOffers(opening, h.operations, toastMark());
-      retireRefusals(fieldOf(opening, h.operations), h.seq);
+      retireRefusals(opening, h.operations, h.seq);
       continue;
     }
     const check = checkHeld(snap.state, h.operations, h.base);
@@ -4765,6 +4774,7 @@ export async function saveHeldNow(id: number): Promise<void> {
   setState({ pendingSave: getState().pendingSave + 1 });
   // Sent as the author made it, with what its fields held then: main checks it against both versions of the project.
   sendPicksAhead();
+  const sent = ++commitSeq;
   const writing = api.project
     .saveWhileAsking({ operations: held.operations }, { runId, base: held.base, label: held.label, opening: held.workspace })
     .catch((e: unknown) => ({ ok: false as const, revision: 0, error: { code: 'FAILED', message: errorText(e), details: undefined } }));
@@ -4778,7 +4788,7 @@ export async function saveHeldNow(id: number): Promise<void> {
   if (!live()) return setState({ pendingSave });
   if (r.ok) {
     setState({ pendingSave, heldEdits: removeHeld(id), ...landedRename(id, r, shownField(held.operations[0], held.base[0])) });
-    retireRefusals(fieldOf(held.workspace, held.operations), held.seq);
+    retireRefusals(held.workspace, held.operations, sent);
     // Answered while it was saved, the AI is on its way again: only a question still waiting is said to be.
     toast(getState().runSaveable ? 'Your edit is saved. The AI is still waiting for your answer.' : 'Your edit is saved.', 'success');
     return;

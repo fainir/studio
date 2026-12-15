@@ -135,6 +135,20 @@ describe('a refused edit’s notice', () => {
     expect(errors()).toEqual([]);
   });
 
+  it('goes once a batch that is not typed saves that section’s Anchor ID, as a link picker’s does', async () => {
+    const { first, anchor } = await sections();
+    await anchor(first, 'main');
+    const owner = { kind: 'page' as const, id: session!.state.site.homePageId };
+    await store.applyOps(
+      [
+        { type: 'node.rename', owner, nodeId: first.id, name: 'Fees' },
+        { type: 'node.setContent', owner, nodeId: first.id, field: 'anchor', value: 'fees' }
+      ],
+      'Set link'
+    );
+    expect(errors()).toEqual([]);
+  });
+
   it('goes for a post’s address once that address saves, not when its title does', async () => {
     const state = applyOperations(createStarterState('blank', 'Kloof', false), [
       { type: 'collection.create', collectionId: 'posts' },
