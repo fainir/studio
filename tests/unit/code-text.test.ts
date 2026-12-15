@@ -478,10 +478,11 @@ let actions: {
   chromeCodeText: (
     texts: Array<{ ctx: string; node: string; items: string; bind: string; rich: boolean }>
   ) => { desc: Record<string, unknown>; code: CodeTextTarget } | null;
-  holdTextHit: (desc: { ctx: string; node: string; items: string; bind: string } | null) => void;
+  holdTextHit: (desc: { ctx: string; node: string; items: string; bind?: string } | null) => void;
   heldCodeText: (ref: unknown) => { desc: Record<string, unknown>; code: CodeTextTarget } | null;
 };
 let setState: (p: Record<string, unknown>) => void;
+let store: { showLayer: (ref: unknown) => void };
 
 function refresh<T>(r: T): T {
   setState({
@@ -505,7 +506,8 @@ describe('typing over a code component’s marked text', () => {
   beforeEach(async () => {
     vi.stubGlobal('window', { builder: bridge });
     actions = await load('../../src/renderer/src/lib/actions');
-    ({ setState } = await load('../../src/renderer/src/store'));
+    store = await load('../../src/renderer/src/store');
+    ({ setState } = store as unknown as { setState: typeof setState });
     const dir = mkdtempSync(join(tmpdir(), 'so-code-text-'));
     dirs.push(dir);
     const made = services();
@@ -679,6 +681,11 @@ describe('typing over a code component’s marked text', () => {
     // Another selection lets the press go: the section selected again (from Layers, say) begins on its heading (#4948).
     setState({ selection: { ...section, nodeId: 'other' } });
     setState({ selection: section });
+    expect(actions.heldCodeText(section)).toBeNull();
+    // As does the same section picked again in Layers, with no other selection between.
+    actions.holdTextHit(pressed(ids[1]));
+    expect(actions.heldCodeText(section)).toEqual(later);
+    store.showLayer({ ...section });
     expect(actions.heldCodeText(section)).toBeNull();
     // So does a press that lands on no marked text.
     actions.holdTextHit(pressed(ids[0]));

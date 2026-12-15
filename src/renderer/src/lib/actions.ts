@@ -2059,12 +2059,16 @@ export function chromeCodeText(
  */
 let textHit: { key: string; desc: BridgeDesc & { bind: string }; release: () => void } | null = null;
 
-/** Hold `desc`, the marked text a press on the page landed on, for the selection it made (see textHit); null lets go. */
-export function holdTextHit(desc: (BridgeDesc & { bind: string }) | null): void {
+/**
+ * Hold `desc`, the marked text a press on the page landed on, for the selection it made (see textHit); null, or text
+ * no code placement marked, lets go. Let go of too when the selection is shown again from elsewhere (the same section
+ * picked in Layers bumps showSelection).
+ */
+export function holdTextHit(desc: BridgeDesc | null): void {
   textHit?.release();
   textHit = null;
-  const sel = getState().selection;
-  if (!desc || !sel) return;
+  const { selection: sel, showSelection: shown } = getState();
+  if (!desc || typeof desc.bind !== 'string' || !desc.bind || !sel) return;
   const key = refKey(sel);
   const held = {
     key,
@@ -2072,7 +2076,7 @@ export function holdTextHit(desc: (BridgeDesc & { bind: string }) | null): void 
     release: () => unsubscribe()
   };
   const unsubscribe = useStore.subscribe((s) => {
-    if (textHit === held && (!s.selection || refKey(s.selection) !== key)) {
+    if (textHit === held && (!s.selection || refKey(s.selection) !== key || s.showSelection !== shown)) {
       unsubscribe();
       textHit = null;
     }
