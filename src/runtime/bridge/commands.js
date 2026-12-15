@@ -8,6 +8,8 @@ import {
   chainFrom,
   findAll,
   frameAt,
+  pictureAround,
+  pictureUnder,
   pinChain,
   innermost,
   keepTyped,
@@ -554,9 +556,13 @@ export function installCommands() {
             // An embedded frame shown at the point is what is there, as a click on it picks it (frameAt).
             const at = Number.isFinite(x) && Number.isFinite(y) ? document.elementFromPoint(x, y) : null;
             const hit = at ? frameAt(at, x, y) : null;
-            const el = hit ? innermost(hit) : null;
-            // A picture settling in is its frame (SoImage's), which holds still while the image inside it scales.
-            const pic = hit && (hit.closest('.so-img-frame') || hit.closest('.so-img, img, picture'));
+            // What a drag is over: a picture under a card's stretched title link is what is there, its elements included. A
+            // pick and a comment pin keep to what was hit.
+            const asPick = m.payload.parts === true;
+            const under = hit && !asPick && m.payload.pin !== true && !pictureAround(hit) ? pictureUnder(hit, x, y) : null;
+            const target = under || hit;
+            const el = target ? innermost(target) : null;
+            const pic = target && pictureAround(target);
             let picture = null;
             if (pic) {
               const img = pic.tagName === 'IMG' ? pic : pic.querySelector('img');
@@ -577,9 +583,8 @@ export function installCommands() {
             // word under the point, for a double-click to begin its edit on in the canvas.
             // Each element named with which of its copies on the page it is (`nths`, as findAll lists them), so an edit begun
             // in the canvas is of the copy pressed, wherever another copy shows first.
-            const asPick = m.payload.parts === true;
             const els = [];
-            const chain = hit ? chainFrom(hit, asPick, els) : [];
+            const chain = target ? chainFrom(target, asPick, els) : [];
             const word = asPick && hit ? textAt(x, y) : null;
             const bind = asPick && hit ? textBindAt(hit) : null;
             // The copy of the marked text pressed: the innermost one the point is in, where a copy sits inside another.

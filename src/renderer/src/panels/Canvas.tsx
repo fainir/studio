@@ -127,6 +127,7 @@ import { setAssetDropTarget, type AssetDrag } from '../lib/asset-drag';
 import {
   aimKey,
   assetAim,
+  blockedWhy,
   descKey,
   imageDropTargets,
   imageInsertOps,
@@ -4673,28 +4674,34 @@ export function Canvas() {
               : boxOf(hit.target)
             : null;
         aim = assetAim(hit, outline, !!measured && !!lists, () => (lists ? dest.aim(lists, page.x, page.y, page.z) : null));
+        if (hit && 'blocked' in hit) aim = { kind: 'none', why: blockedWhy(st, { chain: pointed.chain, picture }) };
       }
       // Off the page nothing is shown to go anywhere.
       if (!over) seen = { kind: 'pending' };
       else if (aim.kind !== 'pending') seen = aim;
       const ins = aim.kind === 'insert' ? aim.aim : null;
+      // Why the picture under the pointer takes nothing.
+      const why = over && aim.kind === 'none' ? aim.why : undefined;
+      const refused = ins?.refused ?? why ?? null;
       const label = !over
         ? `Drag ${word} onto the page`
-        : aim.kind === 'image'
-          ? aim.target.unfilled
-            ? `Place ${word} as ${aim.target.label}`
-            : `Replace ${aim.target.label} with ${word}`
-          : ins?.refused
-            ? `Can’t place ${word} here`
-            : ins?.where
-              ? `Place ${word} ${whereText(ins.where)}`
-              : aim.kind === 'pending'
-                ? `Place ${word} on the page`
-                : `Point at an image or between content to put ${word} there`;
+        : why
+          ? why
+          : aim.kind === 'image'
+            ? aim.target.unfilled
+              ? `Place ${word} as ${aim.target.label}`
+              : `Replace ${aim.target.label} with ${word}`
+            : ins?.refused
+              ? `Can’t place ${word} here`
+              : ins?.where
+                ? `Place ${word} ${whereText(ins.where)}`
+                : aim.kind === 'pending'
+                  ? `Place ${word} on the page`
+                  : `Point at an image or between content to put ${word} there`;
       const idle = over && aim.kind !== 'image' && !ins?.at && !ins?.refused;
       // Where it isn't filling an image, the empty slots a new Image could go into light up, as for an Insert tile.
-      const surfaces = over && aim.kind !== 'image' && lists ? dest.surfaces(lists) : [];
-      document.documentElement.classList.toggle('drop-refused', !!ins?.refused);
+      const surfaces = over && aim.kind !== 'image' && !why && lists ? dest.surfaces(lists) : [];
+      document.documentElement.classList.toggle('drop-refused', !!refused);
       // The part of the page the canvas shows, so the line and the reason stay where they are seen (#904).
       const clip = shownFrame()?.clip ?? null;
       setImageDrop({
@@ -4707,7 +4714,7 @@ export function Canvas() {
         line: ins?.line ?? null,
         list: ins?.outline ?? null,
         label,
-        refused: ins?.refused ?? null,
+        refused,
         surfaces,
         clip
       });
@@ -4831,6 +4838,7 @@ export function Canvas() {
       if (aim.kind === 'image') void dropAsset(drag.assetId, aim.target, revision);
       else if (at) void dropAssetAt(drag.assetId, at, revision);
       else if (aim.kind === 'insert' && aim.aim.refused) toast(`${word} wasn’t placed: ${aim.aim.refused}`, 'info');
+      else if (aim.kind === 'none' && aim.why) toast(`${word} wasn’t placed. ${aim.why}.`, 'info');
     };
     const mine = (ev: PointerEvent) => ev.pointerId === start.pointerId;
     const move = (ev: PointerEvent) => {
