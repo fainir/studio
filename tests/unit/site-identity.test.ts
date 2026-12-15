@@ -953,6 +953,9 @@ describe('opening hours as people write them (#2123)', () => {
       'Tu-Fr 12:30-5',
       'Tu 9:00-9:00',
       'Sa 11:00-10',
+      'Sa 12-10:30',
+      'Sa 12.00-10.30',
+      'Sa 12:00 to 10:30',
       'Sa 10:00-2:00'
     ]) {
       expect(checkOpeningHours(typed), typed).toEqual({
@@ -968,7 +971,7 @@ describe('opening hours as people write them (#2123)', () => {
       ['Fri 17:00-2:00', 'Fr 17:00-02:00'],
       ['Mon 9:30-12', 'Mo 09:30-12:00'],
       ['Mon 9:00-17:30', 'Mo 09:00-17:30'],
-      // Written out on a 24-hour clock with two figures at each end, as the periods are kept.
+      // Written as the periods are kept.
       ['Sa 11am-10am', 'Sa 11:00-10:00'],
       ['Sa noon-noon', 'Sa 12:00-12:00'],
       ['Sa 12:00-10:00', 'Sa 12:00-10:00']

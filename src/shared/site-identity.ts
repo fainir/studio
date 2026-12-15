@@ -318,11 +318,9 @@ function periodHours(text: string): string | null {
     b = minutesOf(to, to.half, true);
   }
   if (a === null || b === null) return null;
-  // "9-5:30" closes before it opens on a 24-hour clock, so ask which was meant. Both ends written in full, two figures
-  // and minutes, are taken as overnight: that is how a period is kept ("11am-10am" is "11:00-10:00"), and it is read
-  // again from there.
-  const full = (h?: string, min?: string) => h?.length === 2 && min !== undefined;
-  if (either(from) && either(to) && b <= a && !(full(m[1], m[2]) && full(m[5], m[6]))) return null;
+  // "9-5:30" closes before it opens on a 24-hour clock, so ask which was meant. Hours written exactly as a period keeps
+  // them are taken as overnight ("11am-10am" is kept as "11:00-10:00" and read again from there).
+  if (either(from) && either(to) && b <= a && !/^\d\d:\d\d-\d\d:\d\d$/.test(text)) return null;
   const hhmm = (n: number) => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
   return `${hhmm(a)}-${hhmm(b)}`;
 }
