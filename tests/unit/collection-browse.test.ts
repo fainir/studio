@@ -348,6 +348,14 @@ describe('the browse index', () => {
     expect(rows.find((r) => r.id === 'en_quay')!.values['field.price']).toBe(0);
   });
 
+  it('reads a blank number as none under a sort alone, and as the default when that is not zero (#6412)', () => {
+    const s = homes({ sort: ['field.price'] });
+    const orchard = (state: ProjectState) => buildBrowseIndex(state, 'homes').find((r) => r.id === 'en_orchard')!.values['field.price'];
+    expect(orchard(s)).toBeNull();
+    (s.collections.homes.settings.fields.price as { default: unknown }).default = 5;
+    expect(orchard(s)).toBe(5);
+  });
+
   it('gives a record no author, and keeps an article\u2019s date and author with no facts, in the index and its results (#1857)', () => {
     const s = run(homes(FULL), {
       type: 'entry.update',
@@ -535,6 +543,7 @@ describe('the matching code', () => {
     // A range is inclusive, open at either end, and an entry without the number is outside every range.
     expect(ids(h, { min: { 'field.price': '450000' } })).toEqual(['en_cafe', 'en_dune', 'en_cliff']);
     expect(ids(h, { max: { 'field.price': '0' } })).toEqual(['en_quay']);
+    expect(ids(h, { min: { 'field.price': '0' } })).toEqual(['en_cafe', 'en_quay', 'en_dune', 'en_harbour', 'en_cliff']);
     expect(ids(h, { min: { 'field.bedrooms': '3' }, max: { 'field.bedrooms': '4.5' } })).toEqual(['en_cafe', 'en_dune']);
     expect(ids(h, { min: { 'field.price': 'x' } })).toEqual(entries.map((e) => e.id));
     expect(h.isActive({ ...none, min: { 'field.price': ' ' } })).toBe(false);
