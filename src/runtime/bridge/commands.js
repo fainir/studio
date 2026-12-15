@@ -105,8 +105,9 @@ export function installCommands() {
           }
           case 'reload': {
             // The page as the preview now serves it (#6474: the shop shown another way), at its own address, with the
-            // visitor's Back and Forward kept as they are.
-            location.reload();
+            // visitor's Back and Forward kept as they are. Asked for again (a page a form posted to is never posted to
+            // again), without its fragment, which would only scroll.
+            location.replace(location.href.split('#')[0]);
             break;
           }
           case 'mode': {
