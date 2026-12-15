@@ -499,25 +499,28 @@ export async function pruneBackups(
   // number kept (#6349): a backup made after a file went missing never displaces the last one that has it, whatever
   // else that one lacks (#6475).
   let need: Set<string> | null = null;
-  // Of those, the files a backup kept for them that couldn't be checked has (settle).
+  // Of those, the files a backup kept for them that couldn't be checked has, and those only such backups have (settle).
   const doubt = new Set<string>();
+  const unsure = new Set<string>();
   for (const f of [...present].reverse()) {
     const file = join(folder, f.name);
     // Kept for files newer ones lack: read first, since only a backup still as it was made has them (#6433). Its size
-    // and time say nothing of a byte changed in place since. None other is read.
-    const holds = !!need && hasSome(f, need);
-    const check = holds && !signal?.aborted ? await checkBackup(file, f, stats.get(f)!, signal) : null;
+    // and time say nothing of a byte changed in place since. One with files only unchecked ones have is read too, and
+    // kept if it is as written. None other is read.
+    const holds: boolean = !!need && hasSome(f, need);
+    const surer: boolean = hasSome(f, unsure);
+    const check: Checked | null = (holds || surer) && !signal?.aborted ? await checkBackup(file, f, stats.get(f)!, signal) : null;
     // Damaged since: forgotten, neither kept nor removed, as one changed in place is (asWritten).
-    if (check === 'damaged') continue;
-    const now = check && !signal?.aborted ? (check === 'unchecked' ? { ...f, unchecked: true } : withoutUnchecked(f)) : f;
+    if (check === 'damaged' && !signal?.aborted) continue;
+    const now: BackupFile = check && !signal?.aborted ? (check === 'unchecked' ? { ...f, unchecked: true } : withoutUnchecked(f)) : f;
     if (now !== f) told.set(f, now);
     // A number that can't be kept (a record damaged since: none, a fraction, one out of range) removes nothing (#6459).
     const keep = keeping();
     const newest = !isBackupKeep(keep) || good < keep || !!signal?.aborted;
-    if (newest || holds) {
+    if (newest || holds || (surer && check === 'ok')) {
       if (newest) good++;
       kept.push(f);
-      need = need ? settle(need, now, doubt) : new Set(f.lacking);
+      need = need ? settle(need, now, doubt, unsure) : new Set(f.lacking);
       continue;
     }
     try {
@@ -550,16 +553,23 @@ const hasSome = (f: BackupFile, need: ReadonlySet<string>) => lackedBy(need, f).
 /**
  * Of `need`, what is still needed once `f`, kept for some of it, is: what it was made without. One that couldn't be
  * checked (unchecked) has what it was made with only where another unchecked one kept for it has it too (`doubt`, added
- * to): an older backup stays for it, and two such copies settle it, so a folder held online only isn't kept whole.
+ * to): an older backup stays for it, and two such copies settle it, so a folder held online only isn't kept whole. Those
+ * settled so stay `unsure` until a checked one has them: the newest such is kept too, never displaced by them.
  */
-function settle(need: ReadonlySet<string>, f: BackupFile, doubt: Set<string>): Set<string> {
+function settle(need: ReadonlySet<string>, f: BackupFile, doubt: Set<string>, unsure: Set<string>): Set<string> {
   const lacked = lackedBy(need, f);
-  if (!f.unchecked) return lacked;
+  if (!f.unchecked) {
+    const lacks = new Set([...(f.lacking ?? []), ...(f.absent ?? [])]);
+    for (const p of [...unsure]) if (!lacks.has(p)) unsure.delete(p);
+    return lacked;
+  }
   const has = [...need].filter((p) => !lacked.has(p));
-  const still = new Set([...lacked, ...has.filter((p) => !doubt.has(p))]);
+  for (const p of has) if (doubt.has(p)) unsure.add(p);
   for (const p of has) doubt.add(p);
-  return still;
+  return new Set([...lacked, ...has.filter((p) => !unsure.has(p))]);
 }
+
+type Checked = 'ok' | 'damaged' | 'unchecked';
 
 const withoutUnchecked = (f: BackupFile): BackupFile => {
   if (!f.unchecked) return f;
@@ -572,7 +582,7 @@ const withoutUnchecked = (f: BackupFile): BackupFile => {
  * and differs, `unchecked` when it couldn't be read, or is held online only (no block of it on this drive), which would
  * download it.
  */
-async function checkBackup(file: string, f: BackupFile, st: Stats, signal?: AbortSignal): Promise<'ok' | 'damaged' | 'unchecked'> {
+async function checkBackup(file: string, f: BackupFile, st: Stats, signal?: AbortSignal): Promise<Checked> {
   if (st.blocks === 0 && st.size > 0) return 'unchecked';
   try {
     const h = createHash('sha256');
@@ -591,14 +601,15 @@ export function lastWith(newestFirst: readonly BackupFile[]): { holders: BackupF
   const [newest, ...older] = newestFirst;
   let need = new Set(newest?.lacking);
   const doubt = new Set<string>();
+  const unsure = new Set<string>();
   const holders: BackupFile[] = [];
   for (const f of older) {
-    if (!need.size) break;
-    if (!hasSome(f, need)) continue;
+    if (!need.size && !unsure.size) break;
+    if (!hasSome(f, need) && (f.unchecked || !hasSome(f, unsure))) continue;
     holders.push(f);
     // One that couldn't be checked when it was kept for them doesn't stand alone for them: the one before it is named
-    // too, as pruneBackups keeps it (settle, #6433).
-    need = settle(need, f, doubt);
+    // too, and a checked one older still, as pruneBackups keeps them (settle, #6433).
+    need = settle(need, f, doubt, unsure);
   }
   return { holders, unheld: [...need].filter((p) => !doubt.has(p)).length };
 }
