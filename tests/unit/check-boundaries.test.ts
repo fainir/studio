@@ -381,7 +381,7 @@ describe('import boundaries', () => {
     const result = spawnSync(process.execPath, [SCRIPT, '--root', root], { encoding: 'utf8' });
     expect(result.status).toBe(1);
     expect(result.stderr).not.toContain('forbidden import edge');
-    expect(result.stderr).toContain('`src/shared/api.ts -> src/catalogue/font-library.ts` is listed in ALLOWED');
+    expect(result.stderr).toContain('`src/shared/api/outside.ts -> src/catalogue/font-library.ts` is listed in ALLOWED');
   });
 
   it('runs as part of npm run check:code', () => {
