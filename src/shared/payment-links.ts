@@ -2,9 +2,9 @@ import { placeholderHost } from './public-url';
 
 /**
  * Hosted payment links (#5508): a button or link that hands the visitor to a checkout page a payment provider hosts
- * (a Stripe Payment Link, a PayPal payment link or invoice, a Square payment link, a Gumroad product, or a creator's
- * Ko-fi or Buy Me a Coffee page), so a small business or a creator can take a deposit, an invoice, a tip or a single
- * sale without a store. The site holds nothing but the address: no
+ * (a Stripe Payment Link, a PayPal payment link or invoice, a Square payment link, a Gumroad product, a Polar Checkout
+ * Link, or a creator's Ko-fi or Buy Me a Coffee page), so a small business or a creator can take a deposit, an invoice,
+ * a tip, a single sale or a subscription without a store. The site holds nothing but the address: no
  * cart, no keys, no script of the provider's.
  *
  * An address is read for what it is, never fetched. Only an https:// address on one of the providers' own checkout
@@ -13,7 +13,7 @@ import { placeholderHost } from './public-url';
  * can be laid out before the real link exists, and Project health says so before the site goes out.
  */
 
-export type PaymentProvider = 'stripe' | 'paypal' | 'square' | 'gumroad' | 'kofi' | 'buymeacoffee';
+export type PaymentProvider = 'stripe' | 'paypal' | 'square' | 'gumroad' | 'polar' | 'kofi' | 'buymeacoffee';
 
 /** The providers' names as authors know them, in the order the editor lists them. */
 export const PAYMENT_PROVIDERS: Record<PaymentProvider, string> = {
@@ -21,6 +21,7 @@ export const PAYMENT_PROVIDERS: Record<PaymentProvider, string> = {
   paypal: 'PayPal',
   square: 'Square',
   gumroad: 'Gumroad',
+  polar: 'Polar',
   kofi: 'Ko-fi',
   buymeacoffee: 'Buy Me a Coffee'
 };
@@ -31,7 +32,7 @@ export const PAYMENT_PRICE_MAX = 40;
 /**
  * What an address is as a payment link:
  * - `ok`: a live checkout address of a provider's;
- * - `test`: a provider's test-mode checkout (a Stripe `test_` link, PayPal's sandbox), which takes no real payment;
+ * - `test`: a provider's test-mode checkout (a Stripe `test_` link, a PayPal or Polar sandbox), which takes no real payment;
  * - `placeholder`: a stand-in for the real link, on a provider's host or an example one;
  * - `missing`: no address yet;
  * - `unsafe`: not an https:// address at all (`javascript:`, `data:`, `http:`), or one with a password, port or spaces;
@@ -91,6 +92,9 @@ const KOFI_ITEM = /^[0-9a-f]{10}$/i;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const itemId = (id: string, form: RegExp) => form.test(id) || STAND_IN.test(id) || TEMPLATE.test(id);
 
+// A Polar Checkout Link's secret: its prefix, 37 random letters and digits, and a 6-character checksum.
+const POLAR_SECRET = /^polar_cl_[0-9A-Za-z]{43}$/;
+
 /** Whether a root path segment is a creator's handle: none of the site's own pages, nor a file (`robots.txt`). */
 const creatorHandle = (segment: string, sitePages: Set<string>) =>
   !!segment && !sitePages.has(segment.toLowerCase()) && !/\.[a-z0-9]+$/i.test(segment);
@@ -147,6 +151,17 @@ function providerOf(url: URL, path: string[]): { provider: PaymentProvider; ids:
   const creator = subdomainOf(host, 'gumroad.com');
   if (creator) return lower[0] === 'l' && second ? { provider: 'gumroad', ids: [creator, second] } : null;
   if (host === 'gum.co') return first ? { provider: 'gumroad', ids: [first] } : null;
+  // Polar: a Checkout Link as its dashboard and API give it (buy.polar.sh/<secret>; the sandbox's is the API's
+  // redirect, which the live API serves too). A storefront, a product page and a checkout session (which expires,
+  // polar.sh/checkout/polar_c_…) are not one.
+  if (host === 'buy.polar.sh' || host === 'api.polar.sh' || host === 'sandbox-api.polar.sh') {
+    const redirect = path.length === 4 && first === 'v1' && second === 'checkout-links' && path[3] === 'redirect';
+    const secret = host === 'buy.polar.sh' ? (path.length === 1 ? first : '') : redirect ? third : '';
+    // The part after the prefix is read for a stand-in too (`polar_cl_xxxx`), and the query for an unfilled template.
+    const body = secret.replace(/^polar_cl_/, '');
+    if (!itemId(secret, POLAR_SECRET) && !STAND_IN.test(body)) return null;
+    return { provider: 'polar', ids: [secret, body, url.search], test: host === 'sandbox-api.polar.sh' };
+  }
   // Ko-fi: a creator's page (the tip form), its shop, commissions and membership tabs, a shop item (/s/<id>), a
   // commission (/c/<id>) or a membership's checkout (/summary/<id>).
   if (host === 'ko-fi.com' || host === 'www.ko-fi.com') {
