@@ -84,7 +84,18 @@ import {
 } from '../codecheck-offload';
 import { cachedCodeNames } from '../code-names-cache';
 import type { DocVersions } from './turn-review';
-import { atomicWrite, ensureDir, type Looked, readIfExists, readJson, removeDurable, safeJoin, sha, type StagedWrite, toJson } from './fsutil';
+import {
+  atomicWrite,
+  ensureDir,
+  type Looked,
+  readIfExists,
+  readJson,
+  removeDurable,
+  safeJoin,
+  sha,
+  type StagedWrite,
+  toJson
+} from './fsutil';
 import {
   ASSETS_DOC,
   DOC_DIR,
