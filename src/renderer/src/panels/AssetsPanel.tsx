@@ -121,7 +121,15 @@ import { imageUseRows, type ImageUseRow, type PlaceLabel, type UseField } from '
 import { reviewAltField, reviewAltHeld } from '../lib/alt-targets';
 import { AltRowWriter, type RowAltWriter } from '../components/AltRowWriter';
 import { defaultEditorNode } from '../lib/design-content';
-import { copiesWrong, MAX_DROPPED_FILES, type MissingAssetFiles, type WebCopyPlan } from '@shared/api';
+import {
+  copiesWrong,
+  filesKey,
+  filesWrong,
+  MAX_DROPPED_FILES,
+  originalUnusable,
+  type MissingAssetFiles,
+  type WebCopyPlan
+} from '@shared/api';
 import { editSourceOf, sameEdit, type ImageEdit } from '@shared/image-edit';
 import { CONVERT_LABELS, convertTargets, isCopyMime, type ConvertMime } from '@shared/picture-formats';
 import { currentEdit, CropRotateDialog } from './CropRotateDialog';
@@ -170,13 +178,18 @@ const VIEW_ICONS: Record<AssetView, React.ReactNode> = { grid: <LayoutGrid />, l
 
 /**
  * What is wrong with an image's files: every file gone (nothing can show it), only the original gone (its
- * smaller copies still show, but the site is built from the original), or some smaller copies gone.
+ * smaller copies still show, but the site is built from the original), the original there but damaged or another
+ * picture (#6386), or some smaller copies gone.
  */
-function damage(a: AssetRecord, gone: MissingAssetFiles | undefined): 'all' | 'original' | 'copies' | null {
+function damage(a: AssetRecord, gone: MissingAssetFiles | undefined): 'all' | ReturnType<typeof filesWrong> | null {
   if (!gone) return null;
-  if (!gone.original) return 'copies';
+  if (!gone.original) return filesWrong(gone);
   return (a.variants?.length ?? 0) <= gone.variants.length ? 'all' : 'original';
 }
+
+/** Whether an image's original and its smaller copies leave nothing to show: all gone, or a damaged original with no copy left. */
+const nothingShows = (a: AssetRecord, hurt: ReturnType<typeof damage>, copies: number) =>
+  hurt === 'all' || (hurt === 'damaged' && (a.variants?.length ?? 0) <= copies);
 
 /** What a tile shows of its image: every field of the record but those only search reads, by value. */
 function sameTileRecord(a: AssetRecord, b: AssetRecord): boolean {
@@ -250,33 +263,53 @@ const AssetTile = memo(function AssetTile({
   // The chip's words, and the shorter ones a narrow tile (compact, or the sidebar at its narrowest) shows instead: the
   // alert glyph already says something is wrong, so the short form only names what. Never cut to an ellipsis.
   const wrong = broken ? 'damaged' : 'missing';
-  const chip = hurt === 'all' ? 'Missing' : hurt === 'original' ? 'No original' : copies === 1 ? `Copy ${wrong}` : `Copies ${wrong}`;
-  const chipShort = hurt === 'all' ? 'Missing' : hurt === 'original' ? 'Original' : copies === 1 ? 'Copy' : 'Copies';
+  // An original that is there but not the picture recorded (#6386): the size recorded is not its own.
+  const unlike = hurt === 'damaged' || hurt === 'changed';
+  const chip =
+    hurt === 'all'
+      ? 'Missing'
+      : hurt === 'original'
+        ? 'No original'
+        : unlike
+          ? `Original ${hurt}`
+          : copies === 1
+            ? `Copy ${wrong}`
+            : `Copies ${wrong}`;
+  const chipShort = hurt === 'all' ? 'Missing' : hurt === 'original' || unlike ? 'Original' : copies === 1 ? 'Copy' : 'Copies';
+  const blank = nothingShows(a, hurt, copies);
   const missingLabel =
     hurt === 'all'
       ? 'file missing'
       : hurt === 'original'
         ? 'original file missing, smaller copies still show'
-        : copies === 1
-          ? `a smaller copy ${wrong}`
-          : `smaller copies ${wrong}`;
+        : unlike
+          ? `original file ${hurt}${blank || !a.variants?.length ? '' : hurt === 'changed' ? ', smaller copies show the picture it was added as' : ', smaller copies still show'}`
+          : copies === 1
+            ? `a smaller copy ${wrong}`
+            : `smaller copies ${wrong}`;
   // In the library, a damaged tile says where its repair is: opening it shows the details, which hold it.
-  const repair = gone && !reason && drag ? (hurt === 'copies' ? 'Open it to make the copies again.' : 'Open it to locate the file.') : '';
+  const repair =
+    gone && !reason && drag
+      ? hurt === 'copies'
+        ? 'Open it to make the copies again.'
+        : unlike
+          ? 'Open it to choose which picture to keep.'
+          : 'Open it to locate the file.'
+      : '';
   const label = gone ? `${name}, ${missingLabel}` : big ? `${name}, large file, ${formatBytes(a.bytes)}` : name;
-  const thumb =
-    hurt === 'all' ? (
-      // Nothing is left to show: a picture still on screen would only be the browser's memory of it.
-      <span className="asset-thumb asset-thumb-gone">
-        <ImageOff aria-hidden="true" />
-        {repair && view === 'grid' && (
-          <span className="asset-thumb-repair" aria-hidden="true">
-            Open to repair
-          </span>
-        )}
-      </span>
-    ) : (
-      <Thumb key={thumbKey} a={a} devUrl={devUrl} />
-    );
+  const thumb = blank ? (
+    // Nothing is left to show: a picture still on screen would only be the browser's memory of it.
+    <span className="asset-thumb asset-thumb-gone">
+      <ImageOff aria-hidden="true" />
+      {repair && view === 'grid' && (
+        <span className="asset-thumb-repair" aria-hidden="true">
+          Open to repair
+        </span>
+      )}
+    </span>
+  ) : (
+    <Thumb key={thumbKey} a={a} devUrl={devUrl} />
+  );
   const check = picked && (
     <span className="asset-picked" aria-hidden="true">
       <Check />
@@ -322,7 +355,7 @@ const AssetTile = memo(function AssetTile({
             {/* Spoken as the row's description: what a sighted author reads here without opening the image. */}
             <Facts className="asset-row-facts" id={factsId}>
               {a.width && a.height ? `${a.width} × ${a.height}` : ''}
-              {big ? <span className="asset-row-large">{formatBytes(a.bytes)}</span> : formatBytes(a.bytes)}
+              {big ? <span className="asset-row-large">{formatBytes(a.bytes)}</span> : unlike ? '' : formatBytes(a.bytes)}
               {formatType(a.mime)}
               {apart ?? ''}
             </Facts>
@@ -1648,7 +1681,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     if (wide && !widens) setState({ assetsExpanded: null });
   }, [wide, widens]);
   const recordsLocation = useRecordsLocation(sel);
-  const webPlan = useWebCopyPlan(sel, snap?.workspaceKey ?? '', !!(sel && missingOf.get(sel.id)?.original));
+  const webPlan = useWebCopyPlan(sel, snap?.workspaceKey ?? '', originalUnusable(sel ? missingOf.get(sel.id) : undefined));
   const [copying, setCopying] = useState(false);
   // The image Crop and rotate is open on, as it was when the dialog opened, and the project it is in (#1932).
   const [cropping, setCropping] = useState<{ asset: AssetRecord; opening: string } | null>(null);
@@ -2901,7 +2934,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           hurt={damage(a, gone)}
           copies={gone?.variants.length ?? 0}
           broken={!!gone && copiesWrong(gone) === 'damaged'}
-          thumbKey={gone ? `missing-${gone.original}-${gone.variants.join('|')}` : 'present'}
+          thumbKey={filesKey(gone)}
           gone={!!gone}
           apart={sameNames.get(a.id)}
           picked={pressed ? pressed.has(a.id) : picked === undefined ? undefined : picked === a.id}
@@ -3279,9 +3312,11 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       const hurt = damage(a, missingOf.get(a.id));
       return hurt === 'copies'
         ? `Some of its smaller copies are ${copiesWrong(missingOf.get(a.id)!)}. Make them again in its details first.`
-        : hurt
-          ? 'Its file is missing, so it can’t be used here. Locate it first.'
-          : null;
+        : hurt === 'damaged' || hurt === 'changed'
+          ? `Its original file is ${hurt}, so it can’t be used here. Open its details to fix it first.`
+          : hurt
+            ? 'Its file is missing, so it can’t be used here. Locate it first.'
+            : null;
     };
     // A picked image whose files went missing since is no longer the pick: the places stay ticked, and the foot asks for another.
     const pick = picked && !unusable(picked) ? picked : null;
@@ -3585,14 +3620,14 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           </div>
         )}
         <div className="asset-preview">
-          {hurt === 'all' ? (
+          {nothingShows(sel, hurt, copies) ? (
             <span className="asset-preview-off">
               <ImageOff aria-hidden="true" />
               No file left to show.
             </span>
           ) : devUrl ? (
             <Picture
-              key={gone ? `missing-${gone.original}-${gone.variants.join('|')}` : 'present'}
+              key={filesKey(gone)}
               a={sel}
               devUrl={devUrl}
               maxHeight={176}
@@ -3613,7 +3648,12 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         <div className="asset-ident">
           {!wide && <h4>{nameOf(sel)}</h4>}
           <p className="asset-meta">
-            {[sel.width && sel.height ? `${sel.width} × ${sel.height}` : '', formatBytes(sel.bytes), formatType(sel.mime)]
+            {[
+              sel.width && sel.height ? `${sel.width} × ${sel.height}` : '',
+              // The size recorded is not that of a file damaged or changed since.
+              gone?.originalProblem ? '' : formatBytes(sel.bytes),
+              formatType(sel.mime)
+            ]
               .filter(Boolean)
               .join(', ')}
           </p>
@@ -3706,7 +3746,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                   state={
                     snap.readOnly
                       ? snap.readOnly.reason
-                      : gone?.original && !sel.edit
+                      : originalUnusable(gone) && !sel.edit
                         ? 'Locate the file to crop or rotate this image'
                         : !devUrl
                           ? 'The picture appears once the site preview is running'
@@ -3717,7 +3757,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                     className="btn btn-sm"
                     data-testid="asset-crop"
                     // An edited image is made again from its original, so one whose own file has gone can still be cropped.
-                    disabled={!devUrl || !!snap.readOnly || (!!gone?.original && !sel.edit) || editing || fixing}
+                    disabled={!devUrl || !!snap.readOnly || (originalUnusable(gone) && !sel.edit) || editing || fixing}
                     onClick={() => setCropping({ asset: sel, opening: snap.workspaceKey })}
                   >
                     <Crop /> Crop and rotate…
@@ -3732,7 +3772,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                       ? snap.readOnly.reason
                       : contentMode(snap)
                         ? 'Content mode protects how pictures look: unlock design editing to convert one.'
-                        : gone?.original
+                        : originalUnusable(gone)
                           ? 'Locate the file to convert this image'
                           : `Makes it ${convertTargets(sel)
                               .map((m) => CONVERT_LABELS[m])
@@ -3742,7 +3782,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                   <button
                     className="btn btn-sm"
                     data-testid="asset-convert"
-                    disabled={!!snap.readOnly || contentMode(snap) || !!gone?.original || convertBusy || fixing}
+                    disabled={!!snap.readOnly || contentMode(snap) || originalUnusable(gone) || convertBusy || fixing}
                     onClick={() => setConverting({ asset: sel, opening: snap.workspaceKey })}
                   >
                     <FileType /> Convert format…
@@ -3786,6 +3826,18 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                   Locate the file to bring it back{used ? ' (another picture chosen there shows in every place)' : ''}, or{' '}
                   {used ? 'replace it everywhere' : 'remove the image below'}.
                 </span>
+              ) : hurt === 'damaged' || hurt === 'changed' ? (
+                <span>
+                  <b>{hurt === 'damaged' ? 'Original damaged.' : 'Original changed.'}</b> The file in the project folder (
+                  <span className="asset-damaged-files">{sel.file}</span>){' '}
+                  {hurt === 'damaged' ? 'is no longer a whole picture.' : 'is not the picture this image was added as.'}{' '}
+                  {(sel.variants?.length ?? 0) > copies &&
+                    (hurt === 'damaged' ? 'Its smaller copies still show. ' : 'Its smaller copies still show the earlier picture. ')}
+                  {used > 0 && 'You can’t export the site while it uses this image. '}
+                  {hurt === 'damaged'
+                    ? 'Locate the original, restore a saved version from History, or choose another picture.'
+                    : 'To keep the new picture, choose that file with Replace file. To go back, restore a saved version from History, or move the file out of the project folder and locate the original.'}
+                </span>
               ) : (
                 <span>
                   <b>
@@ -3810,7 +3862,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                 </span>
               )}
               <div className="asset-missing-actions">
-                {gone.original ? (
+                {originalUnusable(gone) ? (
                   <>
                     <button
                       className="btn btn-sm btn-primary"
@@ -3952,7 +4004,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           );
         })}
         {/* Advice about the original's size means nothing while the original is gone. */}
-        {sel.bytes > LARGE && !gone?.original && (
+        {sel.bytes > LARGE && !originalUnusable(gone) && (
           <div className="asset-note" role="note" data-testid="asset-large-note">
             <Info aria-hidden="true" />
             <div>
@@ -4013,6 +4065,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           <p className="asset-why" id="asset-place-where" data-testid="asset-place-where">
             {gone?.original ? (
               'Locate the file to place this image or use it in AI chat.'
+            ) : gone?.originalProblem ? (
+              'Fix the original file to place this image or use it in AI chat.'
             ) : gone ? (
               `Make the missing ${copies === 1 ? 'copy' : 'copies'} again to place this image.`
             ) : placement.at ? (
@@ -4034,11 +4088,11 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           {/* Only the image's ID and name go to the AI; the picture stays on this computer. Apart from placing it, so the
               line above is about the primary alone. */}
           {aiOn && (
-            <Tooltip side="right" state={gone?.original ? undefined : 'Attaches this image to your next AI message'}>
+            <Tooltip side="right" state={originalUnusable(gone) ? undefined : 'Attaches this image to your next AI message'}>
               <button
                 className="btn btn-sm btn-ghost asset-to-chat"
-                disabled={!!gone?.original}
-                aria-describedby={gone?.original ? 'asset-place-where' : undefined}
+                disabled={originalUnusable(gone)}
+                aria-describedby={originalUnusable(gone) ? 'asset-place-where' : undefined}
                 onClick={() => attachToChat(snap.workspaceKey, sel.id)}
               >
                 <Sparkles /> Use in AI chat
@@ -4159,7 +4213,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
             {used ? (
               <>
                 {/* A missing original offers Replace everywhere in its note, beside Locate file. */}
-                {!gone?.original && (
+                {!originalUnusable(gone) && (
                   <button className="btn btn-sm asset-replace-open" onClick={openReplace}>
                     <Replace /> Replace everywhere…
                   </button>
@@ -4703,7 +4757,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               devUrl={devUrl}
               busy={editing}
               onApply={(edit) => void applyEdit(cropping, edit)}
-              rebuild={!!missingOf.get(cropping.asset.id)?.original}
+              rebuild={originalUnusable(missingOf.get(cropping.asset.id))}
               // Only an edited image has an original of its own to locate; any other's file is located in its details.
               onLocate={cropping.asset.edit ? () => locateSource(cropping.asset) : undefined}
               onClose={() => setCropping(null)}

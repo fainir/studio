@@ -268,6 +268,27 @@ describe('exporting the editable project with published content only (#2140)', (
     expect(c2.snapshot()!.state.manifest.starterSite?.pictures).toEqual(pictures);
   });
 
+  it('stops for a picture whose original is damaged or changed, rather than handing it over as the one recorded (#6386)', async () => {
+    const { c, dir } = await privateProject();
+    const other = Buffer.concat([geotaggedJpeg(), Buffer.from([0])]);
+    for (const [bytes, how] of [
+      [Buffer.alloc(0), 'damaged'],
+      [other, 'changed']
+    ] as const) {
+      writeFileSync(join(dir, PHOTO), bytes);
+      const out = join(temp('out'), 'handoff');
+      const r = await c.exportSourceTo(out, 'folder', undefined, { publishedOnly: true });
+      expect(r).toMatchObject({
+        ok: false,
+        assetId: 'a_porch',
+        message: `Porch has a ${how} original file (porch-6a7b8c9d.jpg) in the project folder, and the website uses it. Locate the original or choose another picture in Assets, then export again.`
+      });
+      expect(existsSync(out)).toBe(false);
+      // The author's file is left as it is.
+      expect(readFileSync(join(dir, PHOTO)).equals(bytes)).toBe(true);
+    }
+  });
+
   it('leaves out a copy an editor left beside a draft’s document, and keeps data of the author’s own', async () => {
     const { c, dir } = await privateProject();
     writeFileSync(join(dir, 'siteorigin/pages/pg_winter01.json.bak'), readFileSync(join(dir, 'siteorigin/pages/pg_winter01.json')));

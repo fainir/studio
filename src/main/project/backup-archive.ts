@@ -24,6 +24,7 @@ import { createReadStream, promises as fs, type Stats } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { BACKUP_KEEP_MAX, isBackupKeep } from '@shared/backup';
+import { originalUnusable } from '@shared/api';
 import { slugify } from '@shared/routes';
 import type { ProjectState } from '@shared/types';
 import { zipDirectory } from '../zip';
@@ -260,7 +261,9 @@ async function backupContents(
   const fileOf = new Map(Object.values(assets).map((a) => [a?.id, a?.file]));
   for (const m of missing) {
     const file = fileOf.get(m.assetId);
-    for (const f of [...(m.original && typeof file === 'string' ? [file] : []), ...m.variants]) {
+    // An original that is there but is not the picture recorded (#6386) is not whole either: an earlier backup may hold
+    // the one the site is of.
+    for (const f of [...(originalUnusable(m) && typeof file === 'string' ? [file] : []), ...m.variants]) {
       unwhole.add(f);
       if (used[m.assetId]) paths.add(f);
     }

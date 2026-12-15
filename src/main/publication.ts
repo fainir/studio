@@ -101,6 +101,7 @@ import {
   withheldStaticFiles,
   writeScheduledScript
 } from './export';
+import { findMissingAssetFiles } from './project/asset-files';
 
 /** The publication's history in the versions repository: a branch of its own, never one with a saved version in it. */
 export { PUBLISH_BRANCH };
@@ -384,7 +385,8 @@ async function strayDocumentCopy(dir: string, rel: string): Promise<boolean> {
 
 /** What `projectPublishedOnly` made of a staged editable project, or why it stopped. */
 export type PublishedOnlyProjection =
-  { ok: true; state: ProjectState; located: string[]; mediaLocated: string[] } | { ok: false; message: string; warnings: string[] };
+  | { ok: true; state: ProjectState; located: string[]; mediaLocated: string[] }
+  | { ok: false; message: string; warnings: string[]; assetId?: string };
 
 /**
  * Turn the staged editable project in `dir` (snapshotSource's, from `state`) into a published-only handoff (#2140):
@@ -464,6 +466,12 @@ export async function projectPublishedOnly(dir: string, state: ProjectState, day
       `The website uses the original of ${a.name.trim() || basename(a.file)} from before it was cropped or rotated (${source}), so the published content would still carry it. Change what uses ${basename(source)} to the edited picture, then export again.`
     );
   }
+  // A picture kept whose original is damaged or changed (#6386) is settled first: its record would be handed over as
+  // whatever the file now holds (libraryAsShipped), beside copies of the picture it was added as.
+  const suspect = (await findMissingAssetFiles(dir, projected.assets.assets))
+    .filter((m) => m.originalProblem)
+    .map((missing) => ({ asset: projected.assets.assets[missing.assetId], missing, used: true }));
+  if (suspect.length) return { ok: false, ...missingAssetsStop(suspect), assetId: suspect[0].asset.id };
   // Every photo, video and recording the handoff carries, wherever it is: one the author's own code imports from
   // outside src/ and static/ is handed over too (#2140).
   const photos = await cleanWebsitePhotos(dir, projected, credits, ['']);

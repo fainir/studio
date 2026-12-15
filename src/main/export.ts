@@ -211,7 +211,8 @@ import {
   type ExportCheckedPage,
   type ExportLayoutTarget,
   type ExportNotesChoice,
-  type MissingAssetFiles
+  type MissingAssetFiles,
+  originalUnusable
 } from '@shared/api';
 import { headCodeWithoutComments, siteHeadCode } from '@shared/site-code';
 import { decodeEntities } from '@shared/html-entities';
@@ -1261,13 +1262,16 @@ export async function missingWebsiteAssets(project: string, state: ProjectState)
   if (!missing.length) return [];
   // A missing file the site names would fail the build. A missing original matters too when the site names only a
   // JPEG or PNG copy of it, since that copy's credits come from the original (a WebP or AVIF copy carries its own); a
-  // missing copy the site does not name does not.
+  // missing copy the site does not name does not. An original that is there but damaged or changed (#6386) matters
+  // when the site names any of the image's files: the author settles which picture it is before the site goes out.
   const credited = (f: unknown): f is string => typeof f === 'string' && /\.(jpg|png)$/.test(f);
   const asked = (m: MissingAssetFiles) => {
     const asset = state.assets.assets[m.assetId];
     return {
-      direct: [...(m.original ? [asset.file] : []), ...m.variants],
-      copies: m.original ? (asset.variants ?? []).map((v) => v.file as unknown).filter(credited) : []
+      direct: [...(originalUnusable(m) ? [asset.file] : []), ...m.variants],
+      copies: (asset.variants ?? [])
+        .map((v) => v.file as unknown)
+        .filter((f): f is string => (m.originalProblem ? typeof f === 'string' : m.original && credited(f)))
     };
   };
   // Searched for exactly the names the answers below ask about, so a damaged record elsewhere in the library is no name.
@@ -1289,7 +1293,7 @@ export async function missingWebsiteAssets(project: string, state: ProjectState)
     return {
       asset: state.assets.assets[m.assetId],
       missing: m,
-      used: direct.some(named) || copies.some(named) || (m.original && photos.has(state.assets.assets[m.assetId].file))
+      used: direct.some(named) || copies.some(named) || (originalUnusable(m) && photos.has(state.assets.assets[m.assetId].file))
     };
   });
 }
@@ -1305,7 +1309,7 @@ export function missingUnusedWarnings(missing: MissingInExport[]): string[] {
 }
 
 /** "it" for one missing file, "them" for more. */
-const them = (m: MissingAssetFiles) => ((m.original ? 1 : 0) + m.variants.length > 1 ? 'them' : 'it');
+const them = (m: MissingAssetFiles) => ((originalUnusable(m) ? 1 : 0) + m.variants.length > 1 ? 'them' : 'it');
 
 /** What several library files are, together: "images", "fonts", "images and documents", "images, documents and fonts". */
 function kindsOf(assets: AssetRecord[]): string {
@@ -1323,15 +1327,21 @@ export function missingAssetsStop(used: MissingInExport[]): { message: string; w
   const nameOf = libraryName;
   const warnings = used.map(({ asset, missing }) => {
     const absent = [...(missing.original ? [asset.file] : []), ...missing.variants.filter((v) => !missing.damaged.includes(v))];
+    const damaged = [...(missing.originalProblem === 'damaged' ? [asset.file] : []), ...missing.damaged];
     const said = [
       ...(absent.length ? [`${absent.join(', ')} not found`] : []),
-      ...(missing.damaged.length ? [`${missing.damaged.join(', ')} damaged`] : [])
+      ...(damaged.length ? [`${damaged.join(', ')} damaged`] : []),
+      ...(missing.originalProblem === 'changed' ? [`${asset.file} not the picture it was added as`] : [])
     ];
     return `${nameOf(asset)}: ${said.join('; ')}.`;
   });
   if (used.length === 1) {
     const { asset, missing } = used[0];
-    const fix = missing.original ? 'Locate the file in Assets' : 'Make the copies again in Assets';
+    const fix = missing.original
+      ? 'Locate the file in Assets'
+      : missing.originalProblem
+        ? 'Locate the original or choose another picture in Assets'
+        : 'Make the copies again in Assets';
     return {
       message: `${nameOf(asset)} ${fileTrouble(asset, missing)} in the project folder, and the website uses ${them(missing)}. ${fix}, then export again.`,
       warnings
@@ -1339,25 +1349,32 @@ export function missingAssetsStop(used: MissingInExport[]): { message: string; w
   }
   const names = used.map((u) => nameOf(u.asset));
   const what = kindsOf(used.map((u) => u.asset));
-  const damaged = used.some((u) => u.missing.damaged.length);
+  const damaged = used.some((u) => u.missing.damaged.length || u.missing.originalProblem === 'damaged');
+  const changed = used.some((u) => u.missing.originalProblem === 'changed');
+  const wrong = damaged && changed ? 'or have damaged or changed ' : damaged ? 'or have damaged ' : changed ? 'or have changed ' : '';
   return {
-    message: `${used.length} ${what} the website uses are missing ${damaged ? 'or have damaged ' : ''}files in the project folder: ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}. Fix them in Assets, then export again.`,
+    message: `${used.length} ${what} the website uses are missing ${wrong}files in the project folder: ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}. Fix them in Assets, then export again.`,
     warnings
   };
 }
 
 /**
  * The export notes for an editable project that leaves out library files missing from the project folder, or carries
- * a damaged copy as it is (a build of the project would publish it).
+ * a damaged copy, or a damaged or changed original, as it is (a build of the project would publish it).
  */
 export function missingSourceWarnings(state: ProjectState, missing: MissingAssetFiles[]): string[] {
   return missing.map((m) => {
     const a = state.assets.assets[m.assetId];
-    if (!m.damaged.length)
+    if (!m.damaged.length && !m.originalProblem)
       return `${libraryName(a)} ${fileTrouble(a, m)} in the project folder, so the exported project does not have ${them(m)} either. Fix it in Assets and export again.`;
     const one = m.damaged.length === 1;
     const absent = m.original || m.variants.length > m.damaged.length;
-    return `${libraryName(a)} ${fileTrouble(a, m)} in the project folder, so the exported project ${absent ? 'is missing the same files and ' : ''}has the damaged ${one ? 'copy as it is' : 'copies as they are'}. ${m.original ? 'Fix it' : 'Make the copies again'} in Assets and export again.`;
+    const carried = m.originalProblem
+      ? m.damaged.length
+        ? 'those files as they are'
+        : 'that file as it is'
+      : `the damaged ${one ? 'copy as it is' : 'copies as they are'}`;
+    return `${libraryName(a)} ${fileTrouble(a, m)} in the project folder, so the exported project ${absent ? 'is missing the same files and ' : ''}has ${carried}. ${originalUnusable(m) ? 'Fix it' : 'Make the copies again'} in Assets and export again.`;
   });
 }
 

@@ -307,9 +307,11 @@ export function ImageEditor({
     : damage
       ? fileGone
         ? 'Missing'
-        : copiesDamaged
-          ? 'Copy damaged'
-          : 'Copy missing'
+        : damage.originalProblem
+          ? `Original ${damage.originalProblem}`
+          : copiesDamaged
+            ? 'Copy damaged'
+            : 'Copy missing'
       : null;
   const statusNote = gone
     ? named
@@ -318,9 +320,11 @@ export function ImageEditor({
     : damage
       ? fileGone
         ? 'Its file is not in the project folder.'
-        : copiesDamaged
-          ? 'Some of its smaller copies are damaged in the project folder.'
-          : 'Some of its smaller copies are not in the project folder.'
+        : damage.originalProblem
+          ? `Its original file is ${damage.originalProblem} in the project folder.`
+          : copiesDamaged
+            ? 'Some of its smaller copies are damaged in the project folder.'
+            : 'Some of its smaller copies are not in the project folder.'
       : null;
   // Write with AI beside the description (#4268), where the field knows its placement: not for a decorative picture,
   // one whose description says nothing here, or a field that can't be changed (locked, a live session's copy editor).

@@ -257,6 +257,40 @@ describe('a backup ZIP file', () => {
     );
   });
 
+  it('counts a used picture whose original is damaged or changed, so the last backup with the recorded one is kept (#6386)', async () => {
+    const project = await makeProject();
+    const folder = temp('folder');
+    const scratch = temp('scratch');
+    const file = 'static/assets/kitchen-854c5a0c.png';
+    const assetsFile = join(project, 'siteorigin', 'assets.json');
+    const siteFile = join(project, 'siteorigin', 'site.json');
+    const assets = JSON.parse(readFileSync(assetsFile, 'utf8'));
+    assets.assets.kitchen = {
+      id: 'kitchen',
+      name: 'Kitchen',
+      kind: 'image',
+      file,
+      mime: 'image/png',
+      bytes: PNG.length,
+      width: 1,
+      height: 1,
+      hash: createHash('sha256').update(PNG).digest('hex')
+    };
+    writeFileSync(assetsFile, JSON.stringify(assets));
+    writeFileSync(siteFile, JSON.stringify({ ...JSON.parse(readFileSync(siteFile, 'utf8')), socialImage: 'kitchen' }));
+    mkdirSync(join(project, 'static', 'assets'), { recursive: true });
+    writeFileSync(join(project, file), PNG);
+    const whole = await writeBackup({ folder, name: 'storefront-backup-a.zip', capture: capture(project), scratch });
+    expect(whole).not.toHaveProperty('lacking');
+    // Emptied outside the app: the next backup carries it as it is, and Keep 1 still holds on to the whole one.
+    writeFileSync(join(project, file), '');
+    const emptied = await writeBackup({ folder, name: 'storefront-backup-b.zip', capture: capture(project), scratch });
+    expect(emptied.lacking).toEqual([file]);
+    const pruned = await pruneBackups(folder, [whole, emptied], 1);
+    expect(pruned.files.map((f) => f.name)).toEqual(['storefront-backup-a.zip', 'storefront-backup-b.zip']);
+    expect(readdirSync(folder).sort()).toEqual(['storefront-backup-a.zip', 'storefront-backup-b.zip']);
+  });
+
   it('counts a project code component whose file is gone, deleted outside the app (#6419)', async () => {
     const project = await makeProject();
     const folder = temp('folder');

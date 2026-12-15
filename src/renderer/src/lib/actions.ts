@@ -9,7 +9,7 @@ import { tooLongMessage } from '@shared/text-limits';
 import { isBinding, refKey, sameRef } from '@shared/types';
 import { typedText } from '@shared/typed-text';
 import { childLists, findParent } from '@engine/tree';
-import { copiesWrong, type ConversationLineage, type EditorOpening, type ProjectSnapshot } from '@shared/api';
+import { copiesWrong, originalUnusable, type ConversationLineage, type EditorOpening, type ProjectSnapshot } from '@shared/api';
 import { MAX_MENTIONS } from '@shared/chat-mentions';
 import { isShellPart, pageShowing } from '@shared/page-shell';
 import { collectionLanguage, siteLanguage } from '@shared/languages';
@@ -1414,6 +1414,7 @@ export function assetDropRefusal(assetId: string, snap: ProjectSnapshot | null =
   if (asset?.kind !== 'image') return 'That image is no longer in Assets.';
   const gone = snap.missingAssets?.find((m) => m.assetId === assetId);
   if (gone?.original) return 'Locate the file to place this image.';
+  if (gone?.originalProblem) return `Its original file is ${gone.originalProblem}. Fix it in Assets to place this image.`;
   if (gone) return `Make the ${copiesWrong(gone)} ${gone.variants.length === 1 ? 'copy' : 'copies'} again to place this image.`;
   return null;
 }
@@ -1586,7 +1587,13 @@ export async function placeAsset(assetId: string, shown: string): Promise<boolea
     for (let tries = 0; snap && opening && snap.workspaceKey === opening && getState().snapshot?.workspaceKey === opening; tries++) {
       const asset = Object.hasOwn(snap.state.assets.assets, assetId) ? snap.state.assets.assets[assetId] : undefined;
       if (asset?.kind !== 'image') return refuse('That image is no longer in Assets.');
-      if (snap.missingAssets?.some((m) => m.assetId === assetId && m.original)) return refuse('Locate the file to place this image.');
+      const gone = snap.missingAssets?.find((m) => m.assetId === assetId);
+      if (originalUnusable(gone))
+        return refuse(
+          gone!.original
+            ? 'Locate the file to place this image.'
+            : `Its original file is ${gone!.originalProblem}. Fix it in Assets to place this image.`
+        );
       const p = imagePlacement(snap);
       if (!p.at) return refuse(p.reason);
       // The page, the selection or what is around it changed: the panel now shows where it would go.

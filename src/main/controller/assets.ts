@@ -15,6 +15,7 @@ import type {
   SavedAltReview,
   WebCopyPlan
 } from '@shared/api';
+import { originalUnusable } from '@shared/api';
 import type { EditOperation } from '@shared/ops';
 import type { AltReview, AssetRecord, FontSource } from '@shared/types';
 import { altUnchecked } from '@shared/asset-alt';
@@ -967,16 +968,11 @@ export class AssetCoordinator {
     };
     if (!asShown(before)) return changed;
     const settled = opts.edit && settleEdit(opts.edit, editSourceOf(before));
-    // Already the picture asked for, its file there: no step, nothing made. One whose file has gone is made again.
+    // Already the picture asked for, its file there: no step, nothing made. One whose file has gone, or is damaged or
+    // another picture (#6386), is made again.
     if (
       sameEdit(settled, before.edit) &&
-      (!settled ||
-        (await Promise.resolve()
-          .then(() => fs.lstat(safeJoin(s.dir, before.file)))
-          .then(
-            (st) => st.isFile(),
-            () => false
-          )))
+      (!settled || !(await findMissingAssetFiles(s.dir, { [assetId]: { ...before, variants: [] } })).some(originalUnusable))
     )
       return { ok: true };
     // The picture is written before the record names it, so the session holds off sweeping assets meanwhile, and waits
