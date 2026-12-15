@@ -447,7 +447,10 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return {
         added: plan.added.map((a) => a.id),
         skipped: plan.skipped.length,
-        ...(Object.keys(update).length ? { updated: Object.values(update) } : {})
+        // One whose new value the site can't take is left as it was, and counted with the skipped.
+        ...(Object.keys(update).length
+          ? { updated: plan.matches.flatMap((m) => (m.to && !plan.skipped.some((x) => x.id === m.id && !x.scheme) ? [m.to] : [])) }
+          : {})
       };
     }
     case 'token.applyColorScheme': {

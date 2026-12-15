@@ -342,7 +342,9 @@ function placeCustom(state: ProjectState, styles: PresetStyles, update: PresetUp
   const updated = new Set<string>();
   for (const t of styles.custom) {
     const to = Object.hasOwn(update, t.id) ? update[t.id] : undefined;
-    if (to === undefined || claimed.has(to) || !sources.get(t.id)!.some((c) => c.id === to) || same(t, to, new Map())) continue;
+    if (to === undefined || claimed.has(to) || !sources.get(t.id)!.some((c) => c.id === to)) continue;
+    // One that reads others of the saved style's own can't be shown to be the same until they have their places.
+    if (!reads(t).length && same(t, to, new Map())) continue;
     ids.set(t.id, to);
     updated.add(t.id);
     claimed.add(to);

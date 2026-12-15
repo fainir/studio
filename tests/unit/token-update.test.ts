@@ -90,6 +90,7 @@ describe('a revised tokens file (#5915)', () => {
     const after = run(state, op(styles));
     expect(labels(after)).toEqual(['Action', 'Action 2']);
     expect(custom(after, ACTION)?.value).toBe(PINK);
+    expect(custom(after, `${ACTION}-2`)?.origin).toEqual({ kind: 'dtcg', path: 'color.action', file: 'brand-v2.json' });
     expect(shown(after, 'color.accent')).toBe(RUST);
   });
 
@@ -251,6 +252,7 @@ describe('a revised tokens file (#5915)', () => {
     const after = run(state, op(styles, { [ACTION]: ACTION }));
     expect(after.tokens.custom).toHaveLength(1);
     expect([shown(after, ACTION), shown(after, ACTION, 'dark')]).toEqual([PINK, '#ffccdd']);
+    expect(custom(after, ACTION)?.origin?.file).toBe('v2.json');
     // A file with no dark color for it leaves the site's.
     const light = run(after, op(read(after, colors(RUST)), { [ACTION]: ACTION }));
     expect([shown(light, ACTION), shown(light, ACTION, 'dark')]).toEqual([RUST, '#ffccdd']);
@@ -265,6 +267,31 @@ describe('a revised tokens file (#5915)', () => {
     const plan = previewStylePreset(full, styles, { [ACTION]: ACTION });
     expect(plan.skipped).toEqual([]);
     expect(plan.changes.find((c) => c.id === ACTION)?.after).toBe(RUST);
+    expect(custom(run(full, op(styles, { [ACTION]: ACTION })), ACTION)?.value).toBe(RUST);
+  });
+
+  it('finds a style from the same place under any ID, and never has two of the file’s update one', () => {
+    const { state } = delivered();
+    const at = (file: string) => ({ kind: 'dtcg' as const, path: 'color.action', file });
+    const own = (id: string, value: TokenDef['value']): TokenDef => ({ id, label: 'Action', group: 'color', value, origin: at('v2.json') });
+    const of = (...custom: TokenDef[]): PresetStyles => ({ overrides: {}, themeTokens: {}, custom });
+    // The file numbers its style another way now: the same value from the same place is the one here still.
+    const same = previewStylePreset(state, of(own('color.custom-cta', PINK)));
+    expect([same.changed, same.reused.map((x) => x.id)]).toEqual([false, [ACTION]]);
+    const moved = run(state, op(of(own('color.custom-cta', RUST)), { 'color.custom-cta': ACTION }));
+    expect(moved.tokens.custom.map((t) => [t.id, t.value])).toEqual([[ACTION, RUST]]);
+    // Two of one name in a Figma file: the first has the style, the second comes in beside it, or is refused.
+    const two = of(own(ACTION, RUST), own('color.custom-cta', '#0044cc'));
+    const both = { [ACTION]: ACTION, 'color.custom-cta': ACTION };
+    expect(previewStylePreset(state, two, both).matches.map((m) => m.to)).toEqual([ACTION, undefined]);
+    expect(() => run(state, op(two, both))).toThrow(/can't update/);
+    // One that follows another of the file's, which comes in under a new ID, is updated to follow it there.
+    const linked = run(state, { type: 'token.create', group: 'color', label: 'Base', value: '#111111' });
+    const follows = structuredClone(linked);
+    custom(follows, ACTION)!.value = { token: 'color.custom-base' };
+    const base: TokenDef = { id: 'color.custom-base', label: 'Base', group: 'color', value: '#222222' };
+    const after = run(follows, op(of(own(ACTION, { token: 'color.custom-base' }), base), { [ACTION]: ACTION }));
+    expect(custom(after, ACTION)?.value).toEqual({ token: 'color.custom-base-2' });
   });
 
   it('leaves a style as it was, its dark color and what follows it too, when its new value is refused', () => {
@@ -273,7 +300,10 @@ describe('a revised tokens file (#5915)', () => {
     const styles: PresetStyles = {
       overrides: { 'color.brand': { token: ACTION } },
       themeTokens: { 'color.brand': { group: 'color', label: 'Brand' } },
-      custom: [{ id: ACTION, label: 'Action', group: 'color', value: 'not a color', origin: at('color.action') }],
+      custom: [
+        { id: ACTION, label: 'Action', group: 'color', value: 'not a color', origin: at('color.action') },
+        { id: 'color.custom-badge', label: 'Badge', group: 'color', value: { token: ACTION } }
+      ],
       colorSchemeMode: 'system',
       darkOverrides: { [ACTION]: '#ffccdd' }
     };
@@ -282,12 +312,17 @@ describe('a revised tokens file (#5915)', () => {
       expect.arrayContaining([
         [ACTION, 'light'],
         [ACTION, 'dark'],
+        ['color.custom-badge', 'light'],
         ['color.brand', 'light']
       ])
     );
     const after = run(state, op(styles, { [ACTION]: ACTION }));
     expect(custom(after, ACTION)).toEqual(custom(state, ACTION));
     expect(after.tokens.darkOverrides?.[ACTION]).not.toBe('#ffccdd');
+    expect(labels(after)).toEqual(['Action']);
+    const results = (s: PresetStyles) => applyOperations(state, [op(s, { [ACTION]: ACTION })]).results[0] as { updated?: string[] };
+    expect(results(styles).updated).toEqual([]);
+    expect(results(read(state, colors(RUST))).updated).toEqual([ACTION]);
   });
 
   it('matches a Figma variable by its name and collection', () => {
@@ -347,6 +382,7 @@ describe('a revised tokens file (#5915)', () => {
     const { state } = delivered();
     const saved = readPresetStyles(JSON.parse(JSON.stringify(captureStylePreset(state))))!;
     expect(saved.custom[0].origin).toEqual(custom(state, ACTION)?.origin);
+    expect(custom(run(fresh(), op(saved)), ACTION)?.origin).toEqual(custom(state, ACTION)?.origin);
     const spoiled = readPresetStyles({ ...saved, custom: [{ ...saved.custom[0], origin: { kind: 'dtcg', path: 7 } }] })!;
     expect(spoiled.custom).toEqual([{ id: ACTION, label: 'Action', group: 'color', value: PINK }]);
   });
