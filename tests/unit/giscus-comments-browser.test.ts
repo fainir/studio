@@ -329,7 +329,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Giscus comments on the 
     };
     const back = tab
       .locator('iframe')
-      .evaluate((el) => new Promise<void>((done) => el.addEventListener('load', () => done(), { once: true })));
+      .evaluate((el) => new Promise<void>((done) => ((el as unknown as { onload: () => void }).onload = () => done())));
     await frameSays('signOut');
     await back;
     expect(reloaded).toContain('theme=light');
