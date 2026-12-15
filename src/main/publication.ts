@@ -471,6 +471,16 @@ export async function projectPublishedOnly(dir: string, state: ProjectState, day
   await shipFeedSizes(dir, projected);
   // An editable project: the author's groups of the images it keeps go with them (#4223).
   projected = await libraryAsShipped(dir, projected, { keepGroups: true });
+  // A theme component's code is in its document, where every editable project keeps the editor's markers: the copy's
+  // first opening generates its file from there, so its text can be typed over on the canvas (#6503).
+  const components = { ...projected.components };
+  for (const def of Object.values(components)) {
+    const marked = def.sourcePath === undefined ? state.components[def.id]?.source : undefined;
+    // Only markers are put back: anything else the projection took out of the code stays out.
+    if (marked !== undefined && marked !== def.source && (await withoutCodeMarkers(marked)) === def.source)
+      components[def.id] = { ...def, source: marked };
+  }
+  projected = { ...projected, components };
   await writePublicationDocs(dir, projected);
   // As the source export ships it: no marker in the generated files, which opening the copy writes back from the
   // canonical code (stripCodeMarkers).

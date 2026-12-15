@@ -723,6 +723,7 @@ describe('a project whose open would not start its preview without asking', () =
       }
     ],
     ['library files are kept aside for drafts', (dir) => mkdirSync(join(dir, 'siteorigin/draft-assets/photos'), { recursive: true })],
+    ['its own code’s markers are held for its opening', (dir) => writeFileSync(join(dir, 'siteorigin/code-markers.json'), '{}')],
     [
       'component previews an earlier run left are there',
       (dir) => mkdirSync(join(dir, '.siteorigin/cache/dev/isolated/x'), { recursive: true })

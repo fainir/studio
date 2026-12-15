@@ -57,8 +57,9 @@ const { createStarterState } = await import('@catalogue/starters');
 const { applyOperations } = await import('@pipeline/apply');
 const { webMcpFormFile } = await import('@generator/index');
 const { defFile } = await import('@shared/component-paths');
-const { editedGeneratedFile } = await import('../../src/main/export');
-const { componentDocPath } = await import('../../src/main/project/documents');
+const { editedGeneratedFile, stripCodeMarkers } = await import('../../src/main/export');
+const { restoreCodeMarkers } = await import('../../src/main/project/held-code-markers');
+const { componentDocPath, readState } = await import('../../src/main/project/documents');
 const { sha } = await import('../../src/main/project/fsutil');
 const { removeRendered } = await import('./generated-site');
 
@@ -223,5 +224,137 @@ describe('a project code component’s editor markers', () => {
     expect(readFileSync(join(out, def.sourcePath!), 'utf8')).toBe('<output class="amount">Total: 10</output>\n');
     expect(await editedGeneratedFile(out)).toBeNull();
     expect(readFileSync(join(dir, def.sourcePath!), 'utf8')).toContain('data-so-part="total"');
+  });
+});
+
+// #6503: a section made unique has no other copy of its code than its own file, whose markers the export takes out.
+describe('a section made unique, in an exported project opened again', () => {
+  const HELD = 'siteorigin/code-markers.json';
+  const open = async (dir: string) => {
+    const c = new Controller(() => null);
+    c.send = () => undefined;
+    partOf(c, 'lifecycle').startRuntime = async () => undefined;
+    controllers.push(c);
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
+    return c;
+  };
+
+  /** A project whose Home places the theme's contact form, made unique, exported to a new folder. */
+  async function handedOver(options: { publishedOnly?: boolean } = {}) {
+    let state = createStarterState('blank', 'Bookshop', false);
+    state.site.baseUrl = 'https://books.example';
+    const home = { kind: 'page' as const, id: state.site.homePageId };
+    const made = applyOperations(state, [
+      { type: 'node.insert', newNodeId: 'n_form', owner: home, componentId: 'contact.form' },
+      { type: 'node.insert', newNodeId: 'n_theme', owner: home, componentId: 'contact.form' },
+      { type: 'component.makeUnique', owner: home, nodeId: 'n_form', name: 'Lead story' }
+    ]);
+    state = made.state;
+    const id = made.results[2].definitionId as string;
+    const def = state.components[id];
+    expect(def).toMatchObject({ kind: 'code', owner: 'project' });
+    expect(def.source).toContain(`data-so-text={so_text?.('heading')}`);
+    const dir = temp('project');
+    await (await ProjectSession.create(dir, state)).close();
+    const c = await open(dir);
+    const out = join(temp('out'), 'handoff');
+    expect((await c.exportSourceTo(out, 'folder', undefined, options)).ok).toBe(true);
+    // What the recipient may build carries no marker, nor the hook they were written through.
+    const file = def.sourcePath!;
+    const exported = readFileSync(join(out, file), 'utf8');
+    expect(exported).not.toMatch(/data-so-|so_text/);
+    const theme = Object.values(state.components).find((d) => d.componentId === 'contact.form' && d.owner === 'theme')!;
+    return { c, dir, out, id, file, source: def.source!, exported, theme };
+  }
+
+  for (const publishedOnly of [false, true])
+    it(`can be typed over on the canvas again${publishedOnly ? ', exported with published content only' : ''}`, async () => {
+      const { c, dir, out, id, file, source, theme } = await handedOver({ publishedOnly });
+      expect(await ProjectSession.previewBeforeOpen(out)).toMatch(/markers/);
+      const copy = await open(out);
+      expect(copy.snapshot()!.state.components[id].source).toBe(source);
+      expect(readFileSync(join(out, file), 'utf8')).toBe(source);
+      // As the theme's own section beside it can, whose code the copy's documents hold.
+      expect(copy.snapshot()!.state.components[theme.id].source).toBe(theme.source);
+      await vi.waitFor(() => expect(readFileSync(join(out, defFile(theme)), 'utf8')).toContain('data-so-text'));
+      // Put back for good: nothing is held any more, and the copy opens the same again.
+      expect(existsSync(join(out, HELD))).toBe(false);
+      await vi.waitFor(async () => expect(await editedGeneratedFile(out)).toBeNull());
+      await copy.close();
+      expect((await open(out)).snapshot()!.state.components[id].source).toBe(source);
+      // The project exported never had a file of its own for it.
+      expect(existsSync(join(dir, HELD))).toBe(false);
+      expect(c.snapshot()!.state.components[id].source).toBe(source);
+    });
+
+  it('keeps the code a developer changed before it was opened as they wrote it', async () => {
+    const { out, id, file, exported } = await handedOver();
+    const edited = `${exported}\n<!-- Ours -->\n`;
+    writeFileSync(join(out, file), edited);
+    const copy = await open(out);
+    expect(JSON.stringify(copy.snapshot())).toContain('The code of Lead story was changed after this project was exported');
+    expect(copy.snapshot()!.state.components[id].source).toBe(edited);
+    expect(readFileSync(join(out, file), 'utf8')).toBe(edited);
+    expect(existsSync(join(out, HELD))).toBe(false);
+  });
+
+  it('gets its markers back from a checkout that gave the file Windows line endings', async () => {
+    const { out, id, file, source, exported } = await handedOver();
+    writeFileSync(join(out, file), exported.replace(/\n/g, '\r\n'));
+    const crlf = source.replace(/\n/g, '\r\n');
+    expect((await open(out)).snapshot()!.state.components[id].source).toBe(crlf);
+    expect(readFileSync(join(out, file), 'utf8')).toBe(crlf);
+  });
+
+  it('keeps them for a later opening while its file is in conflict, or one that only looks at the project', async () => {
+    const { out, id, file, source, exported } = await handedOver();
+    const state = await readState(out);
+    const waiting = await restoreCodeMarkers(out, state, new Set([file]));
+    expect(waiting).toEqual({ state, changed: [] });
+    const looked = await ProjectSession.openReadOnly(out, { reason: 'Open elsewhere.' } as Parameters<
+      typeof ProjectSession.openReadOnly
+    >[1]);
+    expect(looked.state.components[id].source).toBe(exported);
+    await looked.close();
+    expect(readFileSync(join(out, file), 'utf8')).toBe(exported);
+    expect((await open(out)).snapshot()!.state.components[id].source).toBe(source);
+  });
+
+  it('opens whatever the held file says, and puts back only the exported code with its markers', async () => {
+    const { out, id, file, source, exported } = await handedOver();
+    const held = JSON.parse(readFileSync(join(out, HELD), 'utf8')) as { schemaVersion: number; sources: Record<string, unknown> };
+    expect(held.sources).toEqual({ [file]: source });
+    for (const text of [
+      'not json',
+      'null',
+      JSON.stringify({ ...held, sources: null }),
+      JSON.stringify({ ...held, sources: { [file]: 3 } }),
+      JSON.stringify({ ...held, sources: { [file]: `${source}<p>Other code</p>`, '../outside.svelte': source } })
+    ]) {
+      writeFileSync(join(out, HELD), text);
+      const copy = await open(out);
+      expect(copy.snapshot()!.state.components[id].source).toBe(exported);
+      expect(existsSync(join(out, HELD))).toBe(false);
+      await copy.close();
+    }
+  });
+
+  it('is held in no website build, nor an older one in a later export', async () => {
+    const { c, dir, id, file, source } = await handedOver();
+    writeFileSync(join(dir, HELD), JSON.stringify({ schemaVersion: 1, sources: { 'src/lib/siteorigin/custom/Gone-1.svelte': 'old' } }));
+    const stage = temp('stage');
+    mkdirSync(join(stage, 'siteorigin'));
+    writeFileSync(join(stage, HELD), '{}');
+    await stripCodeMarkers(stage, c.snapshot()!.state);
+    expect(existsSync(join(stage, HELD))).toBe(false);
+    const again = join(temp('out'), 'again');
+    expect((await c.exportSourceTo(again)).ok).toBe(true);
+    expect((JSON.parse(readFileSync(join(again, HELD), 'utf8')) as { sources: unknown }).sources).toEqual({ [file]: source });
+    expect(c.snapshot()!.state.components[id].source).toBe(source);
+    const built = await c.buildStaticTo(join(temp('out'), 'site'));
+    expect(built.ok).toBe(true);
+    expect(filesIn(built.path!).filter((f) => f.includes('code-markers'))).toEqual([]);
+    expect(readFileSync(join(built.path!, 'index.html'), 'utf8')).not.toContain('data-so-');
   });
 });
