@@ -371,6 +371,28 @@ describe.skipIf(!browserInstalled)('writing in site copy on the canvas', () => {
     ]);
   });
 
+  describe('keys in a field the page’s own code made (#6524)', () => {
+    it('leaves it the keys without the command modifier, such as a Mac’s Control-E', async () => {
+      // In a shadow root, so the key reaches the bridge's listener from the field's host, which is no field.
+      await frame.evaluate(`(() => {
+        const host = document.body.appendChild(document.createElement('div'));
+        const input = host.attachShadow({ mode: 'open' }).appendChild(document.createElement('input'));
+        input.addEventListener('keydown', (e) => e.key.toLowerCase() === 'e' && setTimeout(() => (window.held = e.defaultPrevented)));
+        input.focus();
+      })()`);
+      const mac = process.platform === 'darwin';
+      const held = async (chord: string) => {
+        await frame.evaluate('window.held = undefined');
+        await page.keyboard.press(chord);
+        await expect.poll(() => frame.evaluate('window.held'), WAIT).toBeDefined();
+        return frame.evaluate('window.held');
+      };
+      // The command modifier's chord is the editor's; a Mac's Control is the field's own.
+      expect(await held(mac ? 'Meta+e' : 'Control+e')).toBe(true);
+      expect(await held(mac ? 'Control+e' : 'Meta+e')).toBe(false);
+    });
+  });
+
   describe('pasting', () => {
     const COPIED =
       '<meta charset="utf-8"><p>See <b>our studio</b> or <a href="https://example.com/shop" target="_blank">the shop</a>.</p><ul><li>One</li><li>Two</li></ul>';
