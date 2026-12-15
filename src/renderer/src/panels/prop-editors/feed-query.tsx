@@ -1,5 +1,6 @@
 import type { PropSchema, ProjectState } from '@shared/types';
 import { useStore } from '../../store';
+import { contentMode } from '../../lib/content-mode';
 import { Field } from '../../components/ui';
 import { type EntryQuery, feedCollection, publishedEntries, pinState, termsNamed } from '@shared/entry-feed';
 import { entryTitleCounts, entryPickerLabel, findEntry, isDraftEntry } from '@shared/collections';
@@ -36,6 +37,8 @@ export function FeedQueryField({
   const current = typeof value === 'string' ? value.trim() : '';
   // In a layout, the terms offered are those of the collection the preview shows: the query as read on its entry.
   const templateMode = useStore((s) => s.templateMode);
+  // In Content mode each of these is part of the design: drawn unavailable, the saved choice still shown (#6525).
+  const locked = useStore((s) => contentMode(s.snapshot));
   const layoutOf = layout?.collectionId;
   const sampleId = layout && templateMode?.entryId ? templateMode.entryId : undefined;
   const query = (layout && sampleId && sampleQuery(state, layout.collectionId, sampleId, layout.nodeId, layout.properties)) || own;
@@ -87,7 +90,7 @@ export function FeedQueryField({
         : pin === 'here'
           ? 'Left out on its own page; shown on the layout’s other entries’ pages.'
           : current
-            ? 'It cannot show here, so the section is empty: choose another, or Automatic.'
+            ? `It cannot show here, so the section is empty${locked ? '.' : ': choose another, or Automatic.'}`
             : collection && !listed.length
               ? `Nothing in ${collection.settings.name} is published yet.`
               : undefined;
@@ -119,9 +122,19 @@ export function FeedQueryField({
   if (selected && !options.some((o) => o.value === selected)) options.push({ value: selected, label: `“${selected}” (not found)` });
   // Nothing to choose but the default: drawn unavailable, unless a saved value is still there to be cleared.
   const dead = options.length === 1 && !selected;
+  if (locked && !dead) {
+    const unlock = `Unlock design editing to change ${prop === 'entry' ? 'the pinned entry' : 'it'}.`;
+    hint = hint ? `${hint} ${unlock}` : unlock;
+  }
   return (
     <Field label={label} hint={hint}>
-      <select className="select" value={selected} data-feed-pick={prop} disabled={dead} onChange={(e) => onChange(e.target.value)}>
+      <select
+        className="select"
+        value={selected}
+        data-feed-pick={prop}
+        disabled={dead || locked}
+        onChange={(e) => onChange(e.target.value)}
+      >
         {options.map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}

@@ -43,7 +43,8 @@ import { acceptedTypes, type BindField } from '@engine/schema';
 import { loopMembers, loopScope } from '@engine/collection-sources';
 import { formDestinationLookup } from '@engine/form-destinations';
 import { getTree } from '@engine/tree';
-import { applyOps } from '../store';
+import { applyOps, useStore } from '../store';
+import { contentMode } from '../lib/content-mode';
 import { entryNounLower, pluralNoun } from '@shared/content';
 import { isAre, withField } from '../lib/layout-parts';
 import { Field, Section, SwitchRow } from '../components/ui';
@@ -282,8 +283,10 @@ export function EntrySource({
 }
 
 export function EntryFieldsSection({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: GraphNode }) {
+  // Every choice here changes the design, so Content mode leaves the section out (#6525).
+  const locked = useStore((s) => contentMode(s.snapshot));
   const reader = readerFor(state, owner, node);
-  if (!reader) return null;
+  if (!reader || locked) return null;
   const { collection, key, list } = reader;
   // A list field's rows are shown by a section in the entry layout, never one repeated in a collection loop; a list
   // field's own rows offer their cells.
