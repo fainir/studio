@@ -298,7 +298,9 @@ describe('what the status says', () => {
     provider: null,
     sameDisk: false,
     lastAt: Date.UTC(2026, 11, 10, 9),
-    lastFile: 'storefront-backup-2026-12-10T09-00-00Z-abc123.zip',
+    newestAt: over.lastAt === undefined ? Date.UTC(2026, 11, 10, 9) : over.lastAt,
+    newestFile: 'storefront-backup-2026-12-10T09-00-00Z-abc123.zip',
+    newerMissing: false,
     count: 3,
     failure: null,
     pruneProblem: null,
@@ -384,11 +386,11 @@ describe('what the status says', () => {
     expect(off.detail).toContain('The folder holds 3 of this project’s backups.');
     expect(backupsOffMachine(auto({ sameDisk: true, provider: 'iCloud Drive' }))).toBe(true);
     // None made yet, all gone from the folder, or the folder's disk unknown: not counted.
-    expect(backupSummary(status({ automatic: auto({ lastAt: null, count: 0, lastFile: null }) }))).toMatchObject({
+    expect(backupSummary(status({ automatic: auto({ lastAt: null, count: 0, newestFile: null }) }))).toMatchObject({
       tone: 'warn',
       title: 'The first backup is on its way.'
     });
-    expect(backupSummary(status({ automatic: auto({ count: 0 }) }))).toMatchObject({
+    expect(backupSummary(status({ automatic: auto({ count: 0, newestAt: null, newestFile: null }) }))).toMatchObject({
       tone: 'warn',
       title: 'No backup is in the backup folder.'
     });
@@ -404,6 +406,33 @@ describe('what the status says', () => {
       tone: 'ok',
       detail: expect.stringContaining('/Volumes/Backup, which iCloud Drive syncs')
     });
+  });
+
+  it('says the newest backup there is to recover from, apart from a newer one no longer in the folder (#6354)', () => {
+    const lastAt = Date.UTC(2026, 11, 10, 19, 33, 35);
+    const newestAt = Date.UTC(2026, 11, 10, 19, 33, 10);
+    const [last, newest] = [lastAt, newestAt].map((at) => new Date(at).toLocaleString());
+    const moved = auto({ sameDisk: true, lastAt, newestAt, newerMissing: true, count: 1 });
+    const said = `The newest backup in the folder was made ${newest}. A newer one, made ${last}, can’t be found unchanged there.`;
+    expect(backupSummary(status({ automatic: moved })).detail).toContain(`${said} The folder holds 1 of this project’s backups.`);
+    // As a later backup fails too, and neither is called the last good one.
+    const failure = { message: 'The drive is full.', at: lastAt + 1e9 };
+    expect(backupSummary(status({ automatic: { ...moved, failure } })).detail).toBe(`The drive is full. ${said}`);
+    expect(backupSummary(status({ automatic: { ...moved, lacking: 1, unheld: 1 } })).title).toBe(
+      'The newest backup in the folder is missing files the site uses.'
+    );
+
+    // None left: said first, though the folder is on the project's own disk.
+    const none = { ...moved, newestAt: null, newestFile: null, newerMissing: false, count: 0 };
+    const noneSaid = `None of this project’s backups can be found unchanged in the folder now. The last one was made ${last}.`;
+    const s = backupSummary(status({ automatic: none }));
+    expect(s).toMatchObject({ tone: 'warn', title: 'No backup is in the backup folder.' });
+    expect(s.detail).toContain(noneSaid);
+    expect(s.detail).not.toContain('The folder holds');
+    expect(s.detail).toContain('on the same disk as the project');
+    expect(backupSummary(status({ automatic: { ...none, failure } })).detail).toBe(`The drive is full. ${noneSaid}`);
+    // One being made now: not yet said to have none.
+    expect(backupSummary(status({ automatic: { ...none, running: true } })).title).toBe('Backups stay on this computer.');
   });
 
   it('says a failure first, with when the last good backup was made', () => {
@@ -434,7 +463,9 @@ describe('what the status says', () => {
         ],
         automatic: auto()
       }),
-      status({ automatic: auto({ failure: { message: 'Gone.', at: 1 } }) })
+      status({ automatic: auto({ failure: { message: 'Gone.', at: 1 } }) }),
+      status({ automatic: auto({ newestAt: 1, newerMissing: true }) }),
+      status({ automatic: auto({ newestAt: null, newestFile: null, count: 0 }) })
     ];
     for (const s of all) {
       const { title, detail } = backupSummary(s);

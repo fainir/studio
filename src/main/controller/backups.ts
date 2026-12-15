@@ -142,10 +142,11 @@ interface Opening {
   record: BackupRecord | null;
   copies: OffMachineCopy[];
   folder: { provider: string | null; sameDisk: boolean | null };
-  /** How many of the backups recorded in the folder are there, as last looked at. */
-  present: number;
-  /** The names of those, and their folder, as last looked at: what the newest lacks is said of them (lastWith). */
-  found: { folder: string; names: string[] } | null;
+  /**
+   * The names of the backups recorded in the folder that weren't there as they were written, as last looked at, and that
+   * folder: one recorded since was just checked there, so it is never said to be missing.
+   */
+  gone: { folder: string; names: string[] } | null;
   /** Saved or published since the last backup began, so one is owed (BackupRecord.pending holds it until one is recorded). */
   pending: boolean;
   timer: ReturnType<typeof setTimeout> | null;
@@ -205,8 +206,7 @@ export class ProjectBackups {
       record: null,
       copies: [],
       folder: { provider: null, sameDisk: null },
-      present: 0,
-      found: null,
+      gone: null,
       pending: false,
       timer: null,
       recheck: null,
@@ -385,8 +385,11 @@ export class ProjectBackups {
     if (o?.session !== s) return undefined;
     const r = o.record;
     const files = r ? filesIn(r, r.folder) : [];
-    // Only those found in this folder, and still recorded there.
-    const lacking = r ? lackingIn(files, new Set(o.found?.folder === r.folder ? o.found.names : [])) : null;
+    // What there is to recover from (#6354): the last one written may have been moved or removed since.
+    const gone = new Set(o.gone && o.gone.folder === r?.folder ? o.gone.names : []);
+    const there = files.filter((f) => !gone.has(f.name));
+    const newest = there.at(-1);
+    const lacking = lackingIn(there);
     const automatic: AutomaticBackup | null =
       r && r.folder !== null
         ? {
@@ -397,16 +400,18 @@ export class ProjectBackups {
             provider: o.folder.provider,
             sameDisk: o.folder.sameDisk,
             lastAt: r.lastAt,
-            lastFile: files.length ? files[files.length - 1]!.name : null,
-            count: Math.min(o.present, files.length),
+            newestAt: newest?.at ?? null,
+            newestFile: newest?.name ?? null,
+            newerMissing: !!newest && newest !== files.at(-1),
+            count: there.length,
             failure: r.failure,
             pruneProblem: r.pruneProblem,
-            lacking: lacking?.lacking ?? 0,
+            lacking: lacking.lacking,
             ...(o.waiting && !o.running ? { waiting: o.waiting } : {}),
             ...(o.unrecorded ? { unrecorded: o.unrecorded } : {}),
-            lastWith: lacking?.lastWith ?? [],
-            unheld: lacking?.unheld ?? 0,
-            ...(lacking?.unsure.length ? { unsure: lacking.unsure } : {}),
+            lastWith: lacking.lastWith,
+            unheld: lacking.unheld,
+            ...(lacking.unsure.length ? { unsure: lacking.unsure } : {}),
             running: !!o.running
           }
         : null;
@@ -565,7 +570,7 @@ export class ProjectBackups {
   }
 
   /**
-   * Look at the backup folder (how many of the backups recorded there are, and which drive it is on), then take the
+   * Look at the backup folder (which of the backups recorded there are gone, and which drive it is on), then take the
    * record as it is by then. Only the newest look's findings are kept, so one that started before a backup was made, or
    * the folder changed, never puts back what it found. Whether this look's were kept.
    */
@@ -602,24 +607,20 @@ export class ProjectBackups {
       );
     const first = await read(o.record);
     const folder = first?.folder ?? null;
-    const [present, facts] =
+    const [gone, facts] =
       first && folder !== null
         ? await Promise.all([
-            countPresent(first, folder),
+            goneFrom(first, folder),
             this.deps.folderFacts(folder, o.session.dir).catch(() => ({ provider: null, sameDisk: null }))
           ])
-        : [
-            { n: 0, present: [] },
-            { provider: null, sameDisk: null }
-          ];
+        : [[], { provider: null, sameDisk: null }];
     const record = await read(first);
     if (this.current !== o || o.looks !== mine) return false;
     o.record = record;
     o.unreadable = unmoved ?? unreadable;
     // Another folder by now: what was found is of the one before, and the look that change starts says the rest.
     if ((record?.folder ?? null) === folder) {
-      o.present = present.n;
-      o.found = folder !== null ? { folder, names: present.present } : null;
+      o.gone = folder !== null ? { folder, names: gone } : null;
       o.folder = facts;
     }
     return true;
@@ -643,8 +644,7 @@ export class ProjectBackups {
     const copies = await this.deps.copies(o.session.dir).catch(() => o.copies);
     if (this.current !== o) return;
     const was = {
-      present: o.present,
-      found: o.found?.names.join('\n'),
+      gone: o.gone?.names.join('\n'),
       record: o.record,
       unreadable: o.unreadable,
       copies: JSON.stringify(o.copies),
@@ -656,8 +656,7 @@ export class ProjectBackups {
     const moved =
       was.copies !== JSON.stringify(o.copies) ||
       (looked &&
-        (was.present !== o.present ||
-          was.found !== o.found?.names.join('\n') ||
+        (was.gone !== o.gone?.names.join('\n') ||
           was.record !== o.record ||
           was.unreadable !== o.unreadable ||
           was.provider !== o.folder.provider ||
@@ -845,8 +844,8 @@ export class ProjectBackups {
         const now = await this.deps.store.get(o.key).catch(() => null);
         const files = now ? filesIn(now, folder) : [];
         const at = files.findIndex((f) => f.name === file.name);
-        const found = new Set(now ? (await countPresent(now, folder)).present : []);
-        lacking = lackingIn(at < 0 ? [...files, file] : files.slice(0, at + 1), found);
+        const gone = new Set(now ? await goneFrom(now, folder) : []);
+        lacking = lackingIn([...(at < 0 ? files : files.slice(0, at)).filter((f) => !gone.has(f.name)), file]);
       }
     } catch (e) {
       if (abort.signal.aborted || this.current !== o || (e instanceof Error && e.message === CALLED_OFF))
@@ -903,11 +902,11 @@ export class ProjectBackups {
   }
 }
 
-/** How many of the backups recorded in `folder` are there now, as they were written (asWritten), and their names. */
-async function countPresent(r: BackupRecord, folder: string): Promise<{ n: number; present: string[] }> {
-  const present: string[] = [];
-  for (const f of filesIn(r, folder)) if (asWritten(await fs.lstat(join(folder, f.name)).catch(() => null), f)) present.push(f.name);
-  return { n: present.length, present };
+/** The names of the backups recorded in `folder` that aren't there now as they were written (asWritten). */
+async function goneFrom(r: BackupRecord, folder: string): Promise<string[]> {
+  const gone: string[] = [];
+  for (const f of filesIn(r, folder)) if (!asWritten(await fs.lstat(join(folder, f.name)).catch(() => null), f)) gone.push(f.name);
+  return gone;
 }
 
 /**
@@ -917,18 +916,19 @@ async function countPresent(r: BackupRecord, folder: string): Promise<{ n: numbe
 const owing = (o: Opening) => (r: BackupRecord | null) => (r && !r.pending && (o.pending || o.recording) ? { ...r, pending: true } : r);
 
 /**
- * How many files the site uses the last of `files` (a folder's backups, oldest first) was made without, and of those
- * before it that are there (`found`), the newest made with each of them (lastWith), how many none was made with, and
- * which of those named couldn't be read to check them when they were kept for the files (`unsure`, #6433).
+ * How many files the site uses the last of `files` (the backups a folder still holds, oldest first) was made without,
+ * and of those before it, the newest made with each of them (lastWith), how many none was made with, and which of those
+ * named couldn't be read to check them when they were kept for the files (`unsure`, #6433).
  */
-function lackingIn(
-  files: readonly BackupFile[],
-  found: ReadonlySet<string>
-): { lacking: number; lastWith: string[]; unheld: number; unsure: string[] } {
+function lackingIn(files: readonly BackupFile[]): {
+  lacking: number;
+  lastWith: string[];
+  unheld: number;
+  unsure: string[];
+} {
   const newest = files.at(-1);
   if (!newest?.lacking?.length) return { lacking: 0, lastWith: [], unheld: 0, unsure: [] };
-  const older = files.slice(0, -1).filter((f) => found.has(f.name));
-  const { holders, unheld } = lastWith([newest, ...older.reverse()]);
+  const { holders, unheld } = lastWith([...files].reverse());
   return {
     lacking: newest.lacking.length,
     lastWith: holders.map((f) => f.name),

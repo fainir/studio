@@ -11,6 +11,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   utimesSync,
@@ -672,6 +673,80 @@ describe('automatic backups', () => {
     expect(t.backups.status(t.session)!.automatic!.count).toBe(0);
   });
 
+  it('say the newest backup still in the folder, apart from a newer one gone from it, and when none is left (#6354)', async () => {
+    const t = setUp();
+    await t.backups.attach(t.session, 'o1');
+    await t.backups.setFolder('o1', t.folder);
+    expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
+    const first = t.backups.status(t.session)!.automatic!;
+    expect(first).toMatchObject({ newestAt: first.lastAt, newestFile: archive.writes[0]!.name, newerMissing: false, count: 1 });
+    await vi.advanceTimersByTimeAsync(HOUR);
+    // The newest lacks a file the site uses: said only while it is the newest there is to recover from.
+    archive.lacking = pictures(1);
+    expect((await t.backups.backUpNow('o1')).ok).toBe(true);
+    const second = t.backups.status(t.session)!.automatic!;
+    expect(second.lastAt).toBeGreaterThan(first.lastAt!);
+    expect(second).toMatchObject({ newestAt: second.lastAt, newestFile: archive.writes[1]!.name, newerMissing: false, lacking: 1 });
+
+    // A sync moved the newest one out while the project was closed.
+    t.close();
+    const [older, newer] = archive.writes.map((w) => join(t.folder, w.name));
+    const away = join(temp(), 'newer.zip');
+    renameSync(newer!, away);
+    await t.reopen('o2');
+    expect(t.backups.status(t.session)!.automatic).toMatchObject({
+      lastAt: second.lastAt,
+      newestAt: first.lastAt,
+      newestFile: archive.writes[0]!.name,
+      newerMissing: true,
+      count: 1,
+      lacking: 0
+    });
+    // Put back, as the folder is looked at again: the newest there is once more. Only an older one gone says nothing.
+    renameSync(away, newer!);
+    rmSync(older!);
+    await vi.advanceTimersByTimeAsync(BACKUP_RECHECK_MS);
+    await settle();
+    expect(t.backups.status(t.session)!.automatic).toMatchObject({ newestAt: second.lastAt, newerMissing: false, count: 1 });
+    rmSync(newer!);
+    await vi.advanceTimersByTimeAsync(BACKUP_RECHECK_MS);
+    await settle();
+    expect(t.backups.status(t.session)!.automatic).toMatchObject({
+      lastAt: second.lastAt,
+      newestAt: null,
+      newestFile: null,
+      newerMissing: false,
+      count: 0,
+      lacking: 0
+    });
+  });
+
+  it('say what the newest backup still in the folder lacks, and the one before it with that (#6354)', async () => {
+    const t = setUp();
+    await t.backups.attach(t.session, 'o1');
+    await t.backups.setFolder('o1', t.folder);
+    archive.held = pictures(2);
+    expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
+    archive.held = [];
+    archive.lacking = pictures(2);
+    expect((await t.backups.backUpNow('o1')).ok).toBe(true);
+    archive.lacking = [];
+    expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
+    expect(t.backups.status(t.session)!.automatic).toMatchObject({ lacking: 0, lastWith: [], count: 3 });
+    const [complete, without, whole] = archive.writes.map((w) => w.name);
+    rmSync(join(t.folder, whole!));
+    await vi.advanceTimersByTimeAsync(BACKUP_RECHECK_MS);
+    await settle();
+    expect(t.backups.status(t.session)!.automatic).toMatchObject({
+      newestFile: without,
+      newerMissing: true,
+      count: 2,
+      lacking: 2,
+      lastWith: [complete],
+      unheld: 0
+    });
+  });
+
   it('stop when turned off, leaving the backups made, and count them again when the folder is chosen again', async () => {
     const t = setUp();
     const other = temp();
@@ -683,7 +758,7 @@ describe('automatic backups', () => {
     expect(t.backups.status(t.session)!.automatic).toMatchObject({ folder: other, count: 0, lastAt: null });
     expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
     await t.backups.setFolder('o1', t.folder);
-    expect(t.backups.status(t.session)!.automatic).toMatchObject({ folder: t.folder, count: 1, lastFile: archive.writes[0]!.name });
+    expect(t.backups.status(t.session)!.automatic).toMatchObject({ folder: t.folder, count: 1, newestFile: archive.writes[0]!.name });
 
     expect(await t.backups.turnOff('o1')).toEqual({ ok: true });
     expect(t.backups.status(t.session)!.automatic).toBeNull();
@@ -1280,7 +1355,7 @@ describe('automatic backups', () => {
       utimesSync(file, when, when);
       await vi.advanceTimersByTimeAsync(BACKUP_RECHECK_MS);
       await settle();
-      expect(t.backups.status(t.session)!.automatic!.count).toBe(0);
+      expect(t.backups.status(t.session)!.automatic).toMatchObject({ count: 0, newestAt: null });
     }
   });
 

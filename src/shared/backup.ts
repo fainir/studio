@@ -47,16 +47,23 @@ export interface AutomaticBackup {
   provider: string | null;
   /** The folder is on the same disk as the project (null: the folder or the project couldn't be looked at). */
   sameDisk: boolean | null;
-  /** When the last backup was written and checked, in ms since the epoch, and its file's name. */
+  /** When the last backup was written and checked, in ms since the epoch, whether or not it is still in the folder. */
   lastAt: number | null;
-  lastFile: string | null;
+  /**
+   * When the newest backup still in the folder was made, and its file's name, as last looked at (#6354): the newest
+   * there is to recover from. Null when none is there.
+   */
+  newestAt: number | null;
+  newestFile: string | null;
+  /** The last backup, made after that one, isn't there as it was written (moved, removed or changed since). */
+  newerMissing: boolean;
   /** How many of this project's backups the folder holds, as last looked at. */
   count: number;
   /** Why the last try failed, while it is the latest outcome, and when. */
   failure: { message: string; at: number } | null;
   /** Why older backups couldn't be removed after the last one was written. */
   pruneProblem: string | null;
-  /** How many files the site uses the newest backup was made without (missing or damaged in the project then). */
+  /** How many files the site uses the newest backup still in the folder was made without (missing or damaged in the project then). */
   lacking: number;
   /**
    * While the newest backup lacks files, the newest in the folder made with each of them, which are kept too (#6475),
@@ -130,7 +137,7 @@ export function backupSummary(status: BackupStatus): { tone: BackupTone; title: 
         auto.waiting && !auto.running ? auto.waiting : null,
         auto.unrecorded ?? null,
         // One made without files the site uses isn't called good: what it lacks, and the one that has them, are said.
-        auto.lastAt ? `The last ${auto.lacking ? '' : 'good '}backup was made ${when(auto.lastAt)}.` : null,
+        auto.lastAt !== null ? madeLine(auto, auto.lastAt, auto.lacking ? 'last' : 'last good') : null,
         auto.lacking ? lackingNote(auto.lacking, auto.lastWith, auto.unheld, auto.unsure) : null,
         ...places
       ]
@@ -154,7 +161,7 @@ export function backupSummary(status: BackupStatus): { tone: BackupTone; title: 
   if (auto?.lacking && !auto.running)
     return {
       tone: 'warn',
-      title: 'The newest backup is missing files the site uses.',
+      title: `The newest backup${auto.newerMissing ? ' in the folder' : ''} is missing files the site uses.`,
       detail: [autoLine(auto), ...places].join(' ')
     };
   if (backupsOffMachine(auto)) {
@@ -169,16 +176,18 @@ export function backupSummary(status: BackupStatus): { tone: BackupTone; title: 
   }
   if (places.length)
     return { tone: 'ok', title: 'A copy is kept off this computer.', detail: [...places, ...(auto ? [autoLine(auto)] : [])].join(' ') };
+  // Nothing to recover from (#6354), which matters before where the folder is.
+  const none = !!auto && auto.lastAt !== null && !auto.count && !auto.running;
   if (auto && auto.sameDisk && !auto.provider)
     return {
       tone: 'warn',
-      title: 'Backups stay on this computer.',
+      title: none ? NONE_LEFT : 'Backups stay on this computer.',
       detail: `${autoLine(auto)} The backup folder is on the same disk as the project, so losing this computer loses both. Choose a folder on another drive or in a cloud drive.`
     };
   if (auto)
     return {
       tone: 'warn',
-      title: auto.running || auto.lastAt === null ? 'The first backup is on its way.' : 'No backup is in the backup folder.',
+      title: none ? NONE_LEFT : 'The first backup is on its way.',
       detail: autoLine(auto)
     };
   return {
@@ -188,15 +197,30 @@ export function backupSummary(status: BackupStatus): { tone: BackupTone; title: 
   };
 }
 
+const NONE_LEFT = 'No backup is in the backup folder.';
+
 /** A time, as the author's computer writes one. */
 const when = (at: number) => new Date(at).toLocaleString();
+
+/**
+ * When the newest backup there is to recover from was made (#6354), and the last one written, at `lastAt`, when that one
+ * isn't in the folder now as it was written: moved, removed or changed since, or on a drive that isn't connected. `last`
+ * is what it is called while it is there.
+ */
+function madeLine(auto: AutomaticBackup, lastAt: number, last = 'last'): string {
+  if (auto.newestAt === null)
+    return `None of this project’s backups can be found unchanged in the folder now. The last one was made ${when(lastAt)}.`;
+  if (auto.newerMissing)
+    return `The newest backup in the folder was made ${when(auto.newestAt)}. A newer one, made ${when(lastAt)}, can’t be found unchanged there.`;
+  return `The ${last} backup was made ${when(lastAt)}.`;
+}
 
 function autoLine(auto: AutomaticBackup): string {
   const where = auto.provider ? `${auto.folder}, which ${auto.provider} syncs` : auto.folder;
   const now = auto.running
     ? 'A backup is being made now.'
     : auto.lastAt !== null
-      ? `The last backup was made ${when(auto.lastAt)}. The folder holds ${auto.count} of this project’s backups.`
+      ? `${madeLine(auto, auto.lastAt)}${auto.count ? ` The folder holds ${auto.count} of this project’s backups.` : ''}`
       : 'No backup has been made yet.';
   const lacking = auto.lacking && !auto.running ? ` ${lackingNote(auto.lacking, auto.lastWith, auto.unheld, auto.unsure)}` : '';
   const kept =
