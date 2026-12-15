@@ -112,10 +112,19 @@ const NO_HARD_LINKS = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EMLI
  * a maker that stopped (or a filesystem without hard links, where it is created exclusively and then written).
  */
 export async function createExclusive(path: string, body: string): Promise<boolean> {
+  // Taken already: nothing is made beside it, so a folder an app only looks into (read-only) is left as it was.
+  if (
+    await fs.lstat(path).then(
+      () => true,
+      () => false
+    )
+  )
+    return false;
   const whole = `${path}.${randomBytes(4).toString('hex')}.new`;
+  // A name another maker drew is theirs, left alone: draw again.
+  if (!(await createUnlinked(whole, body))) return createExclusive(path, body);
   let linked: boolean | null = null;
   try {
-    await fs.writeFile(whole, body, { flag: 'wx' });
     linked = await fs.link(whole, path).then(
       () => true,
       (e: NodeJS.ErrnoException) => {
