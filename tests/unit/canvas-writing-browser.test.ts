@@ -160,7 +160,8 @@ async function command(name: string) {
  * itself. macOS binds it to nothing: there the command goes with the key, as one bound to it would.
  */
 async function matchStyleKey(written = 'V') {
-  const key = { modifiers: 2 | 8, key: written, code: 'KeyV', windowsVirtualKeyCode: 86 };
+  // Command (4) on a Mac, Ctrl (2) elsewhere, with Shift (8).
+  const key = { modifiers: (process.platform === 'darwin' ? 4 : 2) | 8, key: written, code: 'KeyV', windowsVirtualKeyCode: 86 };
   await cdp.send('Input.dispatchKeyEvent', {
     type: 'keyDown',
     ...key,
