@@ -28,13 +28,15 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { FocusEditor } from ${renderer('panels/FocusEditor')};`,
+  `import { Hideable } from ${renderer('lib/hideable')};`,
   'function App() {',
   '  const [props, setProps] = useState(window.initial);',
   '  window.update = (patch) => flushSync(() => setProps((p) => ({ ...p, ...patch })));',
+  '  const { hidden = false, ...editor } = props;',
   "  return h('div', { id: 'panel', style: { height: '400px', width: '320px', overflow: 'auto' } },",
   "    h('button', { id: 'change' }, 'Change'),",
   "    h('div', { style: { height: '300px' } }),",
-  "    h(FocusEditor, { ...props, label: 'Focus point', under: undefined, previewed: true, onSet: () => Promise.resolve(null) }),",
+  "    h(Hideable, { hidden }, h(FocusEditor, { ...editor, label: 'Focus point', under: undefined, previewed: true, onSet: () => Promise.resolve(null) })),",
   "    h('div', { style: { height: '40px' } }));",
   '}',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(App)));"
@@ -179,6 +181,25 @@ describe.skipIf(!browserInstalled)('the crop editor coming into view', { timeout
     expect(await scrolled()).toBe(0);
     await update({ ratio: 3 });
     expect(await scrolled()).toBeGreaterThan(0);
+  });
+
+  it('brings it into view when the save lands just after the canvas showed the new height', async () => {
+    await open(selected(FIRST));
+    // The canvas shows the height being typed before it is saved: its box is measured first.
+    await update({ ratio: 3 });
+    expect(await scrolled()).toBe(0);
+    await update({ revealKey: 'height saved' });
+    expect(await scrolled()).toBeGreaterThan(0);
+  });
+
+  it('stays put when the panel shows again with a crop started while it was hidden', async () => {
+    await open(selected(FIRST));
+    await update({ hidden: true });
+    await update({ ratio: 3, revealKey: 'resized on the canvas' });
+    await update({ hidden: false });
+    expect(await cropping()).toBe(1);
+    expect(await scrolled()).toBe(0);
+    expect(await changeInSight()).toBe(true);
   });
 
   it('lets a change go once the moment has passed', async () => {

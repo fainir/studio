@@ -20,6 +20,7 @@ import {
 import { DraftInput, type DraftHandle } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { useStore } from '../store';
+import { usePanelHidden } from '../lib/hideable';
 
 type Size = Exclude<ResponsiveScope, 'base'>;
 const SIZE_NAME: Record<Size, string> = { phone: 'phone', tablet: 'tablet', desktop: 'desktop', wide: 'wide screen' };
@@ -260,17 +261,23 @@ export function FocusEditor({
   // Choosing a ratio, fit or size that starts a crop grows the editor from a small reference into the full picture:
   // bring it into view if it grew past the panel's edge. Not when another element is selected, its picture loads or
   // its box is measured. The crop can start a frame or two after the change (once the canvas measures the box a new
-  // height gives it), so a change waits a moment for one before it is let go.
+  // height gives it), so a change waits a moment for one before it is let go; or a moment before it, when the canvas
+  // shows a height ahead of its save. Another picture, or the panel shown again with what changed while it was hidden,
+  // reveals nothing.
   const root = useRef<HTMLDivElement>(null);
+  const hidden = usePanelHidden();
   const cropKey = revealKey ?? `${ratio}|${String(fit)}`;
-  const seen = useRef({ target, cropKey, cropping: !!crop, until: 0 });
+  const seen = useRef({ target, cropKey, cropping: !!crop, hidden, until: 0, started: 0 });
   useEffect(() => {
     const was = seen.current;
     const now = Date.now();
-    const until = was.target !== target ? 0 : was.cropKey !== cropKey ? now + REVEAL_WAIT_MS : was.until;
-    const reveal = !!crop && !was.cropping && until > now;
+    const fresh = was.target !== target || hidden || was.hidden;
+    const changed = !fresh && was.cropKey !== cropKey;
+    const until = fresh ? 0 : changed ? now + REVEAL_WAIT_MS : was.until;
+    const started = fresh || !crop ? 0 : was.cropping ? was.started : now;
+    const reveal = !!crop && (was.cropping ? changed && now - started < REVEAL_WAIT_MS : until > now);
     if (reveal) root.current?.scrollIntoView({ block: 'nearest' });
-    seen.current = { target, cropKey, cropping: !!crop, until: crop ? 0 : until };
+    seen.current = { target, cropKey, cropping: !!crop, hidden, until: crop ? 0 : until, started: reveal ? 0 : started };
   });
 
   const pointAt = (e: React.PointerEvent): FocalPoint => {
