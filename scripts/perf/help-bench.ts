@@ -129,8 +129,8 @@ export interface ChecksResult {
   refused: boolean;
   crashed: boolean;
   /** What the thread holds once everything is loaded and its garbage collected. */
-  held: ThreadMemory | null;
-  /** The main isolate's array buffers after every cycle, less those before the first search. */
+  held: ThreadMemory;
+  /** The main isolate's array buffers after the last ordinary idle exit, less those before the first search. */
   arrayBufferGrowth: number;
   afterArticles: Seen;
   afterCold: Seen;
@@ -139,7 +139,7 @@ export interface ChecksResult {
   afterFailure: Counts;
   readsBeforeRetry: Reads;
   afterRetry: Seen;
-  afterCrash: Counts;
+  afterCrash: Seen;
   end: Counts;
 }
 
@@ -147,8 +147,10 @@ export interface ChecksResult {
 export interface Markers {
   /** In the thread while it is loaded: the proof that a snapshot shows them. */
   thread: { tokenizer: number; index: number };
-  /** In the main isolate at the end, and not before the first search. */
+  /** In the main isolate after its last ordinary idle exit, and not before the first search. */
   main: { tokenizer: number; index: number };
+  /** Search files whose text the main isolate still has whole, unparsed. */
+  texts: number;
 }
 
 /** How a process told to stop, or left alone, ended: its exit code, and how long after it had nothing more to do. */
@@ -156,6 +158,8 @@ export interface Quit {
   code: number | null;
   ms: number | null;
   answer?: string;
+  /** Threads the service told to end. */
+  terminated?: number;
 }
 
 export interface CorpusResult {
@@ -211,8 +215,8 @@ export function helpProblems(result: CorpusResult): string[] {
       dispatched: overlapped + cycles
     });
     // Anything kept from each load would add at least what a loaded thread holds live, each time.
-    const held = result.checks.held;
-    if (cycles > 1 && held) {
+    const { held } = result.checks;
+    if (cycles > 1) {
       const grown = live(t.cycles[cycles - 1]) - live(t.cycles[0]);
       expect(
         grown < held.heapUsed + held.external,
@@ -243,10 +247,15 @@ export function helpProblems(result: CorpusResult): string[] {
     const more = n - c.readsBeforeRetry.thread[i];
     expect(more === 1, `checks, the retry: its thread read ${HELP_FILES[i]} ${more} times, not once`);
   });
-  expect(c.afterCrash.starts === starts + 4, 'checks: the lost thread and the one after it were not one start each');
+  expect(c.afterCrash.counts.starts === starts + 4, 'checks: the lost thread and the one after it were not one start each');
   expect(c.end.exits === c.end.starts, `checks: ${c.end.starts - c.end.exits} threads were left at the end`);
 
-  c.afterRetry.reads.main.forEach((n, i) =>
+  // The lost thread may or may not have got as far as reading.
+  c.afterCrash.reads.thread.forEach((n, i) => {
+    const more = n - c.afterRetry.reads.thread[i];
+    expect(more === 1 || more === 2, `checks, after a lost thread: ${HELP_FILES[i]} was read ${more} times, not once`);
+  });
+  c.afterCrash.reads.main.forEach((n, i) =>
     expect(!isSearchOnly(HELP_FILES[i]) || n === 0, `checks: the main isolate read ${HELP_FILES[i]}, which only search needs`)
   );
   expect(sum(c.afterArticles.reads.main) > 0, 'checks: no read of the main isolate was counted, so the probe sees nothing');
@@ -257,7 +266,7 @@ export function helpProblems(result: CorpusResult): string[] {
     );
     expect(result.markers.main[kind] === 0, `checks: ${result.markers.main[kind]} entries of the ${kind} were left in the main isolate`);
   }
-  expect(c.held !== null, 'checks: the thread ended before its memory was read');
+  expect(result.markers.texts === 0, `checks: the main isolate kept the text of ${result.markers.texts} search files`);
   const smallest = Math.min(...Object.values(HELP_SEMANTIC_FILES).map((f) => result.fileBytes[HELP_FILES.indexOf(f)]));
   expect(
     c.arrayBufferGrowth < smallest,
@@ -272,6 +281,7 @@ export function helpProblems(result: CorpusResult): string[] {
       quit.code === 0 && quit.ms !== null && quit.ms < QUIT_MS,
       `a process ${what} did not end by itself within ${QUIT_MS / 1000} s (exit ${quit.code})`
     );
+  expect(result.quitBusy.terminated === 1, 'stopping during a load did not end the thread');
   expect(result.quitBusy.answer === 'stopped', `a search under way on quitting was answered ${result.quitBusy.answer}, not stopped`);
   return problems;
 }
@@ -282,7 +292,8 @@ export function helpProblems(result: CorpusResult): string[] {
  */
 export function countMarkers(
   candidates: Record<'tokenizer' | 'index', string[]>,
-  heaps: Record<'before' | 'thread' | 'after', ReadonlySet<string>>
+  heaps: Record<'before' | 'thread' | 'after', ReadonlySet<string>>,
+  texts: string[] = []
 ): Markers {
   const count = (kind: 'tokenizer' | 'index') => {
     const found = candidates[kind].filter((s) => heaps.thread.has(s) && !heaps.before.has(s));
@@ -291,7 +302,9 @@ export function countMarkers(
   const [tokenizer, index] = [count('tokenizer'), count('index')];
   return {
     thread: { tokenizer: tokenizer.thread, index: index.thread },
-    main: { tokenizer: tokenizer.main, index: index.main }
+    main: { tokenizer: tokenizer.main, index: index.main },
+    // A snapshot gives only the start of a long string.
+    texts: texts.filter((t) => [...heaps.after].some((s) => s.startsWith(t.slice(0, 200)))).length
   };
 }
 
@@ -311,6 +324,7 @@ export function helpReport(run: HelpBenchRun): string {
   const spread = (xs: number[], show: (x: number) => string) =>
     `${show(median(xs))} (${show(Math.min(...xs))} to ${show(Math.max(...xs))})`;
   const ms = (x: number) => `${x.toFixed(x < 10 ? 2 : 0)} ms`;
+  const ended = (q: Quit) => (q.code === 0 && q.ms !== null ? `by itself in ${ms(q.ms)}` : `wrongly (exit ${q.code})`);
   const lines = [
     `${m.cpu}, ${m.cores} cores, ${mib(m.memoryBytes)}, ${m.os} ${m.arch}, load ${m.loadAverage.toFixed(1)}. Electron ${r.electron} (Node ${r.node}, V8 ${r.v8}).`,
     `Medians of ${o.trials} trials (lowest to highest), each a fresh process that loads search ${1 + o.cycles} times.`
@@ -396,7 +410,7 @@ export function helpReport(run: HelpBenchRun): string {
         'Its array buffers, change over the whole run',
         memory((t) => last(t).arrayBuffers - t.baseline.arrayBuffers)
       ),
-      row('Search thread, loaded', c.checks.held ? mib(c.checks.held.heapUsed + c.checks.held.external) : 'not read'),
+      row('Search thread, loaded', mib(c.checks.held.heapUsed + c.checks.held.external)),
       row(
         'Search thread before any collection',
         memory((t) => t.threadAfterCold.heapUsed + t.threadAfterCold.external)
@@ -405,7 +419,7 @@ export function helpReport(run: HelpBenchRun): string {
       row('What the system counts, more than at the start', 'Physical footprint', 'RSS'),
       row('---', '---', '---'),
       row(
-        'Highest during the first cold search',
+        'Highest sampled around the first cold search',
         '',
         memory((t) => t.peakRssBytes - t.baseline.rss)
       ),
@@ -425,7 +439,7 @@ export function helpReport(run: HelpBenchRun): string {
         memory((t) => last(t).rss - t.baseline.rss)
       ),
       '',
-      `A process left with an idle thread ended by itself in ${ms(c.quitIdle.ms ?? NaN)}, and one stopped during a load in ${ms(c.quitBusy.ms ?? NaN)}.`,
+      `A process left with an idle thread ended ${ended(c.quitIdle)}, and one stopped during a load ${ended(c.quitBusy)}.`,
       `Of the search data, ${c.markers.thread.tokenizer} tokenizer and ${c.markers.thread.index} index entries were found in the loaded thread, and ${c.markers.main.tokenizer} and ${c.markers.main.index} of them in the main isolate at the end.`
     );
   }
@@ -503,7 +517,7 @@ export interface HelpBenchRun {
 /** The run could not start: something it needs is missing. */
 export class HelpBenchSetupError extends Error {}
 
-/** A process that hangs is ended after this long, and the run fails. */
+/** A process that hangs is ended this long after the idle times it waits out, and the run fails. */
 const CHILD_MS = 10 * 60_000;
 
 const childEnv = () => {
@@ -511,23 +525,27 @@ const childEnv = () => {
   return { ...Object.fromEntries(keep.flatMap((k) => (process.env[k] ? [[k, process.env[k]]] : []))), ELECTRON_RUN_AS_NODE: '1' };
 };
 
-/** Runs `args` on Electron as Node; gives its output, its exit code, and the time from its first output to its end. */
-function runElectron(electron: string, args: string[]): Promise<{ out: string; code: number | null; afterOutputMs: number | null }> {
+/** Runs `args` on Electron as Node; gives its output, its exit code, and the time from its saying `done` to its end. */
+function runElectron(
+  electron: string,
+  args: string[],
+  limitMs = CHILD_MS
+): Promise<{ out: string; code: number | null; afterDoneMs: number | null }> {
   return new Promise((done, fail) => {
     const child = spawn(electron, args, { env: childEnv(), stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
     let out = '';
     let spoke: number | null = null;
     child.stdout.on('data', (chunk: Buffer) => {
-      spoke ??= performance.now();
       out += chunk.toString('utf8');
+      if (out.includes('done\n')) spoke ??= performance.now();
     });
-    const watchdog = setTimeout(() => child.kill('SIGKILL'), CHILD_MS);
+    const watchdog = setTimeout(() => child.kill('SIGKILL'), limitMs);
     child.once('error', fail);
     let exited = 0;
     child.once('exit', () => (exited = performance.now()));
     child.once('close', (code) => {
       clearTimeout(watchdog);
-      done({ out, code, afterOutputMs: spoke === null ? null : exited - spoke });
+      done({ out, code, afterDoneMs: spoke === null ? null : exited - spoke });
     });
   });
 }
@@ -661,7 +679,7 @@ async function runCorpus(at: {
     const file = join(at.work, 'config.json');
     writeFileSync(file, JSON.stringify(config));
     rmSync(out, { force: true });
-    return runElectron(at.electron, [at.child, file]);
+    return runElectron(at.electron, [at.child, file], CHILD_MS + (config.cycles + 5) * config.idleMs);
   };
   const result = async <T>(mode: ChildConfig['mode'], more?: Partial<ChildConfig>): Promise<T> => {
     const { code } = await start(mode, more);
@@ -671,11 +689,9 @@ async function runCorpus(at: {
 
   const trials: MeasureResult[] = [];
   for (let i = 0; i < at.opts.trials; i++) trials.push(await result<MeasureResult>('measure'));
-  // A thread must outlive the snapshot of it, so its idle time is longer here.
   const checkCycles = Math.min(3, at.opts.cycles);
   const checks = await result<ChecksResult>('checks', {
     probe: join(import.meta.dirname, 'help-probe.cjs'),
-    idleMs: Math.max(4000, at.opts.idleMs),
     cycles: checkCycles
   });
   const heap = (name: string) => snapshotStrings(join(at.work, `${name}.heapsnapshot`));
@@ -688,13 +704,14 @@ async function runCorpus(at: {
       tokenizer: Object.keys(vocab).filter((t) => t.startsWith('##') && t.length >= 5),
       index: bundle.index.labels.filter((t) => t.includes(' '))
     },
-    { before: heap('main-before'), thread: heap('thread'), after: heap('main-after') }
+    { before: heap('main-before'), thread: heap('thread'), after: heap('main-after') },
+    HELP_FILES.filter((f) => isSearchOnly(f) && f.endsWith('.json')).map((f) => readFileSync(join(dir, f), 'utf8'))
   );
 
   const quit = async (mode: 'quit-idle' | 'quit-busy'): Promise<Quit> => {
-    const { code, afterOutputMs } = await start(mode);
-    const { answer } = existsSync(out) ? (JSON.parse(readFileSync(out, 'utf8')) as { answer?: string }) : {};
-    return { code, ms: afterOutputMs, answer };
+    const { code, afterDoneMs } = await start(mode);
+    const seen = existsSync(out) ? (JSON.parse(readFileSync(out, 'utf8')) as Pick<Quit, 'answer' | 'terminated'>) : {};
+    return { code, ms: afterDoneMs, ...seen };
   };
   return {
     name: at.name,

@@ -77,13 +77,13 @@ function sound(): CorpusResult {
       afterFailure: counts(4, 3, 9),
       readsBeforeRetry: reads(4),
       afterRetry: { counts: counts(5, 4, 10), reads: reads(5) },
-      afterCrash: counts(7, 6, 12),
+      afterCrash: { counts: counts(7, 6, 12), reads: reads(6) },
       end: counts(7, 7, 12)
     },
     checkCycles: 2,
-    markers: { thread: { tokenizer: 5000, index: 40 }, main: { tokenizer: 0, index: 0 } },
+    markers: { thread: { tokenizer: 5000, index: 40 }, main: { tokenizer: 0, index: 0 }, texts: 0 },
     quitIdle: { code: 0, ms: 9 },
-    quitBusy: { code: 0, ms: 6, answer: 'stopped' }
+    quitBusy: { code: 0, ms: 6, answer: 'stopped', terminated: 1 }
   };
 }
 
@@ -91,7 +91,7 @@ describe('what the Help search benchmark takes as a fault', () => {
   it('finds none in a sound run, whatever its times are', () => {
     expect(helpProblems(sound())).toEqual([]);
     const slow = sound();
-    Object.assign(slow.trials[0], { coldMs: 9000, warmMs: [900, 900], reloadMs: [9000, 9000], coldDelayMs: 500 });
+    Object.assign(slow.trials[0], { coldMs: 9000, warmMs: [9000, 9000], reloadMs: [9000, 9000], coldDelayMs: 9000 });
     expect(helpProblems(slow)).toEqual([]);
   });
 
@@ -115,10 +115,28 @@ describe('what the Help search benchmark takes as a fault', () => {
     ],
     ['a file loaded twice by one thread', (r) => (r.checks.afterCold.reads.thread[3] = 2), /read index\.json 2 times, not 1/],
     ['a warm search that loads again', (r) => (r.checks.afterWarm.reads = reads(2)), /after the warm searches: the threads read/],
-    ['search data read by the main isolate', (r) => (r.checks.afterRetry.reads.main[3] = 1), /the main isolate read index\.json/],
+    ['search data read by the main isolate', (r) => (r.checks.afterCrash.reads.main[3] = 1), /the main isolate read index\.json/],
     ['search data left in the main isolate', (r) => (r.markers.main.index = 40), /40 entries of the index were left/],
+    ['word pieces left in the main isolate', (r) => (r.markers.main.tokenizer = 3), /3 entries of the tokenizer were left/],
+    ['a search file’s text left in the main isolate', (r) => (r.markers.texts = 1), /kept the text of 1 search files/],
+    [
+      'a main isolate that keeps buffers from each load',
+      (r) => (r.trials[0].cycles = [at(3 * MiB), { ...at(3 * MiB), external: 10 * MiB }]),
+      /the main isolate grew by 9\.0 MiB/
+    ],
+    ['a checked run with other sections found', (r) => (r.checks.wrong = 2), /checks: 2 answers/],
+    ['a lost thread answered with sections', (r) => (r.checks.crashed = false), /whose thread was lost was not answered as unavailable/],
+    [
+      'a load after a lost thread that reads twice',
+      (r) => (r.checks.afterCrash.reads = reads(8)),
+      /after a lost thread: manifest\.json was read 3 times/
+    ],
+    ['a failed thread still there at its retry', (r) => (r.checks.afterRetry.counts = counts(5, 3, 10)), /failed thread had not ended/],
+    ['a slow end', (r) => (r.quitIdle.ms = 60_000), /left idle did not end by itself/],
+    ['a crash on quitting', (r) => (r.quitBusy.code = 1), /stopped during a load did not end by itself/],
+    ['a stop that leaves the thread to finish', (r) => (r.quitBusy.terminated = 0), /did not end the thread/],
     ['a snapshot that shows none of it in the thread', (r) => (r.markers.thread.tokenizer = 0), /too few to look for/],
-    ['a retained file buffer', (r) => (r.checks.arrayBufferGrowth = 448_224), /of buffers, as much as a semantic file/],
+    ['a retained file buffer', (r) => (r.checks.arrayBufferGrowth = 100_004), /of buffers, as much as a semantic file/],
     ['a retry that loads nothing', (r) => (r.checks.afterRetry.reads.thread = reads(4).thread), /the retry: its thread read .* 0 times/],
     ['a failed search answered with sections', (r) => (r.checks.refused = false), /no index was not answered as unavailable/],
     ['a thread left at the end', (r) => (r.checks.end = counts(7, 6, 12)), /1 threads were left/],
@@ -139,7 +157,14 @@ describe('search data in heap snapshots', () => {
       thread: new Set(['##ation', '##ments', 'common', 'saved versions']),
       after: new Set(['common', '##ments'])
     };
-    expect(countMarkers(candidates, heaps)).toEqual({ thread: { tokenizer: 2, index: 1 }, main: { tokenizer: 1, index: 0 } });
+    expect(countMarkers(candidates, heaps)).toEqual({ thread: { tokenizer: 2, index: 1 }, main: { tokenizer: 1, index: 0 }, texts: 0 });
+  });
+
+  it('finds a search file’s text kept whole, though a snapshot cuts it short', () => {
+    const text = `{"terms":[${'"a",'.repeat(1000)}]}`;
+    const heap = new Set([text.slice(0, 1024)]);
+    const none = { tokenizer: [], index: [] };
+    expect(countMarkers(none, { before: new Set(), thread: new Set(), after: heap }, [text, '{"docs":[]}']).texts).toBe(1);
   });
 });
 

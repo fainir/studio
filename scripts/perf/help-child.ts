@@ -11,11 +11,11 @@
  * - `quit-idle` and `quit-busy`: the parent times how long the process takes to end.
  */
 import { execFile } from 'node:child_process';
-import { createWriteStream, readFileSync, renameSync, rmSync, writeFileSync, writeSync } from 'node:fs';
+import { createWriteStream, readFileSync, renameSync, writeFileSync, writeSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { pipeline } from 'node:stream/promises';
-import { setImmediate as turn, setTimeout as sleep } from 'node:timers/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { setFlagsFromString, writeHeapSnapshot } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import type { Worker } from 'node:worker_threads';
@@ -35,6 +35,9 @@ const live = new Set<Worker>();
 const exits: Array<() => void> = [];
 const counts: Counts = { starts: 0, exits: 0, dispatched: 0 };
 const now = (): Counts => ({ ...counts });
+/** Threads told to end, and what to do once, in the same turn, when a search is next sent: no answer can have come yet. */
+let terminated = 0;
+let onDispatch: ((thread: Worker) => void) | null = null;
 
 function makeService(idleMs?: number) {
   return createHelpService({
@@ -52,6 +55,14 @@ function makeService(idleMs?: number) {
       thread.postMessage = (...args: Parameters<Worker['postMessage']>) => {
         counts.dispatched++;
         post(...args);
+        const act = onDispatch;
+        onDispatch = null;
+        act?.(thread);
+      };
+      const terminate = thread.terminate.bind(thread);
+      thread.terminate = () => {
+        terminated++;
+        return terminate();
       };
       thread.once('exit', () => {
         counts.exits++;
@@ -84,7 +95,7 @@ async function collect() {
 function footprint(): Promise<number | null> {
   if (process.platform !== 'darwin') return Promise.resolve(null);
   return new Promise((done) =>
-    execFile('/usr/bin/top', ['-l', '1', '-s', '0', '-pid', String(process.pid), '-stats', 'pid,mem'], (err, out) =>
+    execFile('/usr/bin/top', ['-l', '1', '-s', '0', '-pid', String(process.pid), '-stats', 'pid,mem'], { timeout: 10_000 }, (err, out) =>
       done(err ? null : (parseFootprints(out).get(process.pid) ?? null))
     )
   );
@@ -99,6 +110,7 @@ async function reading(): Promise<Reading> {
 /** What the one live thread's isolate holds, as V8 counts it. */
 async function threadMemory(): Promise<ThreadMemory> {
   const [thread] = live;
+  if (!thread) throw new Error('The search thread ended before its memory was read: give it a longer --idle.');
   const s = await thread.getHeapStatistics();
   return { heapUsed: s.used_heap_size, heapTotal: s.total_heap_size, external: s.external_memory };
 }
@@ -161,12 +173,13 @@ async function measure(): Promise<MeasureResult> {
   const articles = await reading();
   const afterArticles = now();
 
+  // Before the first search, so no thread's idle time runs out meanwhile.
+  const idleDelayMs = await longestDelay(() => sleep(150));
   let coldMs = 0;
   let coldDelayMs = 0;
   const peakRssBytes = await peakRss(async () => {
     coldDelayMs = await longestDelay(async () => (coldMs = await search(cold)));
   });
-  const idleDelayMs = await longestDelay(() => sleep(Math.max(50, coldMs)));
   const threadAfterCold = await threadMemory();
   const warmMs: number[] = [];
   for (let i = 0; i < config.warm; i++) warmMs.push(await search(warm[i % warm.length]));
@@ -223,7 +236,9 @@ async function checks(): Promise<ChecksResult> {
     count(reads: Int32Array, files: string[]): void;
   };
   count(mainReads, config.files);
-  const help = makeService(config.idleMs);
+  // The first thread is ended by hand, since on a busy machine its snapshot can outlast any short idle time.
+  const first = makeService();
+  let help = first;
   const search = async (text: string) => check(text, await help.search({ text, locale: 'en' }));
   const taken = () => ({ thread: [...threadReads], main: [...mainReads] });
   const snapshot = (name: string) => join(config.work, `${name}.heapsnapshot`);
@@ -245,45 +260,45 @@ async function checks(): Promise<ChecksResult> {
   // Taken while the thread is live, which it also collects: what is left is what it holds.
   const [thread] = live;
   await pipeline(await thread.getHeapSnapshot(), createWriteStream(snapshot('thread')));
-  const held = live.size ? await threadMemory() : null;
+  const held = await threadMemory();
   const afterWarm = { counts: now(), reads: taken() };
+  first.stop();
   await allExited();
 
+  help = makeService(config.idleMs);
   for (let i = 0; i < config.cycles; i++) {
     await search(cold);
     await allExited();
   }
   const afterCycles = { counts: now(), reads: taken() };
+  // After nothing but ordinary idle exits: a failure's cleanup could let go of what they kept.
+  await collect();
+  writeHeapSnapshot(snapshot('main-after'));
+  const arrayBufferGrowth = process.memoryUsage().arrayBuffers - before;
 
   // A build's index gone missing, then back: the failed thread ends, and the next search starts one and loads once.
   const index = join(config.dir, 'index.json');
-  const text = readFileSync(index);
-  rmSync(index);
+  renameSync(index, `${index}-away`);
   const refused = await help.search({ text: cold, locale: 'en' }).then(
     () => false,
     (e: unknown) => e instanceof HelpServiceError && e.code === 'unavailable'
   );
   const afterFailure = now();
-  writeFileSync(index, text);
+  renameSync(`${index}-away`, index);
   const readsBeforeRetry = taken();
   await search(cold);
   const afterRetry = { counts: now(), reads: taken() };
   // A thread lost while it loads, and the search after it.
   await allExited();
+  onDispatch = (thread) => void thread.terminate();
   const lost = help.search({ text: warm[0], locale: 'en' }).then(
     () => false,
     (e: unknown) => e instanceof HelpServiceError && e.code === 'unavailable'
   );
-  await turn();
-  void [...live][0].terminate();
   const crashed = await lost;
   await search(cold);
-  const afterCrash = now();
+  const afterCrash = { counts: now(), reads: taken() };
   await allExited();
-
-  await collect();
-  writeHeapSnapshot(snapshot('main-after'));
-  const arrayBufferGrowth = process.memoryUsage().arrayBuffers - before;
   const end = now();
   help.stop();
   return {
@@ -304,7 +319,7 @@ async function checks(): Promise<ChecksResult> {
   };
 }
 
-/** Tells the parent, at once, that the process has nothing more to do. */
+/** Tells the parent, at once, that the process should now end. */
 const done = () => void writeSync(1, 'done\n');
 
 if (config.mode === 'measure' || config.mode === 'checks') {
@@ -322,9 +337,10 @@ if (config.mode === 'measure' || config.mode === 'checks') {
     () => 'answered',
     (e: unknown) => (e instanceof HelpServiceError ? e.code : 'failed')
   );
-  // Stopped once its thread has the search, as `will-quit` stops it.
-  while (!counts.dispatched) await turn();
-  help.stop();
-  writeFileSync(config.out, JSON.stringify({ answer: await answer }));
-  done();
+  // Stopped as its thread is sent the search, as `will-quit` stops it.
+  onDispatch = () => {
+    done();
+    help.stop();
+  };
+  writeFileSync(config.out, JSON.stringify({ answer: await answer, terminated }));
 } else throw new Error(`${basename(process.argv[1])}: unknown mode`);

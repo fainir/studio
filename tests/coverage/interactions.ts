@@ -7769,7 +7769,8 @@ export const INTERACTIONS: Interaction[] = [
     proof: [
       { test: 'tests/e2e/lifecycle.mjs', kind: 'e2e', step: 'quitting saves the focused field' },
       { test: 'tests/e2e/lifecycle.mjs', kind: 'e2e', step: 'Keep editing keeps the app open' },
-      { test: 'tests/e2e/read-only.mjs', kind: 'e2e', step: 'quitting during a read-only preview removes the copy' }
+      { test: 'tests/e2e/read-only.mjs', kind: 'e2e', step: 'quitting during a read-only preview removes the copy' },
+      { test: 'tests/e2e/help-search.mjs', kind: 'e2e', step: 'quitting ends the app while its first search is still loading' }
     ],
     gaps: [
       {
@@ -7905,6 +7906,7 @@ export const INTERACTIONS: Interaction[] = [
         kind: 'e2e',
         step: 'Studio Help’s search over an open project with AI off finds a section and leaves the project and its selection as they were'
       },
+      { test: 'tests/e2e/help-search.mjs', kind: 'e2e', step: 'launching, listing Help and reading articles start no search thread' },
       { test: 'tests/unit/help-service.test.ts', kind: 'unit' },
       { test: 'tests/unit/help-reader-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/help-markdown.test.ts', kind: 'unit' },

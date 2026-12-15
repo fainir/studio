@@ -10,24 +10,36 @@ import { launch, scratch, step, withTimeout } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('help-search');
 
-/** Loaded into the app's main process before its code: every task thread Help's search is sent to, and its exit. */
+/**
+ * Loaded into the app's main process before its code. It counts every thread made and every one sent a task (a search
+ * thread started ahead of any search is one that was made and never sent any), and follows the threads sent Help's
+ * searches. `onSent` runs once, in the turn a search is sent, before its answer can come.
+ */
 const WATCH = `
 {
   const { Worker } = require('node:worker_threads');
-  const seen = (globalThis.__helpThreads = { started: 0, exited: 0, sent: 0, answered: 0 });
-  const known = new WeakSet();
+  const seen = (globalThis.__helpThreads = { made: 0, tasked: 0, started: 0, exited: 0, sent: 0, answered: 0 });
+  require('node:diagnostics_channel').subscribe('worker_threads', () => seen.made++);
+  const tasked = new WeakSet();
+  const searching = new WeakSet();
   const post = Worker.prototype.postMessage;
   Worker.prototype.postMessage = function (message, ...rest) {
-    if (message?.task === 'help-search') {
-      seen.sent++;
-      if (!known.has(this)) {
-        known.add(this);
-        seen.started++;
-        this.once('exit', () => seen.exited++);
-        this.on('message', () => seen.answered++);
-      }
+    const sent = post.call(this, message, ...rest);
+    if (typeof message?.task !== 'string') return sent;
+    if (!tasked.has(this)) seen.tasked++;
+    tasked.add(this);
+    if (message.task !== 'help-search') return sent;
+    seen.sent++;
+    if (!searching.has(this)) {
+      searching.add(this);
+      seen.started++;
+      this.once('exit', () => seen.exited++);
+      this.on('message', () => seen.answered++);
     }
-    return post.call(this, message, ...rest);
+    const act = globalThis.__onSent;
+    globalThis.__onSent = null;
+    act?.();
+    return sent;
   };
 }
 `;
@@ -54,7 +66,7 @@ let { app, win, errors } = await start();
 
 step('launching, listing Help and reading articles start no search thread');
 {
-  assert.deepEqual(await threads(app), { started: 0, exited: 0, sent: 0, answered: 0 });
+  assert.equal((await threads(app)).started, 0);
   const listed = await win.evaluate(() => window.builder.help.list('en'));
   assert.equal(listed.status, 'ok');
   assert.ok(listed.sections.length > 0);
@@ -62,27 +74,25 @@ step('launching, listing Help and reading articles start no search thread');
     const read = await win.evaluate((r) => window.builder.help.read(r, 'en'), ref);
     assert.equal(read.status, 'ok', ref);
   }
-  assert.equal((await threads(app)).started, 0);
+  const { made, tasked, started } = await threads(app);
+  assert.equal(started, 0);
+  assert.equal(made, tasked, 'every thread so far was made for a task of something else');
 }
 
 step('a first search holds up neither the editor nor the main process');
 {
-  const main = app.evaluate(async () => {
-    // Turns of the main process's event loop from the search being sent to its thread to the thread's answer.
+  // The main process's event loop, timed from before the search is asked for to its thread's answer.
+  await app.evaluate(() => {
     const seen = globalThis.__helpThreads;
-    const end = Date.now() + 20_000;
-    while (!seen.sent && Date.now() < end) await new Promise((done) => setTimeout(done, 1));
-    let turns = 0;
-    let longest = 0;
+    const loop = (globalThis.__helpLoop = { turns: 0, longest: 0 });
     let last = performance.now();
-    while (!seen.answered && Date.now() < end) {
-      await new Promise((done) => setTimeout(done, 1));
+    const timer = setInterval(() => {
       const now = performance.now();
-      longest = Math.max(longest, now - last);
+      loop.longest = Math.max(loop.longest, now - last);
       last = now;
-      turns++;
-    }
-    return { turns, longest };
+      if (seen.sent) loop.turns++;
+      if (seen.answered) clearInterval(timer);
+    }, 1);
   });
   const editor = await win.evaluate(async () => {
     const channel = new MessageChannel();
@@ -107,18 +117,23 @@ step('a first search holds up neither the editor nor the main process');
     channel.port1.close();
     return { answer, ms: last - started, turns, longest };
   });
-  const held = await main;
+  const held = await app.evaluate(() => globalThis.__helpLoop);
   assert.equal(editor.answer?.status, 'ok');
   assert.ok(
     editor.answer.hits.some((h) => h.ref.startsWith('importing.wordpress')),
     'the search finds the WordPress article by meaning'
   );
-  assert.ok(editor.turns > 5, `the editor ran ${editor.turns} turns while it waited`);
-  assert.ok(held.turns > 5, `the main process ran ${held.turns} turns while the thread searched`);
+  // A hold-up someone would see. A busy machine can take a process off its core for some tens of milliseconds.
+  for (const [what, { turns, longest }] of Object.entries({ 'the editor': editor, 'the main process': held })) {
+    assert.ok(turns > 1, `${what} ran on while the search did: ${turns} turns`);
+    assert.ok(longest < 250, `${what} was held up for ${longest.toFixed(0)} ms`);
+  }
   const ms = (x) => `${x.toFixed(1)} ms`;
   console.log(`  cold search ${ms(editor.ms)}; longest turn ${ms(editor.longest)} in the editor, ${ms(held.longest)} in the main process`);
-  const { started, exited } = await threads(app);
+  const { made, tasked, started, exited } = await threads(app);
   assert.deepEqual({ started, exited }, { started: 1, exited: 0 });
+  assert.ok(made > 0, 'threads are counted as they are made');
+  assert.equal(made, tasked);
 }
 
 step('quitting ends the app while a search thread waits out its idle time');
@@ -136,15 +151,8 @@ step('quitting ends the app while a search thread waits out its idle time');
 step('quitting ends the app while its first search is still loading');
 {
   assert.equal((await threads(app)).started, 0);
-  // As soon as the search has gone to its thread, which then has everything still to load.
-  await app.evaluate(({ app }) => {
-    const seen = globalThis.__helpThreads;
-    const timer = setInterval(() => {
-      if (!seen.sent) return;
-      clearInterval(timer);
-      app.quit();
-    }, 1);
-  });
+  // In the turn the search is sent to its new thread, which has everything still to load.
+  await app.evaluate(({ app }) => void (globalThis.__onSent = () => app.quit()));
   await quitting(app, () => search(win, 'loading'));
 }
 

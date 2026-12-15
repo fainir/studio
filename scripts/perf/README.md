@@ -1452,9 +1452,11 @@ three minutes themselves are tested on fake time, through the same cleanup (`tes
 share one; a thread reads each Help file once, and the main isolate none that only search needs; an idle thread ends, and
 the next search loads once and finds the same sections; a search with the index missing, or whose thread is lost, is
 answered as unavailable and the next one works; and a process with an idle or loading thread ends by itself. After the
-last cycle the main isolate's heap snapshot must hold none of the tokenizer's word pieces or the index's labels. They are
-looked for in the loaded thread's snapshot too, so a search that stops seeing them fails. Those checks run in a process
-of their own, apart from the timed ones. Times and memory never fail a run.
+last cycle the main isolate's heap snapshot must hold none of the tokenizer's word pieces, the index's labels or a search
+file's unparsed text. The first two are looked for in the loaded thread's snapshot too, so a check that stops seeing
+them fails. Those checks run in a process of their own, apart from the timed ones. Two sizes are limits too, each far
+above the noise: over the cycles the main isolate may not grow by what one loaded thread holds, nor keep array buffers
+the size of the smallest semantic file. No time and no other memory figure fails a run.
 
 **Reading the memory.** The live figures are what V8 counts after a collection, for the main isolate and for the
 thread's. The system's figures also hold what allocators keep to use again after the thread has gone, so they stay
@@ -1473,7 +1475,7 @@ Measured on 2026-12-15 on an M4 Max (14 cores, 36 GB, macOS, busy with other wor
 | Live in the loaded thread                                   |             | 8.1 MiB                           | 11.3 MiB                   |
 | Live in the main isolate, first idle exit against the start |             | +0.4 MiB                          | +0.5 MiB                   |
 | The same, over 8 more loads                                 |             | +0.2 MiB                          | +0.2 MiB                   |
-| RSS at its peak in the first cold search, against the start |             | +43.5 MiB                         | +72.3 MiB                  |
+| Highest RSS sampled around the first cold search, against the start |             | +43.5 MiB                         | +72.3 MiB                  |
 | Footprint with the thread loaded, against the start         |             | +26 MiB                           | +54 MiB                    |
 | Footprint after the first idle exit, against the start      |             | +17 MiB                           | +33 MiB                    |
 | Footprint after 8 more loads, against the start             |             | +16 MiB                           | +26 MiB                    |
