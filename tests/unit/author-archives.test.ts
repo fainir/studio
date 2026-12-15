@@ -700,6 +700,19 @@ describe("an author's archive's old addresses", () => {
     expect(moved.site.redirects ?? []).toEqual([]);
   });
 
+  it('are never taken by a new author given no address, only by one asking for it (#6513)', () => {
+    const renamed = run(exported(blog()), rename('ana-ruiz'));
+    const added = run(renamed, { type: 'author.create', authorId: 'au_new1', name: 'Ana' } as EditOperation);
+    expect(added.authors!.authors.au_new1.slug).toBe('ana-2');
+    // Credited and published, the newcomer has an archive of their own, and the old link still reaches its author.
+    const credited = run(added, post('en_new', '2026-11-06', [{ authorId: 'au_new1' }]));
+    expect(sent(credited)).toMatchObject({ '/blog/author/ana/': '/blog/author/ana-ruiz/' });
+    expect(authorPages(credited).find((p) => p.authorId === 'au_new1')?.route).toBe('/blog/author/ana-2/');
+    // Reusing it on purpose is still theirs to do.
+    const typed = run(renamed, { type: 'author.create', authorId: 'au_new1', name: 'Ana', slug: 'ana' } as EditOperation);
+    expect(typed.authors!.authors.au_new1.slug).toBe('ana');
+  });
+
   it('give way to another author who takes the slug, and follow the newest occupant once it was delivered', () => {
     const renamed = run(exported(blog()), rename('ana-ruiz'));
     const taken = run(renamed, rename('ana', 'au_sam1'));

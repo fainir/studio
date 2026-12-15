@@ -123,6 +123,24 @@ export function authorArchiveTail(prefix: string, route: string): { slug: string
 }
 
 /**
+ * The slugs a kept old address still names as an author's archive in one of the site's collections
+ * (`author/ana/`, or a later page of it): a link someone has to whoever had it. A new author given no address is
+ * never given one of these (freeAuthorSlug, #6513); one asked for by name is.
+ */
+export function redirectedAuthorSlugs(state: Pick<ProjectState, 'site' | 'collections'>): Set<string> {
+  const slugs = new Set<string>();
+  const prefixes = Object.values(state.collections).flatMap((c) => (typeof c?.settings.route === 'string' ? [c.settings.route] : []));
+  for (const r of state.site.redirects ?? []) {
+    if (typeof r?.from !== 'string') continue;
+    for (const prefix of prefixes) {
+      const at = authorArchiveTail(prefix, r.from);
+      if (at) slugs.add(at.slug);
+    }
+  }
+  return slugs;
+}
+
+/**
  * The term ID and page number an address of a term's archive in grouping `taxonomy` under `prefix` names
  * (`tag/reading/page/2/`), or null for any other (#5734). Only a later page as an archive numbers one.
  */
