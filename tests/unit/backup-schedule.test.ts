@@ -39,6 +39,7 @@ vi.mock('../../src/main/project/backup-archive', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/main/project/backup-archive')>();
   const { writeFileSync: write, rmSync: rm, statSync: stat } = await import('node:fs');
   const { join: at } = await import('node:path');
+  const { createHash } = await import('node:crypto');
   return {
     ...real,
     writeBackup: async (opts: { folder: string; name: string; capture: (dest: string) => Promise<void>; signal?: AbortSignal }) => {
@@ -56,7 +57,7 @@ vi.mock('../../src/main/project/backup-archive', async (importOriginal) => {
         name: opts.name,
         size: 3,
         mtime,
-        sha256: 'x',
+        sha256: createHash('sha256').update('zip').digest('hex'),
         at: Date.now(),
         ...(archive.lacking.length ? { lacking: archive.lacking } : {}),
         synced: archive.synced

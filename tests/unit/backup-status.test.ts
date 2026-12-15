@@ -342,6 +342,15 @@ describe('what the status says', () => {
     expect(lackingNote(1, [], 1)).toMatch(/put it back\. No backup this computer made in the folder has it\.$/);
   });
 
+  it('says which backup kept for a file the newest lacks couldn’t be checked, beside the one before it (#6433)', () => {
+    expect(lackingNote(2, ['b.zip', 'a.zip'], 0, ['b.zip'])).toMatch(
+      /The last backups made with them, b\.zip and a\.zip, are kept as well until a backup has them again\. b\.zip couldn’t be read to check that it is undamaged: it may be held online only\.$/
+    );
+    expect(lackingNote(3, ['b.zip', 'a.zip'], 1, ['b.zip', 'a.zip'])).toContain(
+      'b.zip and a.zip couldn’t be read to check that they are undamaged: they may be held online only. No backup this computer made in the folder has the other one.'
+    );
+  });
+
   it('warns when nothing is kept off this computer, of the editable project', () => {
     const s = backupSummary(status());
     expect(s.tone).toBe('warn');
