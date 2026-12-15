@@ -419,8 +419,10 @@ export async function installHistory(session: HistoryHost, history: HistoryFile)
   session.history = history;
   // Never over a list that could not be read (#6424): it may hold every earlier step.
   if (session.historyUnread) return;
-  await atomicWrite(session.local('history', 'history.json'), historyText(history, session.savedRevision));
-  session.listedRevision = session.savedRevision;
+  // At the revision as it stands, which a step recorded before its revision is saved (an outside change's) is already
+  // at: a list written earlier never carries the same one (#6532). Whatever reads it takes the later of it and the rest.
+  await atomicWrite(session.local('history', 'history.json'), historyText(history, session.revision));
+  session.listedRevision = session.revision;
 }
 
 /** Record a step for a change already on disk (one made outside the app, or a settled conflict). */

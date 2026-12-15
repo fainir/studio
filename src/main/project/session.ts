@@ -1314,7 +1314,7 @@ export class ProjectSession extends EventEmitter {
     // An earlier list than the one the documents were last recorded after (#6532), read before a sync caught up: held
     // as one that could not be read is, so nothing only its later steps name is collected and it is never written over.
     // The record that tells it is left as it is too, so the next opening that reads the earlier list tells it again.
-    else if (await listBehind(listed, s.local(SAVED_DOCUMENTS_FILE))) {
+    else if (listed && (await listBehind(listed, s.local(SAVED_DOCUMENTS_FILE)))) {
       s.historyUnread = s.historyBehind = true;
       s.openNotes.push(HISTORY_BEHIND);
     }
@@ -2201,8 +2201,13 @@ export class ProjectSession extends EventEmitter {
         this.docs = nextDocs;
         this.history = history;
         this.listedRevision = historyRevision(historyFile);
-        // Read whole now, and no earlier than the list last saved, History is the session's to write again (#6424, #6532).
-        if (Array.isArray(historyFile?.entries) && this.historyUnread && !(await listBehind(listText!, this.local(SAVED_DOCUMENTS_FILE)))) {
+        // An earlier list than the one last saved is held as opening holds it (#6532); one read whole now, and no
+        // earlier, is the session's to write again (#6424).
+        const behind = !!listText && (await listBehind(listText, this.local(SAVED_DOCUMENTS_FILE)));
+        if (behind && !this.historyUnread) {
+          this.historyUnread = this.historyBehind = true;
+          this.openNotes.push(HISTORY_BEHIND);
+        } else if (Array.isArray(historyFile?.entries) && this.historyUnread && !behind) {
           this.historyUnread = this.historyBehind = false;
           this.openNotes = this.openNotes.filter((n) => n !== HISTORY_UNREADABLE && n !== HISTORY_BEHIND);
         }
@@ -4383,7 +4388,8 @@ export class ProjectSession extends EventEmitter {
     return aiRuns.emitNotes(this.host, pending);
   }
   notesPending(): PendingNotes[] {
-    return aiRuns.notesPending(this.host);
+    // An earlier list's may since have been made, or the notes changed after (#6532): none is moved from it.
+    return this.historyBehind ? [] : aiRuns.notesPending(this.host);
   }
   notesPendingUnreadable(): string[] {
     return aiRuns.notesPendingUnreadable(this.host);

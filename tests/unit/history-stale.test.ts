@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
+import { entryDocPath } from '../../src/main/project/documents';
 import { SAVED_DOCUMENTS_FILE } from '../../src/main/project/saved-documents';
 import { ProjectSession } from '../../src/main/project/session';
 import { HISTORY_BEHIND } from '../../src/main/project/session-shared';
@@ -160,8 +161,11 @@ describe('opening while History reads as an earlier list', () => {
     );
     expect(made.ok).toBe(true);
     // Undone and redone while open, from History held in memory.
+    expect(s.historyInfo().undoLabel).toBe('New post');
     expect((await s.undo()).ok).toBe(true);
+    expect(s.state.collections.posts?.entries.en_meanwhile1).toBeUndefined();
     expect((await s.redo()).ok).toBe(true);
+    expect(s.state.collections.posts?.entries.en_meanwhile1?.title).toBe('Meanwhile');
     await s.collectGarbage();
     await close(s);
     expect(readFileSync(list).equals(earlier)).toBe(true);
@@ -170,6 +174,42 @@ describe('opening while History reads as an earlier list', () => {
     s = await open(dir);
     expect(s.state.collections.posts?.entries.en_meanwhile1?.title).toBe('Meanwhile');
     await undoesTheDelete(s);
+  });
+
+  it('tells an earlier list from one that recorded a change made outside the app since', async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'so-history-stale-')));
+    dirs.push(root);
+    const dir = join(root, 'site');
+    // A draft the project was made with: no step of History names it.
+    const state = applyOperations(createStarterState('blank', 'Cafe', false), [
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', entryId: DRAFT, title: 'Island picnic', publishedAt: '2026-06-01', draft: true },
+      { type: 'entry.update', collectionId: 'posts', entryId: DRAFT, excerpt: TEXT }
+    ]).state;
+    await (await ProjectSession.create(dir, state)).close();
+    const list = join(dir, '.siteorigin', 'history', 'history.json');
+    let s = await open(dir);
+    const welcome = { type: 'entry.create', collectionId: 'posts', entryId: 'en_welcome1', title: 'Welcome', publishedAt: '2026-05-01' };
+    expect((await s.apply({ operations: [welcome] }, { label: 'New post' })).ok).toBe(true);
+    await close(s);
+    const earlier = readFileSync(list);
+    s = await open(dir);
+    // Deleted in another app while the project is open: History takes it as a step of its own.
+    rmSync(join(dir, entryDocPath('posts', DRAFT)));
+    expect(await s.reloadChanged([entryDocPath('posts', DRAFT)])).toEqual({ ok: true });
+    expect(s.historyInfo().undoLabel).toBe('External change');
+    await close(s);
+    const current = readFileSync(list);
+    writeFileSync(list, earlier);
+    s = await open(dir);
+    expect(s.openNotes).toEqual([HISTORY_BEHIND]);
+    await s.collectGarbage();
+    await close(s);
+    writeFileSync(list, current);
+    s = await open(dir);
+    expect(s.historyInfo().undoLabel).toBe('External change');
+    expect((await s.undo()).ok).toBe(true);
+    expect(s.state.collections.posts?.entries[DRAFT]?.excerpt).toBe(TEXT);
   });
 
   it('collects as before once the current list is read', async () => {
