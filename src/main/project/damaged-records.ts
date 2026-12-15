@@ -126,7 +126,6 @@ export async function setAsideDamagedRecords(dir: string): Promise<string[]> {
       }
       // A good copy put back just before the move is put back again, and looked at anew.
       if (!(await fs.readFile(keptAbs).catch(() => null))?.equals(read.bytes)) {
-        // Without hard links, moved back only while nothing has taken its place.
         await fs
           .link(keptAbs, abs)
           .then(
@@ -149,13 +148,12 @@ export async function setAsideDamagedRecords(dir: string): Promise<string[]> {
 
 /** Whether `rel` is a plain file in the project reached through no link on the way. */
 async function plainFileHere(dir: string, rel: string): Promise<boolean> {
-  let at = dir;
-  let st = null;
-  for (const part of rel.split('/')) {
-    st = await fs.lstat((at = join(at, part))).catch(() => null);
-    if (!st || st.isSymbolicLink()) return false;
+  const parts = rel.split('/');
+  for (let i = 1; i <= parts.length; i++) {
+    const st = await fs.lstat(join(dir, ...parts.slice(0, i))).catch(() => null);
+    if (!st || st.isSymbolicLink() || (i === parts.length && !st.isFile())) return false;
   }
-  return !!st?.isFile();
+  return true;
 }
 
 /** Whether a damaged History's list set aside at an earlier open is still kept, so its steps' copies are too. */
