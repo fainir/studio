@@ -11,7 +11,7 @@ import { SERVER_HEADERS_FILE, VERCEL_CONFIG_FILE } from '@generator/host-redirec
 import { readIfExists, toJson } from './fsutil';
 import { DOC_DIR, foreignFormat, ProjectFormatError } from './documents';
 import { heldAsMedia } from './versions';
-import type { HistoryEntry, HistoryFile, PendingNotes } from './session-types';
+import type { HistoryEntry, HistoryFile, PendingNotes, RunMarker } from './session-types';
 import type { ToolError } from '@shared/ops';
 import type { FileText } from '@shared/api';
 import { type ComponentDefinition, GENERATOR_VERSION, type ProjectState } from '@shared/types';
@@ -216,14 +216,34 @@ export const foreignJournal = (version: number) =>
  */
 export async function assertKnownRollback(dir: string) {
   const marker = await readIfExists(join(dir, LOCAL_DIR, 'sessions', 'active-run.json'));
-  let paths: unknown;
+  // One that does not read as a whole record is never rolled back: recovery leaves the run unfinished (#6529).
+  const run = marker === null ? null : runMarkerOf(marker);
+  if (run) await assertKnownRollbackOf(dir, run);
+}
+
+/**
+ * An AI run's marker (RunMarker) as `text` holds it, or null when it is not a whole one: empty, cut short, or not the
+ * shape the app writes. The app only ever replaces it whole, so a marker that reads so was read short or is damaged,
+ * never a run with nothing to roll back (#6529).
+ */
+export function runMarkerOf(text: string): RunMarker | null {
+  let run: unknown;
   try {
-    paths = marker ? (JSON.parse(marker) as { paths?: unknown } | null)?.paths : undefined;
+    run = JSON.parse(text);
   } catch {
-    return; // recovery discards an unreadable marker
+    return null;
   }
-  if (!paths || typeof paths !== 'object') return;
-  for (const [path, d] of Object.entries(paths as Record<string, { before?: unknown } | null>)) {
+  const entries = (v: unknown) =>
+    !!v && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every((d) => !!d && typeof d === 'object');
+  if (!run || typeof run !== 'object' || Array.isArray(run)) return null;
+  const r = run as { id?: unknown; paths?: unknown; files?: unknown };
+  if (typeof r.id !== 'string' || !entries(r.paths) || (r.files !== undefined && !entries(r.files))) return null;
+  return run as RunMarker;
+}
+
+/** Refuse rolling back `run` when it would write a document of another format (assertKnownRollback). */
+export async function assertKnownRollbackOf(dir: string, run: RunMarker) {
+  for (const [path, d] of Object.entries(run.paths as Record<string, { before?: unknown } | null>)) {
     const blob = d?.before;
     if (typeof blob !== 'string' || !/^[a-f0-9]{64}$/.test(blob)) continue;
     const text = await readIfExists(join(dir, LOCAL_DIR, 'history', 'blobs', `${blob}.json`));

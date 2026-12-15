@@ -979,6 +979,72 @@ describe('an interrupted AI change whose checkpoint cannot be read as the projec
       expect(again.state.pages[home].seo.description).toBe('Mine');
     });
 
+  /** Every read of the run's record returns only its first 40 bytes, with no error, while the file stays whole. */
+  function readMarkerShort() {
+    const real = fsp.readFile.bind(fsp) as (...args: unknown[]) => Promise<unknown>;
+    vi.spyOn(fsp, 'readFile').mockImplementation((async (...args: unknown[]) => {
+      const got = await real(...args);
+      return String(args[0]).endsWith('active-run.json') ? (got as string | Buffer).slice(0, 40) : got;
+    }) as typeof fsp.readFile);
+  }
+
+  it('leaves a whole record on disk as it is when it reads back short, and rolls the run back from a whole read', async () => {
+    const { dir, home } = await crashedRun();
+    const whole = readFileSync(join(dir, MARKER), 'utf8');
+    readMarkerShort();
+    const again = await reopen(dir);
+    expect(again.saveUnfinished).toBe(true);
+    expect(again.recoveryNotes.join(' ')).toMatch(/could not be read/);
+    expect((await again.retrySave()).ok).toBe(false);
+    vi.restoreAllMocks();
+    expect(readFileSync(join(dir, MARKER), 'utf8')).toBe(whole);
+    expect(read(dir, SITE).name).toBe('Draft name');
+    expect((await again.retrySave()).ok).toBe(true);
+    expect(read(dir, SITE).name).toBe('Persist');
+    expect(again.state.pages[home].seo.description).toBe('Mine');
+  });
+
+  it('decides nothing of a finished run beside a record that reads back short: a whole read finishes it', async () => {
+    const { dir, s } = await make();
+    expect(await s.beginRun('run_done')).toBeNull();
+    const ops = [{ type: 'site.update' as const, name: 'AI name' }];
+    expect((await s.apply({ operations: ops }, { label: 'AI', source: 'ai', runId: 'run_done', history: false })).ok).toBe(true);
+    // The app stops once the completion's journal is in place, before History is.
+    const rename = fsp.rename.bind(fsp);
+    vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
+      if (String(to).endsWith('history.json')) throw Object.assign(new Error('injected crash'), { code: 'EIO' });
+      return rename(from, to);
+    });
+    await s.completeRun('AI: test').catch(() => undefined);
+    vi.restoreAllMocks();
+    await s.releaseLock();
+    const journal = readFileSync(join(dir, '.siteorigin/journal.json'), 'utf8');
+    const whole = readFileSync(join(dir, MARKER), 'utf8');
+    expect(JSON.parse(journal).finishRun).toBe('run_done');
+    // The record reads short while the completion's journal is there, and whole once it is gone. Neither the
+    // completion nor the rollback is decided from the short read, so a whole one after never undoes a finished request.
+    const real = fsp.readFile.bind(fsp) as (...args: unknown[]) => Promise<unknown>;
+    let short = 0;
+    vi.spyOn(fsp, 'readFile').mockImplementation((async (...args: unknown[]) => {
+      const got = await real(...args);
+      if (!String(args[0]).endsWith('active-run.json') || !existsSync(join(dir, '.siteorigin/journal.json'))) return got;
+      short++;
+      return (got as string | Buffer).slice(0, 40);
+    }) as typeof fsp.readFile);
+    const again = await reopen(dir, 'test', { force: true });
+    vi.restoreAllMocks();
+    expect(short).toBeGreaterThan(0);
+    expect(again.saveUnfinished).toBe(true);
+    expect(again.recoveryNotes.join(' ')).toMatch(/could not be read/);
+    expect(readFileSync(join(dir, '.siteorigin/journal.json'), 'utf8')).toBe(journal);
+    expect(readFileSync(join(dir, MARKER), 'utf8')).toBe(whole);
+    expect(read(dir, SITE).name).toBe('AI name');
+    expect((await again.retrySave()).ok).toBe(true);
+    expect(read(dir, SITE).name).toBe('AI name');
+    expect(again.historyInfo().entries.find((e) => e.runId === 'run_done')?.applied).toBe(true);
+    expect(existsSync(join(dir, MARKER))).toBe(false);
+  });
+
   it('changes none of its files until every one can be rolled back, so its documents stay in step', async () => {
     const { dir, s } = await make();
     await s.beginRun('run_page');

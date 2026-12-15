@@ -1280,13 +1280,15 @@ export class ProjectSession extends EventEmitter {
     // A change the project CLI (#4576) left part way is the CLI's to put back: opened, its files would read as an edit.
     if (await cliChangeCutShort(dir)) throw new ProjectFormatError(CLI_CHANGE_CUT_SHORT);
     // Both recoveries run before the documents are first read: a file a crash left broken may be one they restore.
-    if ((await s.recoverJournal()) === 'finished') s.finishedSaveOnOpen = true;
+    const journaled = await s.recoverJournal();
+    if (journaled === 'finished') s.finishedSaveOnOpen = true;
     // Or one finished at an opening the app stopped during before the backup it owes was on record (#6494).
     else if (existsSync(s.local(BACKUP_OWED))) s.finishedSaveOnOpen = true;
     s.backupOwedNote = await readIfExists(s.local(BACKUP_OWED));
     // An AI request it could not roll back yet is never taken for finished: the save is unfinished, so nothing more is
-    // written (no Undo, backup or sweep) until Retry or a later open rolls it back (#6442).
-    if ((await s.recoverInterruptedRun()) === 'unfinished') s.unsettled = true;
+    // written (no Undo, backup or sweep) until Retry or a later open rolls it back (#6442). A save left unfinished as its
+    // run's record could not be read whole leaves the run as it is too: the save may be the one that finishes it (#6529).
+    if (journaled === 'unfinished' || (await s.recoverInterruptedRun()) === 'unfinished') s.unsettled = true;
     recovering();
     // The update the author asked for, recorded before anything reads the lock: a lock changed since it was shown is
     // left as it is, and the project opens read-only again, saying why.
@@ -1935,7 +1937,7 @@ export class ProjectSession extends EventEmitter {
     return canonicalConflicts.sameAsVersion(this.host, path, disk, blob);
   }
   /** A Retry passes `replayed`, which collects the files the replay leaves as the save meant (session-conflicts.ts). */
-  private recoverJournal(replayed: Set<string> | null = null): Promise<'none' | 'set-aside' | 'finished'> {
+  private recoverJournal(replayed: Set<string> | null = null): Promise<'none' | 'set-aside' | 'finished' | 'unfinished'> {
     return canonicalConflicts.recoverJournal(this.host, replayed);
   }
   private markerFit(m: unknown, markerText: string): Promise<'fits' | 'other' | 'unfit'> {
