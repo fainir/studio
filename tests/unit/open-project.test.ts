@@ -644,6 +644,43 @@ describe('opening a project ZIP file (#263)', () => {
     expect((await c.open(zip)).needsTrust?.dir).toBe(join(parent, 'cafe'));
   });
 
+  it('says a cancel was too late once the project is moving into its folder, and keeps it there (#6450)', async () => {
+    const zip = await editableZip();
+    const parent = tmp('so-recipient-');
+    const c = new Controller(() => null);
+    const rename = fsp.rename.bind(fsp);
+    const answers: unknown[] = [];
+    vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
+      // The unpacking dialog's Cancel, while the finished copy moves into its folder (a slow disk): past calling off.
+      if (String(from).includes('.siteorigin-open-')) answers.push(c.cancelUnpacking());
+      await rename(from, to);
+      // And again once it is there, before the open has heard.
+      if (String(from).includes('.siteorigin-open-')) answers.push(c.cancelUnpacking());
+    });
+    chooseFolder(parent);
+    const r = await c.open(zip);
+    expect(answers).toEqual(['late', 'late']);
+    // The copy is kept, and the trust prompt names where.
+    expect(r.needsTrust?.dir).toBe(join(parent, 'cafe'));
+    expect(r.needsTrust?.reason).toBe('unpacked');
+    expect(readdirSync(parent)).toEqual(['cafe']);
+    // Before the move, the same Cancel removes everything, and says so.
+    vi.restoreAllMocks();
+    const early = tmp('so-recipient-');
+    const mkdir = fsp.mkdir.bind(fsp);
+    let answer: unknown;
+    vi.spyOn(fsp, 'mkdir').mockImplementation(async (p, o) => {
+      if (answer === undefined && String(p).includes('.siteorigin-open-')) answer = c.cancelUnpacking();
+      return mkdir(p, o as never);
+    });
+    chooseFolder(early);
+    expect(await c.open(zip)).toEqual({ ok: false });
+    expect(answer).toBe('cancelled');
+    expect(readdirSync(early)).toEqual([]);
+    // With nothing being unpacked, nothing is called off.
+    expect(c.cancelUnpacking()).toBeNull();
+  });
+
   it('never unpacks into a folder that appears while it unpacks, and never inherits an old folder’s trust', async () => {
     const zip = await editableZip();
     const parent = tmp('so-recipient-');

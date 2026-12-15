@@ -59,6 +59,7 @@ import type {
   SourceSyncStatus,
   TrustRequest,
   Downloading,
+  UnpackCancel,
   Unpacking
 } from '@shared/api';
 import { packageOf } from '../codecheck';
@@ -1250,8 +1251,11 @@ export class ProjectLifecycle {
   /** Every open under way, so its window going can call off a project ZIP file being opened. */
   private openAborts = new Set<AbortController>();
 
-  /** The open whose ZIP file is being unpacked now: the one the unpacking dialog's Cancel means. */
-  private unpacking: AbortController | null = null;
+  /**
+   * The open whose ZIP file is being unpacked now: the one the unpacking dialog's Cancel means, and whether its project
+   * is already moving into its folder, too late for a cancel to stop it (#6450).
+   */
+  private unpacking: { abort: AbortController; placing: boolean } | null = null;
 
   /** The open whose project's files are being downloaded from a cloud drive now (#3413), by the id its dialog shows. */
   private downloading: { id: number; abort: AbortController } | null = null;
@@ -2276,8 +2280,10 @@ export class ProjectLifecycle {
       sent = now;
       this.context.send('projects:unpacking', { name, dir: parent, folder, done, total } satisfies Unpacking);
     };
+    const unpacking = { abort, placing: false };
     const run = unpackProject(file, project, parent, slug, {
       signal: abort.signal,
+      onPlacing: (placing) => (unpacking.placing = placing),
       beforePublish: async (dir, staged) => {
         const at = canonicalDir(dir);
         await untrust(at);
@@ -2291,7 +2297,7 @@ export class ProjectLifecycle {
     });
     // Quitting calls it off and waits for it, as for a new project being made.
     this.creations.set(run, abort);
-    this.unpacking = abort;
+    this.unpacking = unpacking;
     progress(0, filesToWrite(project.entries, project.root));
     let dir: string;
     try {
@@ -2314,16 +2320,23 @@ export class ProjectLifecycle {
       return { ok: false, message: `Could not unpack ${name} into ${parent}: ${(e as Error).message}` };
     } finally {
       this.creations.delete(run);
-      if (this.unpacking === abort) this.unpacking = null;
+      if (this.unpacking === unpacking) this.unpacking = null;
       this.context.send('projects:unpacking', null);
     }
     const unpacked = canonicalDir(dir);
     return { ok: false, needsTrust: { dir: unpacked, name, reason: 'unpacked', summary: await trustSummary(unpacked) } };
   }
 
-  /** The unpacking dialog's Cancel: call off the ZIP file being unpacked (any other open waiting goes on). */
-  cancelUnpacking() {
-    this.unpacking?.abort();
+  /**
+   * The unpacking dialog's Cancel: call off the ZIP file being unpacked (any other open waiting goes on). Answers
+   * 'cancelled' when that removes everything unpacked, 'late' when the project was already moving into its folder and is
+   * kept should it get there (#6450), and null with nothing being unpacked.
+   */
+  cancelUnpacking(): UnpackCancel {
+    const unpacking = this.unpacking;
+    if (!unpacking) return null;
+    unpacking.abort.abort();
+    return unpacking.placing ? 'late' : 'cancelled';
   }
 
   /** The downloading dialog's Cancel: call off the open whose files download `id` is (#3413), if it still is. */

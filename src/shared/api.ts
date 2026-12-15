@@ -1580,6 +1580,11 @@ export type RepairProjectResult = { ok: true; name: string; archive: string; clo
  * number follows it), with `done` of its `total` files written so far.
  */
 export type Unpacking = { name: string; dir: string; folder: string; done: number; total: number };
+/**
+ * What the unpacking dialog's Cancel did (#6450): 'cancelled' removes everything unpacked; 'late' came once the project
+ * was already moving into its folder, where it is kept should it get there; null found nothing being unpacked.
+ */
+export type UnpackCancel = 'cancelled' | 'late' | null;
 
 /**
  * The files of the project in `dir` (its folder named `name`) that a cloud drive left in the cloud only, being
@@ -5284,11 +5289,13 @@ export interface BuilderApi {
      */
     recentPicture(dir: string): Promise<{ token: string; type: string; bytes: Uint8Array } | null>;
     /**
-     * Call off a project ZIP file being unpacked: the open then answers { ok: false } and nothing is left behind. With
-     * the `id` of a download of a project's files from a cloud drive (Downloading), call off that open instead, if it
-     * is still downloading: it answers { ok: false }, and what was downloaded stays on this computer.
+     * Call off a project ZIP file being unpacked: the open then answers { ok: false } and nothing is left behind,
+     * unless the answer is 'late' (UnpackCancel): the project was already moving into its folder, and if it gets there
+     * the open goes on to ask for trust as usual. With the `id` of a download of a project's files from a cloud drive
+     * (Downloading), call off that open instead, if it is still downloading: it answers { ok: false }, and what was
+     * downloaded stays on this computer; the call itself then answers null.
      */
-    cancelOpen(download?: number): Promise<void>;
+    cancelOpen(download?: number): Promise<UnpackCancel>;
     /**
      * The recent project whose card the pointer or keyboard focus has come to rest on, or null once none is (#1767): its
      * preview starts, for an open of it to take over. Only one is ever started, and only when its open would start it.
