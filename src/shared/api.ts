@@ -1107,11 +1107,12 @@ export interface SavedCopy {
  * compares the two and chooses which to keep.
  */
 export interface CloudCopy {
-  /** The copy, relative to the project folder: a file for a page or an entry, a folder for a component or a collection. */
+  /** The copy, relative to the project folder: a folder for a component or a collection, a file for anything else. */
   path: string;
   /** The project document (a folder, for a component or a collection) it is a copy of. */
   original: string;
-  kind: 'page' | 'entry' | 'component' | 'collection';
+  /** `document`: one of the project's single documents (its site settings, its brief), told by `original`. */
+  kind: 'page' | 'entry' | 'component' | 'collection' | 'document';
   /** The original is not there (removed since the drive made the copy): keeping the copy puts it back. */
   originalMissing?: true;
 }
