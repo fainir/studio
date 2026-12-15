@@ -126,6 +126,9 @@ describe('which addresses are checkout links', () => {
     ['paddle', `${PADDLE}?transaction_id=${PADDLE_TXN}&locale=pt-BR&theme=dark`],
     ['paddle', `${PADDLE}?discount_id=dsc_01gtf15svsqzgp9325ss4ebmwt&paddle_customer_id=ctm_01gm82kny0ad1tk358gxmsq87m`],
     ['paddle', `HTTPS://PAY.PADDLE.IO/checkout/${PADDLE_ID}/`],
+    // The rest of the query Paddle documents, and a key with capitals: its form isn't given.
+    ['paddle', `${PADDLE}?country_code=US&postal_code=10021&app_user_id=u42&allowed_payment_methods=card,paypal&show_add_tax_id=false`],
+    ['paddle', 'https://pay.paddle.io/checkout/hsc_01jt8s46kx4nv91002z7vy4ecj_1As3sCas9c'],
     // A seller's own subdomain, as Paddle's guide gives it.
     ['paddle', `https://aeroedit.paddle.io/pay/${PADDLE_ID}`],
     ['paddle', `https://aeroedit.paddle.io/pay/${PADDLE_ID}?price_id=${PADDLE_PRICE}`],
