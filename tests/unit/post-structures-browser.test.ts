@@ -872,6 +872,24 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
       expect(await read()).toEqual([{ type: 'h2', spans: [{ text: 'Tides' }] }]);
     });
 
+    it('keeps a caret at the end of a loose line in it, a block following', async () => {
+      await writer({ html: 'Words<hr><p>More</p>' }, 'More');
+      await page.evaluate(`getSelection().collapse(document.getElementById('body'), 1)`);
+      await page.evaluate(`postDom.wrapLooseLines(document.getElementById('body'))`);
+      expect(await run(`setBlock(document.getElementById('body'), 'h2')`)).toBe(true);
+      expect(await html()).toBe('<h2>Words</h2><hr><p>More</p>');
+    });
+
+    it('takes a rich paste over everything with its formatting', async () => {
+      const pasted: RichText = [{ type: 'h2', spans: [{ text: 'Tides' }] }, p('High water')];
+      for (const body of [table, rule]) {
+        await writer({ body });
+        await selectAll();
+        expect(await run(`pasteArticle(document.getElementById('body'), ${JSON.stringify(pasted)}, window.state, null)`)).toBe(true);
+        expect(await read()).toEqual(pasted);
+      }
+    });
+
     it('is a paragraph while still empty, so a style chosen before typing holds', async () => {
       await writer({ body: table });
       await selectAll();

@@ -232,6 +232,7 @@ await body.click();
 await win.keyboard.type('---');
 await win.keyboard.press('Enter');
 await win.keyboard.type('Below the rule.');
+await body.locator('hr').waitFor({ state: 'attached' });
 await win.keyboard.press(`${MOD}+a`);
 await win.keyboard.type('On the mudflats');
 await textStyle('Heading 2');

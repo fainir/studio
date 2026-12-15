@@ -1259,13 +1259,15 @@ export function pasteArticle(root: HTMLElement, pasted: RichText, state: Project
   // Nothing is deleted for a paste that cannot go there: both ends of the selection are in blocks it can split (or pictures).
   const r = sel.getRangeAt(0);
   const topOf = (n: Node) => {
-    while (n.parentNode && n.parentNode !== root) n = n.parentNode;
+    while (n !== root && n.parentNode && n.parentNode !== root) n = n.parentNode;
     return n;
   };
   const splits = (n: Node) => n === root || (n instanceof HTMLElement && (SPLITS.has(n.tagName) || n.tagName === 'FIGURE'));
   if (!splits(topOf(r.startContainer)) || !splits(topOf(r.endContainer))) return false;
   // What is selected goes first, as typing over it would take it: the blocks it ran across join, as the browser joins them.
   if (!sel.isCollapsed) doc.execCommand('delete');
+  // Everything deleted, a table or a rule among it, leaves no paragraph to paste into (#6519).
+  wrapLooseLines(root);
   if (!sel.rangeCount || !root.contains(sel.anchorNode)) return false;
   // Where the paste goes, marked with a character the text does not hold, so it is found again once the block is read.
   const words = root.textContent ?? '';
@@ -1905,8 +1907,10 @@ export function wrapLooseLines(root: HTMLElement): void {
     if (node !== root) return () => [node, offset] as const;
     const prev = root.childNodes[offset - 1];
     const next = root.childNodes[offset];
-    // Before a line break that ends the line, never after it: words typed there would start a second line.
-    const before = next ?? (prev?.nodeName === 'BR' ? prev : undefined);
+    // Kept on the loose side, which moves into a paragraph, and before a line break that ends it: words typed after
+    // that would start a second line.
+    const ends = prev && loose(prev) && !(next && loose(next));
+    const before = ends ? (prev.nodeName === 'BR' ? prev : undefined) : next;
     const beside = before ?? prev;
     if (!beside) return () => [root.firstChild ?? root, 0] as const;
     return () => {
