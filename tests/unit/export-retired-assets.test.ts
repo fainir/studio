@@ -85,9 +85,10 @@ const doc = (slug: string, text: string) => ({ rel: `static/assets/${slug}-${sha
 /**
  * A project holding three editions no record lists: one a hand-written static page links to, one a prerendered route
  * of the author's own links to, one nothing names (kept only for the project's undo and saved versions), and one only
- * a draft names, in its page and in its authoring document.
+ * a draft names, in its page and in its authoring document. `redirect` sends the old address of the one nothing names
+ * on to Home.
  */
-async function projectWithOldEditions() {
+async function projectWithOldEditions({ redirect = false } = {}) {
   const archived = doc('guide', 'First edition.');
   const routed = doc('price-list', 'Old prices.');
   const retired = doc('guide', 'Draft edition.');
@@ -103,6 +104,7 @@ async function projectWithOldEditions() {
     { type: 'page.update', pageId: 'pg_winter01', draft: true }
   ]).state;
   state.site.baseUrl = 'https://books.example';
+  if (redirect) state.site.redirects = [{ from: retired.rel.slice('static'.length), pageId: state.site.homePageId, custom: true }];
   const dir = temp('project');
   await (await ProjectSession.create(dir, state)).close();
   expect(readFileSync(join(dir, 'src/routes/winter/+page.svelte'), 'utf8')).toContain(drafted.rel.split('/').pop());
@@ -153,5 +155,23 @@ describe('an imported file no asset record lists any more', () => {
     expect(env.built).not.toContain(at(drafted.rel));
     expect(readFileSync(join(r.path!, at(archived.rel)), 'utf8')).toBe(archived.text);
     for (const d of [archived, routed, retired, drafted, pictured]) expect(existsSync(join(dir, d.rel)), d.rel).toBe(true);
+  });
+
+  it('stays behind where a redirect takes its address, so both exports carry the redirect alone (#6466)', async () => {
+    const { c, dir, archived, retired } = await projectWithOldEditions({ redirect: true });
+    const from = retired.rel.slice('static'.length);
+    const source = join(temp('out'), 'handoff');
+    const handed = await c.exportSourceTo(source);
+    expect(handed.ok, handed.message).toBe(true);
+    expect(readFileSync(join(source, 'static/_redirects'), 'utf8')).toContain(`${from} / 301`);
+    expect(existsSync(join(source, retired.rel))).toBe(false);
+    expect(readFileSync(join(source, archived.rel), 'utf8')).toBe(archived.text);
+
+    const r = await c.buildStaticTo(join(temp('out'), 'site'));
+    expect(r.ok, r.message).toBe(true);
+    expect(readFileSync(join(r.path!, '_redirects'), 'utf8')).toContain(`${from} / 301`);
+    expect(existsSync(join(r.path!, from))).toBe(false);
+    // The project keeps the old edition for undo.
+    expect(readFileSync(join(dir, retired.rel), 'utf8')).toBe(retired.text);
   });
 });

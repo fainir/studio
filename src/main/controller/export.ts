@@ -2244,7 +2244,7 @@ export class ExportCoordinator {
         // Not the files kept only for the project's undo and saved versions (#1391), as Duplicate project leaves them out
         // (#1378): an imported file no record lists goes out while what the published site is built from names it, the
         // author's own pages and routes included. The authoring documents carry the drafts, so they keep none.
-        await timed('export.retiredAssets', () => leaveOutRetiredAssets(dest, s.state, { authoring: false }))();
+        await timed('export.retiredAssets', () => leaveOutRetiredAssets(dest, s.state, { authoring: false, live: held ?? target }))();
         // What the editor finds in code components by their markers: neither export carries a marker, whoever owns the code.
         await timed('export.markers', () => stripCodeMarkers(dest, s.state))();
         if (opts.forBuild) {

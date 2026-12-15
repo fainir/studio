@@ -1452,6 +1452,39 @@ describe('source export helpers', () => {
     }
   });
 
+  it('leaves out a retired document whose old address a redirect sends on, though the rules name it (#6466)', async () => {
+    const base = createStarterState('business', 'Fold & Field', false);
+    const pdf = (text: string) => `static/assets/fees-${sha(text).slice(0, 8)}.pdf`;
+    const current = pdf('R1,150 fee sheet.');
+    const retired = pdf('R950 fee sheet.');
+    const fees = Object.values(base.pages).find((p) => p.route !== '/')!;
+    const state: ProjectState = {
+      ...base,
+      assets: {
+        ...base.assets,
+        assets: {
+          ...base.assets.assets,
+          fees: { id: 'fees', name: 'Fees', file: current, mime: 'application/pdf', bytes: 1, hash: 'x', kind: 'document', createdAt: '' }
+        }
+      },
+      site: { ...base.site, redirects: [{ from: `/${retired.replace(/^static\//, '')}`, pageId: fees.id, custom: true }] }
+    };
+    const src = temp();
+    // The site as generated, with its redirect rules and server handler naming the old address, and the old edition
+    // kept on disk only for Undo.
+    for (const [path, text] of generateProject(state)) write(src, path, text);
+    write(src, 'siteorigin/assets.json', JSON.stringify({ assets: { fees: state.assets.assets.fees } }));
+    write(src, current, 'R1,150 fee sheet.');
+    write(src, retired, 'R950 fee sheet.');
+    for (const authoring of [true, false]) {
+      const dest = join(temp(), 'copy');
+      await copyProjectSource(src, dest, { keepPrivate: true });
+      expect(await leaveOutRetiredAssets(dest, state, { authoring }), String(authoring)).toEqual([retired]);
+      expect(existsSync(join(dest, current))).toBe(true);
+      expect(existsSync(join(src, retired))).toBe(true);
+    }
+  });
+
   it('finds generated files changed outside the app', async () => {
     const dir = temp();
     write(dir, 'src/routes/+page.svelte', 'page');

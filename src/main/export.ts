@@ -610,8 +610,16 @@ const importedToken = (name: string) => name.match(/-([a-f0-9]{8})(?:-\d+w)?\.[a
  * An export (#1391) passes `authoring: false`, once its drafts are left out of the generated files: there only what the
  * published site is built from names a file (the source, public files, project files and the sources' settings), never
  * the authoring documents, which carry the drafts, so a file only a draft names stays behind as it did before.
+ *
+ * A document whose address an old address of the website's takes (#6466) never stays, whatever names it: the redirect
+ * answers there in its place, and its own rules name it. `live` is the website the copy is built as, the published
+ * site by default.
  */
-export async function leaveOutRetiredAssets(copy: string, state: ProjectState, opts: { authoring?: boolean } = {}): Promise<string[]> {
+export async function leaveOutRetiredAssets(
+  copy: string,
+  state: ProjectState,
+  opts: { authoring?: boolean; live?: ProjectState } = {}
+): Promise<string[]> {
   const library = libraryAssetFiles(state);
   // A cropped or turned picture's source (#1932) is the project's to go back to, wherever it is copied; the copies made
   // of it before it was edited are no one's, so it keeps none of them (its eight hash characters keep nothing).
@@ -662,7 +670,9 @@ export async function leaveOutRetiredAssets(copy: string, state: ProjectState, o
   )
     return [];
   try {
-    return await leaveOutRetired(copy, dir, listed, shared, opts.authoring ?? true);
+    // Spelled as the redirect has it, as the check for a file at an old address finds one (fileAtAddress).
+    const redirected = new Set(liveRedirects(opts.live ?? publishedState(state)).map((r) => r.from));
+    return await leaveOutRetired(copy, dir, listed, shared, redirected, opts.authoring ?? true);
   } finally {
     // Left open only to its owner, if at all: what the pass found, or why it failed, is what matters.
     if (closed) await fs.chmod(dir, mode).catch(() => undefined);
@@ -688,9 +698,17 @@ function withoutStarterMarks(text: string): string {
 
 /**
  * leaveOutRetiredAssets, once the copy's static/assets/ can be read: `listed` and `shared` are its library's files and
- * their hash characters, and `authoring` whether the authoring documents count.
+ * their hash characters, `redirected` the old addresses the website sends on, and `authoring` whether the authoring
+ * documents count.
  */
-async function leaveOutRetired(copy: string, dir: string, listed: Set<string>, shared: Set<string>, authoring: boolean): Promise<string[]> {
+async function leaveOutRetired(
+  copy: string,
+  dir: string,
+  listed: Set<string>,
+  shared: Set<string>,
+  redirected: ReadonlySet<string>,
+  authoring: boolean
+): Promise<string[]> {
   const media = new Map<string, string>();
   const documents = new Set<string>();
   for (const e of await fs.readdir(dir, { withFileTypes: true }).catch(() => [])) {
@@ -708,7 +726,8 @@ async function leaveOutRetired(copy: string, dir: string, listed: Set<string>, s
   const found = new Set<string>();
   const named = new NameMatcher([...documents].map((rel) => basename(rel)));
   const candidates = [...media.keys(), ...documents];
-  const kept = (rel: string) => (media.has(rel) ? found.has(media.get(rel)!) : named.whole(basename(rel)));
+  const kept = (rel: string) =>
+    media.has(rel) ? found.has(media.get(rel)!) : !redirected.has(rel.slice('static'.length)) && named.whole(basename(rel));
   // What the copy carries, read as text: the files the website build reads, stylesheets and transforms it may be built
   // from, and files with no extension (`_redirects`).
   const searched = (name: string) => TEXT_FILE.test(name) || /\.(s[ac]ss|less|styl|xslt?)$/i.test(name) || !/.\.[^.]+$/.test(name);
