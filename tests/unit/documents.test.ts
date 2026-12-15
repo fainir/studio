@@ -377,7 +377,7 @@ describe('linking to a document', () => {
       { type: 'asset.remove', assetId: 'a_guide' }
     ]).state;
     expect(moved.site.redirects).toEqual([
-      { from: '/assets/exhibitor-guide-00000000.pdf', custom: true, assetId: 'a_guide2', suffix: '#page=2' }
+      { from: '/assets/exhibitor-guide-00000000.pdf', custom: true, assetId: 'a_guide2', suffix: '#page=2', temporary: true }
     ]);
     expect(assetUsages(moved).a_guide2).toBe(1);
   });

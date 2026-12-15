@@ -307,7 +307,7 @@ function redirectAside(state: ProjectState, op: Op<'redirect.add'>, oldUrl: stri
     if (target.to === undefined || !isArchiveAddressOf(c, splitRedirectTarget(target.to).path))
       fail(`${target.to ?? 'That'} is not an address of the ${c.settings.name} collection's archive pages.`);
   }
-  const temporary = op.temporary ? { temporary: true as const } : {};
+  const temporary = op.temporary || target.assetId !== undefined ? { temporary: true as const } : {};
   const archiveOf = op.archiveOf !== undefined ? { archiveOf: op.archiveOf } : {};
   appendRedirect(state, { from: oldUrl, custom: true, ...target, ...temporary, ...archiveOf, oldUrl } as SiteRedirect);
   return { from: oldUrl, ...target, ...temporary };
@@ -382,7 +382,7 @@ export function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResu
     if (authorAlias) refuseAuthorPage(state, c, from, target.to);
     archiveOf = { archiveOf: c.settings.id };
   }
-  const temporary = op.temporary ? { temporary: true as const } : {};
+  const temporary = op.temporary || target.assetId !== undefined ? { temporary: true as const } : {};
   // The whole address an imported site had it at (#5961), which `from` is on the website as it is published now.
   if (op.oldUrl !== undefined && oldUrlOnSite(state.site, op.oldUrl)?.toLowerCase() !== from.toLowerCase())
     fail(`${from} is not what ${op.oldUrl} is on the website.`);
@@ -426,6 +426,9 @@ export function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>, e
   const i = kept ? state.site.redirects!.length - 1 : namedRedirect(state, op.from);
   const was = state.site.redirects![i];
   const target = redirectTarget(state, op, was.from);
+  // Two records can share a file: one whose address is typed as it was stays with its own document.
+  const address = (id: string | undefined) => (id === undefined ? null : documentAddress(redirectDocument(state, id)));
+  if (op.to !== undefined && target.assetId !== undefined && address(was.assetId) === address(target.assetId)) target.assetId = was.assetId;
   // An imported address inside its collection's archive folders still belongs to that archive.
   const owner = was.archiveOf === undefined ? undefined : archiveRouteOwner(state, was.from);
   const ownFolder = owner?.kind === 'collection' && owner.collectionId === was.archiveOf;
@@ -461,7 +464,7 @@ export function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>, e
     was.archiveOf !== undefined && target.to !== undefined && (sameArchivePage || ownFolder || ownAside)
       ? { archiveOf: was.archiveOf }
       : {};
-  const temporary = (op.temporary ?? was.temporary) ? { temporary: true as const } : {};
+  const temporary = (op.temporary ?? was.temporary) || target.assetId !== undefined ? { temporary: true as const } : {};
   // One a term's rename kept stays its grouping's while it leads into that grouping's archive (#5734).
   const keptPrefix =
     archiveOf.archiveOf !== undefined && Object.hasOwn(state.collections, archiveOf.archiveOf)

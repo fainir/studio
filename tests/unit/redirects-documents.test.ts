@@ -14,6 +14,7 @@ import { validateState } from '@pipeline/validate';
 import { generateProject, redirectFile } from '@generator/index';
 import { generateHostRedirects } from '@generator/host-redirects';
 import { publishedState } from '@engine/published-state';
+import { settleOldUrls } from '@engine/old-urls';
 import { publishedGalleryFiles } from '@engine/published-files';
 import { planRedirectImport } from '@engine/redirect-import';
 import { parseRedirectImport } from '@shared/redirect-import';
@@ -70,14 +71,14 @@ const landing = (s: ProjectState, from = OLD) => {
 
 describe('a redirect to a document', () => {
   it('is kept as the document, whether it is chosen, its path is typed or its public address is pasted', () => {
-    const kept = [{ from: OLD, custom: true, assetId: 'a_fees' }];
+    const kept = [{ from: OLD, custom: true, assetId: 'a_fees', temporary: true }];
     expect(add(site(), { assetId: 'a_fees' }).site.redirects).toEqual(kept);
     expect(add(site(), { to: NOW }).site.redirects).toEqual(kept);
     expect(add(site(), { to: `https://foldandfield.example${NOW}` }).site.redirects).toEqual(kept);
     const under = site('https://example.com/studio/');
     expect(add(under, { to: `https://example.com/studio${NOW}` }).site.redirects).toEqual(kept);
     expect(add(site(), { to: `${NOW}?v=2#page=2` }).site.redirects).toEqual([
-      { from: OLD, custom: true, assetId: 'a_fees', suffix: '?v=2#page=2' }
+      { from: OLD, custom: true, assetId: 'a_fees', temporary: true, suffix: '?v=2#page=2' }
     ]);
   });
 
@@ -87,7 +88,7 @@ describe('a redirect to a document', () => {
     const after = run(s, replaceFile);
     expect(landing(after)).toBe(`${NEXT}#page=2`);
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
-    expect(generateHostRedirects(publishedState(after))).toContain(`${OLD} ${NEXT}#page=2 301`);
+    expect(generateHostRedirects(publishedState(after))).toContain(`${OLD} ${NEXT}#page=2 302`);
     expect(generateHostRedirects(publishedState(after))).not.toContain(NOW);
     expect([...publishedGalleryFiles(publishedState(after))]).toContain(`static${NEXT}`);
   });
@@ -117,7 +118,53 @@ describe('a redirect to a document', () => {
       { type: 'page.create', pageId: 'pg_soon0001', title: 'Soon', route: '/soon/' },
       { type: 'page.update', pageId: 'pg_soon0001', draft: true }
     );
-    expect(publishedState(s).site.redirects).toEqual([{ from: OLD, assetId: 'a_fees', suffix: '#page=2' }]);
+    expect(publishedState(s).site.redirects).toEqual([{ from: OLD, assetId: 'a_fees', suffix: '#page=2', temporary: true }]);
+  });
+
+  it('is always temporary, so no browser keeps the address of a file that is replaced', () => {
+    const s = add(site(), { assetId: 'a_fees' }, '/fees.pdf');
+    const permanent = run(s, { type: 'redirect.update', from: '/fees.pdf', assetId: 'a_fees', temporary: false });
+    expect(permanent.site.redirects![0].temporary).toBe(true);
+    // Written by hand without it, or reached through a permanent one, it is sent as temporary all the same.
+    s.site.redirects = [
+      { from: '/fees.pdf', assetId: 'a_fees' },
+      { from: '/fees/', assetId: 'a_fees' },
+      { from: '/price-list/', to: '/fees/' }
+    ];
+    expect(liveRedirects(s).map((r) => r.temporary)).toEqual([true, true, true]);
+    expect(traceRedirect(s, '/price-list/')!.temporary).toBe(true);
+    expect(generateHostRedirects(publishedState(s))).not.toMatch(/ 301!?$/m);
+    // Sent to a page instead, it can be permanent again.
+    const home = run(permanent, { type: 'redirect.update', from: '/fees.pdf', pageId: s.site.homePageId, temporary: false });
+    expect(home.site.redirects![0].temporary).toBeUndefined();
+  });
+
+  it('ships a restored file that another record shares', () => {
+    const s = add(site(), { assetId: 'a_fees' });
+    const twin = { ...fees, id: 'a_0twin', file: `static${OLD}` };
+    s.assets.assets = { a_0twin: twin, ...s.assets.assets, a_fees: { ...s.assets.assets.a_fees, file: `static${OLD}` } };
+    expect([...publishedGalleryFiles(s)]).toContain(`static${OLD}`);
+  });
+
+  it('keeps its own document when its address is typed again and another record shares the file', () => {
+    const s = add(site(), { assetId: 'a_fees' }, '/fees.pdf');
+    s.assets.assets = { a_0twin: { ...fees, id: 'a_0twin' }, ...s.assets.assets };
+    const moved = run(s, { type: 'redirect.update', from: '/fees.pdf', to: `${NOW}#page=3` });
+    expect(moved.site.redirects![0]).toMatchObject({ assetId: 'a_fees', suffix: '#page=3' });
+  });
+
+  it('keeps an imported one at its address when the document’s old file is put back there', () => {
+    const s = add(site(), { assetId: 'a_fees' });
+    s.site.redirects = [{ from: OLD, oldUrl: `https://foldandfield.example${OLD}`, custom: true, assetId: 'a_fees', temporary: true }];
+    s.assets.assets.a_fees.file = `static${OLD}`;
+    settleOldUrls(s, { read: true });
+    expect(s.site.redirects[0].from).toBe(OLD);
+    expect([...publishedGalleryFiles(s)]).toContain(`static${OLD}`);
+    // Another's file there still sets it aside.
+    s.assets.assets.a_fees.file = `static${NOW}`;
+    s.assets.assets.a_photo.file = `static${OLD}`;
+    settleOldUrls(s, { read: true });
+    expect(s.site.redirects[0].from).not.toBe(OLD);
   });
 
   it('links the file itself from the page an old route leaves behind', () => {
@@ -162,8 +209,8 @@ describe('a redirect to a document', () => {
     const plan = planRedirectImport(site(), parseRedirectImport(`${OLD} ${NOW}\n/fees.pdf ${NOW}#page=2`));
     const s = run(site(), ...plan.ops);
     expect(s.site.redirects).toEqual([
-      { from: OLD, custom: true, assetId: 'a_fees' },
-      { from: '/fees.pdf', custom: true, assetId: 'a_fees', suffix: '#page=2' }
+      { from: OLD, custom: true, assetId: 'a_fees', temporary: true },
+      { from: '/fees.pdf', custom: true, assetId: 'a_fees', temporary: true, suffix: '#page=2' }
     ]);
   });
 

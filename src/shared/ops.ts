@@ -1275,7 +1275,9 @@ const REDIRECT_TARGET = {
   assetId: z
     .string()
     .optional()
-    .describe('A document in Assets (a PDF, say), by ID: visitors get its file, whichever one it has then, and the website ships it.'),
+    .describe(
+      'A document in Assets (a PDF, say), by ID: visitors get its file, whichever one it has then, and the website ships it. Always sent as temporary (302).'
+    ),
   to: z
     .string()
     .max(REDIRECT_PATH_MAX)
