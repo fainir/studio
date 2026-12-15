@@ -606,7 +606,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   useEffect(() => {
     if (repairedOpen === null) return;
     setState({ repairedOpen: null });
-    void open(repairedOpen);
+    void open(repairedOpen.dir, repairedOpen.retry);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [repairedOpen]);
 
@@ -748,7 +748,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
         opts?.replaces === undefined && opts?.page === undefined
           ? undefined
           : { replaces: opts.replaces, separately: opts.separately, page: opts.page };
-      const sayDamaged = damagedReply(undefined, (d) => void open(d, retried));
+      const sayDamaged = damagedReply(undefined, (d) => void open(d, retried), retried);
       const r = await api.projects.open(dir, opts);
       if (dir === undefined && chosenIn(r)) forgetHandedPath();
       opened = r.ok && !r.needsTrust;
@@ -1967,7 +1967,13 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
           }}
         />
       )}
-      {trust && !covered && <TrustProjectModal project={trust} onClose={() => setTrust(null)} />}
+      {trust && !covered && (
+        <TrustProjectModal
+          project={trust}
+          onReopen={(d) => void open(d, { replaces: trust.replaces, separately: trust.separately, page: trust.page })}
+          onClose={() => setTrust(null)}
+        />
+      )}
       {modal?.kind === 'settings' && !covered && <SettingsModal />}
       {modal?.kind === 'help' && !covered && <HelpReader start={modal.ref} here={helpHere} />}
     </div>

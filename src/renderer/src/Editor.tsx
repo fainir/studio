@@ -1187,7 +1187,7 @@ export function Editor() {
       opts?.replaces === undefined && opts?.page === undefined
         ? undefined
         : { replaces: opts.replaces, separately: opts.separately, page: opts.page };
-    const sayDamaged = damagedReply(askedIn, (d) => openProject(d, still));
+    const sayDamaged = damagedReply(askedIn, (d) => openProject(d, still), still);
     let findInstead: (() => void) | null = null;
     void api.projects
       .open(
@@ -2421,7 +2421,13 @@ export function Editor() {
           }}
         />
       )}
-      {switching?.kind === 'trust' && <TrustProjectModal project={switching} onClose={() => setSwitching(null)} />}
+      {switching?.kind === 'trust' && (
+        <TrustProjectModal
+          project={switching}
+          onReopen={(d) => openProject(d, { replaces: switching.replaces, separately: switching.separately, page: switching.page })}
+          onClose={() => setSwitching(null)}
+        />
+      )}
     </div>
   );
 }

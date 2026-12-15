@@ -1563,6 +1563,8 @@ export type TrustRequest = {
   summary?: ProjectTrustSummary;
   /** The page a siteorigin:// link asked to show (#4578), shown once the project is trusted and open. */
   page?: string;
+  /** Chosen with Find folder…, the project asked about (#6371): passed to trustAndOpen, which opens no other. */
+  projectId?: string;
 };
 
 /**
@@ -5322,7 +5324,7 @@ export interface BuilderApi {
     warm(dir: string | null): Promise<void>;
     trustAndOpen(
       dir: string,
-      opts?: { replaces?: string; page?: string }
+      opts?: { replaces?: string; projectId?: string; page?: string }
     ): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }>;
     /**
      * Restore the project at `dir`, which would not open, from its saved version `version` (#3837), keeping the

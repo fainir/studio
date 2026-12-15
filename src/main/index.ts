@@ -2747,6 +2747,11 @@ function registerIpc() {
     const r = (opts as { replaces?: unknown } | null | undefined)?.replaces;
     return typeof r === 'string' && r ? r : undefined;
   };
+  // The project trust was asked for (#6371), by its ID, or nothing.
+  const trustedId = (opts: unknown) => {
+    const id = (opts as { projectId?: unknown } | null | undefined)?.projectId;
+    return typeof id === 'string' && id ? id : undefined;
+  };
   // The page a siteorigin:// link asked to show (#4578): an address the editor takes, or nothing.
   const linkPage = (opts: unknown) => {
     const p = (opts as { page?: unknown } | null | undefined)?.page;
@@ -2780,7 +2785,7 @@ function registerIpc() {
   // A recent project's card pointed at or focused on Welcome, or none any more (#1767): a folder path, or null.
   handle('projects:warm', (dir?: unknown) => controller.warm(typeof dir === 'string' && dir ? dir : null));
   handle('projects:trustAndOpen', (dir: string, opts?: unknown) =>
-    controller.trustAndOpen(dir, { replaces: replacing(opts), page: linkPage(opts) })
+    controller.trustAndOpen(dir, { replaces: replacing(opts), projectId: trustedId(opts), page: linkPage(opts) })
   );
   handle('projects:repair', (dir: unknown, version: unknown) => controller.repairDamaged(dir, version));
   handle('projects:close', () => controller.closeProject());

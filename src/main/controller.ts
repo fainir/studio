@@ -1103,7 +1103,7 @@ export class Controller {
 
   trustAndOpen(
     opened: string,
-    opts: { replaces?: string; page?: string } = {}
+    opts: { replaces?: string; projectId?: string; page?: string } = {}
   ): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
     return this.lifecycle.trustAndOpen(opened, opts);
   }

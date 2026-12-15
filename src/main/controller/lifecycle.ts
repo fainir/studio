@@ -2232,7 +2232,9 @@ export class ProjectLifecycle {
         wasTrusted(dir).then((was): TrustRequest['reason'] => (was ? 'changed' : 'new')),
         trustSummary(dir)
       ]);
-      return { ok: false, needsTrust: { dir, name: manifest.name, reason, summary, ...(page ? { page } : {}) } };
+      // Chosen with Find folder…, trust is asked for this very project, not whatever the folder holds by then (#6371).
+      const found = replaces !== undefined && manifest.projectId ? { projectId: manifest.projectId } : {};
+      return { ok: false, needsTrust: { dir, name: manifest.name, reason, summary, ...(page ? { page } : {}), ...found } };
     }
     return this.openTrusted(dir, { replaces, warm, page });
   }
@@ -2569,7 +2571,7 @@ export class ProjectLifecycle {
 
   async trustAndOpen(
     opened: string,
-    opts: { replaces?: string; page?: string } = {}
+    opts: { replaces?: string; projectId?: string; page?: string } = {}
   ): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
     // Its window going calls off a download of the project's files, as for any open.
     const abort = new AbortController();
@@ -2580,8 +2582,14 @@ export class ProjectLifecycle {
       // Again: a cloud drive may have left files in the cloud only while the trust prompt was up (or it was never asked).
       const offloaded = await this.downloadOffloaded(dir, abort);
       if (offloaded) return offloaded;
-      await trust(dir, await configHash(dir));
-      return await this.openTrusted(dir, { replaces: opts.replaces, page: opts.page });
+      const hash = await configHash(dir);
+      if (opts.projectId && (await otherProjectIn(dir, opts.projectId)))
+        return {
+          ok: false,
+          message: `The project in "${dir}" was replaced by another one, so it was not opened. Choose its folder again.`
+        };
+      await trust(dir, hash);
+      return await this.openTrusted(dir, { replaces: opts.replaces, page: opts.page, project: opts.projectId });
     } catch (e) {
       return { ok: false, message: openFailure(e, opened) ?? `Could not open the project: ${(e as Error).message}` };
     } finally {

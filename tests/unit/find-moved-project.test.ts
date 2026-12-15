@@ -203,7 +203,7 @@ describe('finding a moved project from its missing recent entry (#217)', () => {
     pick(moved);
     expect(await c.open(undefined, { folder: true, replaces: old })).toEqual({
       ok: false,
-      needsTrust: { dir: moved, name: 'Mill Road', reason: 'new', summary: expect.any(Object) }
+      needsTrust: { dir: moved, name: 'Mill Road', reason: 'new', summary: expect.any(Object), projectId: projectId(moved) }
     });
     expect((await listed(root)).map((r) => r.dir)).toEqual([old]);
     // Trust and open, asked for the same entry: the moved folder takes its place.
@@ -263,6 +263,22 @@ describe('finding a moved project from its missing recent entry (#217)', () => {
     const entry = (await settings.loadSettings()).recents.find((r) => r.dir === old)!;
     delete entry.projectId;
     expect((await c.open(other, { replaces: old })).needsTrust?.dir).toBe(other);
+  });
+
+  it('neither trusts nor opens another project put in the folder while the trust prompt is up (#6371)', async () => {
+    const { root, old, moved, c } = await movedMillRoad();
+    const id = (await c.open(moved, { replaces: old })).needsTrust?.projectId;
+    expect(id).toBe(projectId(moved));
+    const other = await makeProject(join(root, 'another-client'), 'mill-road', 'Mill Road');
+    renameSync(moved, join(root, 'aside'));
+    renameSync(other, moved);
+    expect(await c.trustAndOpen(moved, { replaces: old, projectId: id })).toEqual({
+      ok: false,
+      message: expect.stringContaining('was replaced by another one')
+    });
+    expect(c.session).toBeFalsy();
+    expect((await c.open(moved)).needsTrust?.dir).toBe(moved);
+    expect((await listed(root)).map((r) => r.dir)).toEqual([old]);
   });
 
   it('keeps the missing entry when the other project chosen for it is trusted and opened', async () => {

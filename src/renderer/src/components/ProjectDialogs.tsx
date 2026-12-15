@@ -152,9 +152,12 @@ const TRUST_REASON: Record<TrustRequest['reason'], string> = {
  */
 export function TrustProjectModal({
   project,
+  onReopen,
   onClose
 }: {
   project: TrustRequest & { replaces?: string; separately?: string };
+  /** Opens it again as the screen opens projects, once it is restored from a saved version. */
+  onReopen: (dir: string) => void;
   onClose: () => void;
 }) {
   const [since, setSince] = useState<number | null>(null);
@@ -197,11 +200,16 @@ export function TrustProjectModal({
                 setSince(Date.now());
                 memoryRelease.forgone();
                 // Trusted by now, a project restored from a saved version opens straight away (#3837).
-                const sayDamaged = damagedReply(askedIn, (dir) => reopenRepaired(dir, project.replaces, project.separately));
+                const sayDamaged = damagedReply(askedIn, onReopen, {
+                  replaces: project.replaces,
+                  separately: project.separately,
+                  page: project.page
+                });
                 try {
                   // A siteorigin:// link's page (#4578) is shown once the project is open, as without the prompt.
                   const opts = {
                     ...(project.replaces ? { replaces: project.replaces } : {}),
+                    ...(project.projectId ? { projectId: project.projectId } : {}),
                     ...(project.page ? { page: project.page } : {})
                   };
                   const r = await api.projects.trustAndOpen(project.dir, Object.keys(opts).length ? opts : undefined);
@@ -310,11 +318,11 @@ export function DifferentProjectModal({
           <PathReadout path={found.dir} className="trust-path" />
         </section>
         {/* Another project put in the missing one's own old folder takes its place on the list, which is by folder. */}
-        {found.dir !== looking.dir && (
-          <p className="trust-why">
-            If you open this project, the {looking.name} you are looking for stays in Recent projects, so you can find its folder later.
-          </p>
-        )}
+        <p className="trust-why">
+          {found.dir === looking.dir
+            ? `If you open this project, it takes the place of the ${looking.name} you are looking for in Recent projects, which lists each folder once.`
+            : `If you open this project, the ${looking.name} you are looking for stays in Recent projects, so you can find its folder later.`}
+        </p>
       </div>
     </Modal>
   );
@@ -509,7 +517,7 @@ export function DamagedProjectModal() {
     setState({ damagedProject: null });
     toast(kept);
     // The editor that asked went with the project it closed: Welcome's own open takes over, trust prompt and all.
-    if (r.closed) setState({ repairedOpen: project.dir });
+    if (r.closed) setState({ repairedOpen: { dir: project.dir, retry: project.retry } });
     else (project.reopen ?? reopenRepaired)(project.dir);
   };
   return (
