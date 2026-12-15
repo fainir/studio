@@ -382,7 +382,6 @@ async function strayDocumentCopy(dir: string, rel: string): Promise<boolean> {
   }
 }
 
-/** What `projectPublishedOnly` made of a staged editable project, or why it stopped. */
 /**
  * The stop for a picture the website uses, or whose file is in `kept`, when its original is damaged or changed (#6386):
  * its record would go out as whatever the file now holds (libraryAsShipped). Null when there is none.
@@ -392,6 +391,7 @@ async function suspectOriginalsStop(dir: string, state: ProjectState, kept: Read
   return found.length ? { ok: false as const, ...missingAssetsStop(found), assetId: found[0].asset.id } : null;
 }
 
+/** What `projectPublishedOnly` made of a staged editable project, or why it stopped. */
 export type PublishedOnlyProjection =
   | { ok: true; state: ProjectState; located: string[]; mediaLocated: string[] }
   | { ok: false; message: string; warnings: string[]; assetId?: string };
