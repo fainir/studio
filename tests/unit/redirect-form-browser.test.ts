@@ -558,6 +558,29 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
     await expect.poll(() => page.locator('.so-redirect-path-input').inputValue()).toBe('/about/#team');
   });
 
+  it('warns of a section the pasted address names and its page lacks, with no redirect to change (#6470)', async () => {
+    await show(applyOperations(before, [{ type: 'redirect.add', from: '/a/', to: '/about/' }]).state);
+    await page.getByRole('button', { name: 'Test an address' }).click();
+    const address = page.getByRole('textbox', { name: 'Address', exact: true });
+    const end = page.locator('.so-trace-end');
+    for (const [typed, landed] of [
+      ['/a/?ref=brochure#visits', 'Visitors land on About at /about/?ref=brochure#visits, through one redirect (permanent (301)).'],
+      ['/about/#visits', 'About is here: visitors see it, with no redirect.']
+    ]) {
+      await address.fill(typed);
+      expect((await end.innerText()).trim()).toBe(
+        `${landed} But About has no section with the ID “visits”, so visitors land at the top of the page.`
+      );
+      expect(await end.getAttribute('class')).toContain('is-warning');
+      expect(await page.getByRole('button', { name: /^Change the redirect/ }).count()).toBe(0);
+    }
+    // A text fragment can still find its text further down, so where visitors land is not said.
+    await address.fill('/about/#visits:~:text=Our%20people');
+    expect((await end.innerText()).trim()).toMatch(/But About has no section with the ID “visits”\.$/);
+    await address.fill('/a/?ref=brochure#main');
+    expect(await end.getAttribute('class')).toContain('is-ok');
+  });
+
   it('puts only the rows in view in the page from 150 on, and the one Project health asks for (#4551)', async () => {
     const about = Object.values(before.pages).find((p) => p.title === 'About')!.id;
     const many = Array.from({ length: 400 }, (_, i) => ({ from: `/old-${i}/`, custom: true, pageId: about }));
