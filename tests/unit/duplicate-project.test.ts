@@ -574,61 +574,78 @@ describe('a duplicated project (#176)', () => {
       { what: 'an older copy of this one', when: 'as the copy begins', other: false, back: false, after: false },
       // Its files read while another client's work sat under this one's manifest, then this one moved back before the
       // copy is looked at: both manifests and the folder's identity are this one's, and only its status time says.
-      { what: 'an older copy of this one', when: 'only while its files are copied', other: false, back: true, after: false }
-    ])('copies nothing of $what put there $when, and leaves both as they were', async ({ other, back, after }) => {
-      const sites = temp('sites');
-      const original = await makeProject(sites, 'storefront', 'Storefront');
-      const c = controller();
-      expect((await c.trustAndOpen(original)).ok).toBe(true);
-      const opening = c.openingKey!;
-      const brief = (notes: string) =>
-        c.apply({ operations: [{ type: 'brief.update', description: 'The shop', notes }] }, { label: 'Edit brief', opening });
-      expect((await brief('Approved by A 287')).ok).toBe(true);
-      expect(await c.flush()).toBe(true);
+      { what: 'an older copy of this one', when: 'only while its files are copied', other: false, back: true, after: false },
+      // As above, and a file added to the project once it is back (Finder's, the preview's output folder) leaves both its
+      // times the same, as though it never moved: only the copy's documents say.
+      {
+        what: 'an older copy of this one',
+        when: 'only while its files are copied, then a file added',
+        other: false,
+        back: true,
+        after: false,
+        added: true
+      }
+    ] as Array<{ what: string; when: string; other: boolean; back: boolean; after: boolean; added?: boolean }>)(
+      'copies nothing of $what put there $when, and leaves both as they were',
+      async ({ other, back, after, added }) => {
+        const sites = temp('sites');
+        const original = await makeProject(sites, 'storefront', 'Storefront');
+        const c = controller();
+        expect((await c.trustAndOpen(original)).ok).toBe(true);
+        const opening = c.openingKey!;
+        const brief = (notes: string) =>
+          c.apply({ operations: [{ type: 'brief.update', description: 'The shop', notes }] }, { label: 'Edit brief', opening });
+        expect((await brief('Approved by A 287')).ok).toBe(true);
+        expect(await c.flush()).toBe(true);
 
-      // A different project under the same name, made before the copy is asked for, without this app's lock: what a
-      // sync or a move puts in its place. An older copy of this one, restored from a copy taken while it was open, has it.
-      const otherDir = join(temp('elsewhere'), 'storefront');
-      cpSync(original, otherDir, { recursive: true, filter: (p) => !other || p !== join(original, '.siteorigin') });
-      const manifest = read(otherDir, 'siteorigin.project.json');
-      const otherId = other ? `${manifest.projectId}x` : manifest.projectId;
-      writeFileSync(join(otherDir, 'siteorigin.project.json'), JSON.stringify({ ...manifest, projectId: otherId }, null, 2));
-      writeFileSync(
-        join(otherDir, 'siteorigin/brief.json'),
-        JSON.stringify({ ...read(otherDir, 'siteorigin/brief.json'), notes: 'Private supper Client B 903' }, null, 2)
-      );
-      const aside = join(sites, 'storefront-moved');
-      const swap = () => {
-        renameSync(original, aside);
-        renameSync(otherDir, original);
-      };
-      const swapBack = () => {
-        renameSync(original, otherDir);
-        renameSync(aside, original);
-      };
-      if (after) env.duringCopy = swap;
-      else env.beforeCopy = swap;
-      if (back) env.duringCopy = swapBack;
+        // A different project under the same name, made before the copy is asked for, without this app's lock: what a
+        // sync or a move puts in its place. An older copy of this one, restored from a copy taken while it was open, has it.
+        const otherDir = join(temp('elsewhere'), 'storefront');
+        cpSync(original, otherDir, { recursive: true, filter: (p) => !other || p !== join(original, '.siteorigin') });
+        const manifest = read(otherDir, 'siteorigin.project.json');
+        const otherId = other ? `${manifest.projectId}x` : manifest.projectId;
+        writeFileSync(join(otherDir, 'siteorigin.project.json'), JSON.stringify({ ...manifest, projectId: otherId }, null, 2));
+        writeFileSync(
+          join(otherDir, 'siteorigin/brief.json'),
+          JSON.stringify({ ...read(otherDir, 'siteorigin/brief.json'), notes: 'Private supper Client B 903' }, null, 2)
+        );
+        const aside = join(sites, 'storefront-moved');
+        const swap = () => {
+          renameSync(original, aside);
+          renameSync(otherDir, original);
+        };
+        const swapBack = () => {
+          renameSync(original, otherDir);
+          renameSync(aside, original);
+        };
+        if (after) env.duringCopy = swap;
+        else env.beforeCopy = swap;
+        if (back)
+          env.duringCopy = () => {
+            swapBack();
+            if (added) writeFileSync(join(original, '.DS_Store'), '');
+          };
 
-      const r = await c.duplicate({ mode, name: 'Coast archive 716', parentDir: sites, opening });
-      expect(r).toEqual({
-        ok: false,
-        field: 'form',
-        message: expect.stringMatching(
-          other
-            ? /^A different project, also called “Storefront”, was put in this project’s folder while it was copied, so no copy was made\./
-            : /^This project’s folder was moved or replaced while it was copied, so no copy was made\./
-        )
-      });
-      // No copy, nor anything left of one, and none listed.
-      expect(readdirSync(sites).sort()).toEqual(back ? ['storefront'] : ['storefront', 'storefront-moved']);
-      expect(await recentName(join(sites, 'coast-archive-716'))).toBeUndefined();
-      // Both projects are as they were, wherever they are now.
-      const [own, others] = back ? [original, otherDir] : [aside, original];
-      expect(read(own, 'siteorigin/brief.json').notes).toBe('Approved by A 287');
-      expect(read(others, 'siteorigin/brief.json').notes).toBe('Private supper Client B 903');
-      expect(read(others, 'siteorigin.project.json').projectId).toBe(otherId);
-    });
+        const r = await c.duplicate({ mode, name: 'Coast archive 716', parentDir: sites, opening });
+        expect(r).toEqual({
+          ok: false,
+          field: 'form',
+          message: expect.stringMatching(
+            other
+              ? /^A different project, also called “Storefront”, was put in this project’s folder while it was copied, so no copy was made\./
+              : /^This project’s folder was moved or replaced while it was copied, so no copy was made\./
+          )
+        });
+        // No copy, nor anything left of one, and none listed.
+        expect(readdirSync(sites).sort()).toEqual(back ? ['storefront'] : ['storefront', 'storefront-moved']);
+        expect(await recentName(join(sites, 'coast-archive-716'))).toBeUndefined();
+        // Both projects are as they were, wherever they are now.
+        const [own, others] = back ? [original, otherDir] : [aside, original];
+        expect(read(own, 'siteorigin/brief.json').notes).toBe('Approved by A 287');
+        expect(read(others, 'siteorigin/brief.json').notes).toBe('Private supper Client B 903');
+        expect(read(others, 'siteorigin.project.json').projectId).toBe(otherId);
+      }
+    );
   });
 
   it('copies nothing when the copy’s manifest names no project, and still copies once the preview sets up beside it (#6454)', async () => {
