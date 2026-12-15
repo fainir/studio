@@ -376,8 +376,9 @@ export function missingPreviews(pack: ThemePack): string[] {
  * pack.json doesn't list (the loader reads only what it lists, but packaging copies the whole folder) but, for a
  * published release, the `pack.sig` a key this app trusts made over it under the key ID its pin names, record in its
  * pack.json exactly the plain-HTML checks STATIC_HTML_CHECKS declares, of the code it ships, declare no Make it my own
- * review its code has outgrown (rebuildReviewStops), and have code that takes exactly what its manifests declare and reads the theme's CSS variables as the theme contract allows (the loader
- * holds a bundled pack to that only when it is built).
+ * review its code has outgrown (rebuildReviewStops), and have code that takes exactly what its manifests declare and
+ * reads the theme's CSS variables as the theme contract allows (the loader holds a bundled pack to that only when it
+ * is built).
  */
 export async function committedReleaseProblems(root: string, releases: readonly LockedRelease[] = LOCKED_RELEASES): Promise<string[]> {
   let lock: PackLock;
