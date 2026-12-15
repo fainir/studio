@@ -2409,9 +2409,19 @@ export class ProjectLifecycle {
     );
     if (!folder || signal.aborted) return null;
     const real = canonicalDir(dir);
-    // Only a folder with a list of saved versions of its own, a file (never a link or a pipe), is looked at further.
-    const index = await fs.lstat(join(real, LOCAL_DIR, 'versions', 'versions.json')).catch(() => null);
-    if (!index?.isFile() || signal.aborted) return null;
+    // Only a project's own folder is looked at further: its documents folder there, and a list of saved versions of
+    // its own, a file in folders of its own (never reached through a link, nor a pipe), not a copy kept elsewhere.
+    const is = (rel: string, kind: 'dir' | 'file') =>
+      fs.lstat(join(real, rel)).then(
+        (st) => (kind === 'dir' ? st.isDirectory() : st.isFile()),
+        () => false
+      );
+    const own =
+      (await is(DOC_DIR, 'dir')) &&
+      (await is(LOCAL_DIR, 'dir')) &&
+      (await is(`${LOCAL_DIR}/versions`, 'dir')) &&
+      (await is(`${LOCAL_DIR}/versions/versions.json`, 'file'));
+    if (!own || signal.aborted) return null;
     const versions = await repairVersions(real).catch(() => []);
     if (!versions.length || signal.aborted) return null;
     const missing = `${MANIFEST_FILE} is missing from this project’s folder`;

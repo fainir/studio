@@ -3,7 +3,18 @@
  * offered, newest first; restoring one keeps every document the folder held, and the records an open would replay over
  * it, in a folder of their own under .siteorigin/recovery/, under the project's lock, which another app's is never taken from.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -309,6 +320,7 @@ describe('a project whose manifest is missing (#6370)', () => {
     await choose(dir);
     offered(await c.open(undefined, { folder: true, replaces: dir }));
     offered(await c.open(undefined, { folder: true }));
+    offered(await c.open());
     offered(await c.open(dir));
     offered(await c.open(dir, { dropped: true }));
     // Open Recent still finds its entry missing, and looks for it with Find folder…, which offers the versions.
@@ -341,5 +353,20 @@ describe('a project whose manifest is missing (#6370)', () => {
     expect(readdirSync(plain)).toEqual(['notes.txt']);
     expect((await c.open(plain)).damaged).toBeUndefined();
     expect(readdirSync(plain)).toEqual(['notes.txt']);
+  });
+
+  it('is offered only for a folder with documents and saved versions of its own', async () => {
+    const { dir } = await manifestless();
+    const c = new Controller(() => null);
+    // A copy of a project's saved versions kept in some other folder, with none of its documents beside it.
+    const copy = tmp('so-copy-');
+    cpSync(join(dir, '.siteorigin'), join(copy, '.siteorigin'), { recursive: true });
+    expect((await c.open(copy)).damaged).toBeUndefined();
+    // Saved versions reached through a link, documents and all, are not the folder's own.
+    const linked = tmp('so-linked-');
+    cpSync(join(dir, 'siteorigin'), join(linked, 'siteorigin'), { recursive: true });
+    symlinkSync(join(dir, '.siteorigin'), join(linked, '.siteorigin'), 'junction');
+    expect((await c.open(linked)).damaged).toBeUndefined();
+    expect(existsSync(join(linked, MANIFEST))).toBe(false);
   });
 });
