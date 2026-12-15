@@ -1510,7 +1510,10 @@ export function commentThreads(
   const of = (p: PlannedPost | PlannedPage) => ({ title: p.title, comments: p.comments!, ...(p.oldPath ? { oldPath: p.oldPath } : {}) });
   const page = plan.source.postsPageThread;
   return [
-    ...plan.posts.filter((p) => p.comments).map((post) => ({ ...of(post), post })),
+    // A post whose old address is a query (`/?p=42`) has it in its record alone.
+    ...plan.posts
+      .filter((p) => p.comments)
+      .map((post) => ({ ...(post.imported?.address ? { oldPath: post.imported.address } : {}), ...of(post), post })),
     ...plan.pages.filter((p) => p.comments).map((page) => ({ ...of(page), page })),
     ...(page && (plan.posts.length || plan.pages.length) ? [page] : [])
   ];

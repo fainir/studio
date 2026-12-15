@@ -2829,8 +2829,8 @@ export function PostImportReviewModal({
 
   // A count in the summary that leads to its list: the list's heading scrolls into view and takes focus.
   // Its name starts with the words it shows, so it is found by what it says, then says where it leads (#5953).
-  const jump = (id: string, text: string, purpose: string) => (
-    <ReviewJump to={id} label={`${text}: ${purpose}`}>
+  const jump = (id: string, text: string, purpose: string, onJump?: () => void) => (
+    <ReviewJump to={id} label={`${text}: ${purpose}`} onJump={onJump}>
       {text}
     </ReviewJump>
   );
@@ -4326,11 +4326,14 @@ export function PostImportReviewModal({
               'Reader comments',
               <span data-testid="post-import-comments-count">
                 {commentsUnknown ? (
-                  `None are imported. How many there are isn’t known, as ${fromSource} has no complete table of comments.`
+                  `None are imported. How many there are isn’t known, as ${fromSource} has no complete table of comments. ${COMMENT_SERVICE_NOTE}`
                 ) : (
                   <>
                     <span className="import-summary-loss">
-                      {jump('post-import-comments', `${commentsCounted(commented)} not imported`, 'go to the list')}
+                      {jump('post-import-comments', `${commentsCounted(commented)} not imported`, 'go to the list', () =>
+                        // A long list waits folded: opened on the way there.
+                        document.querySelector('#post-import-comments details')?.setAttribute('open', '')
+                      )}
                     </span>
                     . Comments still waiting for approval are not imported or counted.
                   </>

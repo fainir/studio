@@ -205,11 +205,15 @@ describe('the readers’ comments a WordPress import leaves behind (#6284)', () 
   });
 
   it('keeps the count of posts sent in batches', async () => {
-    const many = Array.from({ length: 60 }, (_, i): Item => ({ id: i + 1, title: `Story ${i + 1}`, comments: [seen] }));
+    const many = Array.from({ length: 60 }, (_, i): Item => ({
+      id: i + 1,
+      title: `Story ${i + 1}`,
+      comments: Array.from({ length: i % 4 }, () => seen)
+    }));
     const sent: SourcePost[] = [];
     const rest = await readWordPress(write('many.xml', wxr(many)), pages, (posts) => sent.push(...posts), undefined, true);
     expect(sent.length).toBeGreaterThan(0);
-    expect([...sent, ...rest.posts].map((p) => p.comments)).toEqual(many.map(() => 1));
+    expect([...sent, ...rest.posts].map((p) => p.comments)).toEqual(many.map((_, i) => i % 4 || undefined));
   });
 
   it('says a dump doesn’t tell how many there are rather than none, but an empty table is none', async () => {
@@ -223,7 +227,16 @@ describe('the readers’ comments a WordPress import leaves behind (#6284)', () 
       '-- Dump completed',
       "INSERT INTO `wp_comments` SET comment_post_ID=10, comment_approved='1';\n-- Dump completed"
     );
-    expect((await ofDump(broken)).commentsUnread).toBe(true);
+    // A row short of its columns is passed over the same way, and never stops the import.
+    const short = sql(paper).replace(
+      '-- Dump completed',
+      "INSERT INTO `wp_comments` (comment_post_ID, comment_approved, comment_type) VALUES (10,'1'),(11,'1','comment');\n-- Dump completed"
+    );
+    for (const text of [broken, short]) {
+      expect(text).not.toBe(sql(paper));
+      const source = await ofDump(text);
+      expect([source.commentsUnread, source.posts.length, counts(source).some(([, n]) => n)]).toEqual([true, 5, false]);
+    }
     const empty = await ofDump(sql(paper, 'empty'));
     expect([empty.commentsUnread, counts(empty).some(([, n]) => n)]).toEqual([undefined, false]);
     expect(postImportPreview('r', planPostImport(state(), empty, '2026-12-15')).readerComments).toBeUndefined();
@@ -287,10 +300,28 @@ describe('the readers’ comments a WordPress import leaves behind (#6284)', () 
     expect(commentThreads(selectPlan(plan, 'update'))).toHaveLength(3);
     const keep = new Set([plan.posts[0].entryId]);
     expect(commentThreads(selectPlan(plan, 'update', keep)).map((t) => t.title)).toEqual(['Harbour lights', 'Letters']);
+    // All kept: the old posts page's are not said either, in the review or the results.
+    const indexed = planPostImport(after, await ofExport(paper, '20'), '2026-12-15');
+    const every = new Set([...indexed.posts.map((p) => p.entryId), ...indexed.pages.map((p) => p.pageId)]);
+    expect(indexed.source.postsPageThread).toBeDefined();
+    expect([commentedItems(postImportPreview('r', indexed), never), commentThreads(selectPlan(indexed, 'update', every))]).toEqual([
+      [],
+      []
+    ]);
     // Nothing of the comments goes into the website.
     expect(JSON.stringify(after)).not.toMatch(/SECRET|secret@|192\.0\.2/);
     const settings = planPostImport(state(), await ofExport(paper, '20'), '2026-12-15', { content: false });
     expect([commentThreads(settings), postImportPreview('r', settings).readerComments]).toEqual([[], undefined]);
+  });
+
+  it('tells posts of one title apart by their query addresses', async () => {
+    const items = [10, 11].map((id): Item => ({ id, title: 'Weekly update', comments: [seen] }));
+    let i = 0;
+    const text = wxr(items).replace(/https:\/\/old\.example\/weekly-update\//g, () => `https://old.example/?p=${items[i++].id}`);
+    const plan = planPostImport(state(), await readWordPress(write('query.xml', text), pages, undefined, undefined, true), '2026-12-15');
+    expect(commentThreads(selectPlan(plan, 'skip')).map((t) => threadLine({ ...t, was: t.oldPath }, 'https://old.example'))).toEqual(
+      items.map((p) => `Weekly update: 1 approved comment not imported. https://old.example/?p=${p.id}`)
+    );
   });
 
   it('copies each as a line with where it is on the old site', () => {

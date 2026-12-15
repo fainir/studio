@@ -122,6 +122,7 @@ for (const fact of [
   /Reader comments\s+4 approved comments on 1 post and 1 page not imported\. Comments still waiting for approval are not imported or counted\./
 ])
   assert.match(summary, fact, summary);
+assert.match(await modal.getByTestId('post-import-comments-list').innerText(), /About us \(page\): 2 approved comments/);
 // What the import does on its own waits under Import details (#5953).
 await modal.getByTestId('post-import-details').locator('summary').click();
 const details = await modal.getByTestId('post-import-details').innerText();

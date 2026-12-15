@@ -67,8 +67,9 @@ export interface DumpReadOptions {
   tables: Readonly<Record<string, readonly string[]>>;
   /**
    * Tables of `tables` that a read can do without (a plugin's, #6156): rows of one that come in a way the reader can't
-   * read (without their columns, with a version comment in their opening, or as INSERT … SET or … SELECT) are passed
-   * over rather than failing the read, and DumpSummary.unread names it. A row that is itself damaged still fails it.
+   * read (without their columns, with more or fewer values than columns, with a version comment in their opening, or as
+   * INSERT … SET or … SELECT) are passed over rather than failing the read, and DumpSummary.unread names it. A row whose
+   * end can't be told still fails it.
    */
   optional?: readonly string[];
   /**
@@ -1901,8 +1902,16 @@ export class DumpReader {
   }
 
   private endRow(buf: Uint8Array, i: number) {
-    if (this.valueNo !== this.keys.length)
+    if (this.valueNo !== this.keys.length) {
+      // Its end is known, so a table the read can do without goes on past it, and says so.
+      if (this.target?.optional) {
+        this.unread.add(this.target.name);
+        this.rowBytes = 0;
+        this.r = R.AfterRow;
+        return;
+      }
       this.fail(`${this.statementName()} has ${this.valueNo} values for ${this.keys.length} columns`, this.lineOf(buf, i));
+    }
     const target = this.target!;
     this.rows[target.name]++;
     const values = this.values;
