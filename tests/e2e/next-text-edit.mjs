@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { MOD, clickPreview, createProject, eventually, launch, previewPoint, scratch, step } from './harness.mjs';
+import { inputReachesFrame } from '../unit/frame-input.ts';
 
 const { WORK, SHOTS, cleanup } = scratch('next-text-edit');
 const { app, win, errors } = await launch(WORK);
@@ -37,6 +38,9 @@ async function headingThenLead(name, end, settle) {
   await eventually(async () => assert.match(await zoomLabel(), /^Zoom: fit to window, \d+%$/));
   await eventually(async () => assert.match(await win.locator('.get-started-toggle').innerText(), /0 of\s*\/?5/));
   const zoom = await zoomLabel();
+  // A frame just opened can miss the one press this is about: pressed once the page takes the pointer.
+  const canvas = await (await win.locator('.frame-box iframe').elementHandle()).contentFrame();
+  await inputReachesFrame(win, canvas, await previewPoint(win, h1));
   await clickPreview(win, h1);
   await eventually(async () => assert.equal(await h1.getAttribute('contenteditable'), 'plaintext-only', 'the heading is being edited'));
   await win.keyboard.press(`${MOD}+a`);
