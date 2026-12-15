@@ -4388,8 +4388,7 @@ export class ProjectSession extends EventEmitter {
     return aiRuns.emitNotes(this.host, pending);
   }
   notesPending(): PendingNotes[] {
-    // An earlier list's may since have been made, or the notes changed after (#6532): none is moved from it.
-    return this.historyBehind ? [] : aiRuns.notesPending(this.host);
+    return aiRuns.notesPending(this.host);
   }
   notesPendingUnreadable(): string[] {
     return aiRuns.notesPendingUnreadable(this.host);

@@ -189,7 +189,13 @@ describe('opening while History reads as an earlier list', () => {
     await (await ProjectSession.create(dir, state)).close();
     const list = join(dir, '.siteorigin', 'history', 'history.json');
     let s = await open(dir);
-    const welcome = { type: 'entry.create', collectionId: 'posts', entryId: 'en_welcome1', title: 'Welcome', publishedAt: '2026-05-01' };
+    const welcome = {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_welcome1',
+      title: 'Welcome',
+      publishedAt: '2026-05-01'
+    } as const;
     expect((await s.apply({ operations: [welcome] }, { label: 'New post' })).ok).toBe(true);
     await close(s);
     const earlier = readFileSync(list);
