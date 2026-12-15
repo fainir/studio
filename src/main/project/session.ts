@@ -29,6 +29,7 @@ import type {
   RestoreReviewed,
   RestoreVersionResult,
   RetrySaveResult,
+  UnfinishedSaveFate,
   SavedCopy,
   SaveFailure,
   StorageInfo,
@@ -2166,6 +2167,33 @@ export class ProjectSession extends EventEmitter {
       ok: false,
       message: retryFailureMessage(e, this.dir)
     }));
+  }
+
+  /**
+   * What becomes of the save that stopped with the journal of `revision` on disk if the author leaves without it, and with
+   * `discard`, its journal let go of when nothing of it reached the files (#6489; unfinishedSaveFate). Saving stays
+   * stopped until Retry or a reopen, as it is for a save whose journal never took its place: the project is closing.
+   */
+  unfinishedSave(revision: number, discard: boolean): Promise<UnfinishedSaveFate> {
+    return this.serialize(async (): Promise<UnfinishedSaveFate> => {
+      // A request still running decides what becomes of its changes, which a journal saved into its checkpoint holds.
+      if (this.activeRun) return { ok: true, fate: this.journalOf(revision) ? 'kept' : 'none' };
+      if (discard && !(await this.stillOwner())) return { ok: false, message: this.readOnly?.reason ?? LOCK_UNCHECKED };
+      const fate = await this.unfinishedSaveFate(revision, discard);
+      if (fate === 'discarded') {
+        // The save indicator names the change reopening finishes, and this one it no longer does.
+        this.failedSave = null;
+        this.journalInPlace = false;
+      }
+      return { ok: true, fate };
+    }).catch((e: unknown) => ({
+      ok: false,
+      message: `The save that did not finish could not be checked${e instanceof Error && e.message ? `: ${e.message}` : '.'}`
+    }));
+  }
+
+  private unfinishedSaveFate(revision: number, discard: boolean): Promise<'none' | 'kept' | 'discardable' | 'discarded'> {
+    return canonicalConflicts.unfinishedSaveFate(this.host, revision, discard);
   }
 
   private async retrySaveLocked(): Promise<RetrySaveResult> {

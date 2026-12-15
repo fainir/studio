@@ -1287,6 +1287,14 @@ export interface SaveFailure {
  */
 export type RetrySaveResult = { ok: true; finished: boolean; notes: string[] } | { ok: false; message: string };
 
+/**
+ * What becomes, if the author leaves without it, of a save that stopped with its journal on disk (#6489). `none`: that
+ * journal is not there, so reopening finishes nothing of it. `kept`: part of it may already be in the files, or it
+ * finishes an AI request, so reopening the project finishes it. `discardable`: nothing of it reached the files, so it can
+ * be let go of. `discarded`: let go of, and reopening finishes nothing of it.
+ */
+export type UnfinishedSaveFate = { ok: true; fate: 'none' | 'kept' | 'discardable' | 'discarded' } | { ok: false; message: string };
+
 /** The largest draft kept (its data as JSON, in UTF-8 bytes): room for the longest text a commit takes, as rich text. */
 export const KEPT_DRAFT_BYTES = 2 * 1024 * 1024;
 
@@ -5343,6 +5351,12 @@ export interface BuilderApi {
      * closing it, so saving goes on (#3840). `opening` is the snapshot's workspaceKey: any other refuses it.
      */
     retrySave(opening: string): Promise<RetrySaveResult>;
+    /**
+     * What becomes of the save that stopped with the journal of `revision` on disk (SAVE_FAILED details `journal`) if the
+     * author leaves without it (#6489), and with `discard`, let go of it when nothing of it reached the files, so
+     * reopening never finishes it. `opening` is the snapshot's workspaceKey: any other refuses it.
+     */
+    unfinishedSave(opening: string, revision: number, discard: boolean): Promise<UnfinishedSaveFate>;
     /**
      * The author has checked the files a save set aside part way may have left out of step (snapshot.saveFailure
      * `partial`, #6425): it is no longer told of, and backups and exports go on. `opening` is the snapshot's

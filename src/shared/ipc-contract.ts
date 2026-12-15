@@ -592,6 +592,7 @@ export const IPC = {
   'project:resync': ch('project.resync'),
   'project:reloadFromDisk': ch('project.reloadFromDisk'),
   'project:retrySave': ch('project.retrySave', str),
+  'project:unfinishedSave': ch('project.unfinishedSave', str, int, bool),
   'project:settlePartialSave': ch('project.settlePartialSave', str),
   'project:chooseBackupFolder': ch('project.chooseBackupFolder', str),
   'project:setBackupSchedule': ch('project.setBackupSchedule', str, int, nullable(int)),
