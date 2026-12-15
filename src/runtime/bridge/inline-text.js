@@ -352,6 +352,8 @@ function listen(el, on) {
     set('compositionend', onEditCompositionEnd);
   }
 }
+/** Whether the page shows something beside `el`'s words. Through the prototype, as typeableText asks (dom.js). */
+const hasAside = (el) => !!Element.prototype.querySelector.call(el, '[data-so-aside]');
 /**
  * All of `el`'s words, as a range: its whole contents, or where the page shows something beside the words (a payment
  * link's price, `data-so-aside`, #6481), the words from the first to the last, leaving that and the space before it out.
@@ -359,13 +361,17 @@ function listen(el, on) {
 function wordsRange(el) {
   const range = document.createRange();
   range.selectNodeContents(el);
-  if (!el.querySelector('[data-so-aside]')) return range;
+  if (!hasAside(el)) return range;
   const aside = (n) => {
     const at = n.parentElement?.closest('[data-so-aside]');
     return !!at && el.contains(at);
   };
   const words = textNodes(el).filter((n) => !aside(n) && /\S/.test(n.data));
-  if (!words.length) return range;
+  // No words to select: a caret where they would go, before what the page shows beside them.
+  if (!words.length) {
+    range.collapse(true);
+    return range;
+  }
   const last = words[words.length - 1];
   range.setStart(words[0], words[0].data.search(/\S/));
   range.setEnd(last, last.data.trimEnd().length);
@@ -718,7 +724,7 @@ function onEditKey(e) {
   // Select All takes the words alone where the page shows something beside them (a payment link's price, #6481): the
   // browser's own would reach past them into what is not editable, and typing would then keep the old words, or take
   // the price with them.
-  if (mod && !e.altKey && !e.shiftKey && k === 'a' && bridge.editing.el.querySelector('[data-so-aside]')) {
+  if (mod && !e.altKey && !e.shiftKey && (k === 'a' || e.keyCode === 65) && hasAside(bridge.editing.el)) {
     e.preventDefault();
     const s = getSelection();
     s.removeAllRanges();

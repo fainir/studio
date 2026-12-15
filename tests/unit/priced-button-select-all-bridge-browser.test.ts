@@ -13,8 +13,9 @@ const browserInstalled = existsSync(chromium.executablePath());
 const HOST = 'http://host.test';
 const SITE = 'http://bridge.test';
 // The Link helper's markup in the editor's preview: the words, a space, then the price as an aside.
-const PRICED = `<span>Give today</span> <span class="so-link-price" data-so-aside="" contenteditable="false">(£20)</span>`;
-const FRAME = `<!doctype html><html><head><style>body{margin:0;padding-top:60px;font:18px/1.4 sans-serif}</style></head><body>
+const PRICED = `<!---->Give today<!----> <span class="so-link-price" data-so-aside="" contenteditable="false">(£20)</span>`;
+const FRAME = `<!doctype html><html><head><style>body{margin:0;padding-top:60px;font:18px/1.4 sans-serif}
+.so-btn{display:inline-flex;align-items:center;gap:8px}</style></head><body>
 <main data-so-node="s" data-so-ctx="page:p">
   <a class="so-btn so-btn--primary" href="https://beach.example.test/give" data-so-node="b" data-so-ctx="page:p"></a>
 </main><script type="module" src="/bridge.js"></script></body></html>`;
@@ -79,7 +80,31 @@ describe.skipIf(!browserInstalled)('Select All in a priced button’s words (#64
     await page.keyboard.press('ControlOrMeta+A');
     await page.keyboard.type('Help out');
     expect(await price()).toBe('(£20)');
+    // Typed where the old words were, not beside them.
+    expect(await frame.evaluate(`document.querySelector('[data-so-node="b"]').textContent`)).toBe('Help out (£20)');
     expect(await committed()).toBe('Help out');
+  });
+
+  it('takes the shortcut on a keyboard layout whose A key types another letter', async () => {
+    await beginEdit();
+    const handled = await frame.evaluate(`{
+      const mac = /Mac/.test(navigator.platform);
+      const e = new KeyboardEvent('keydown', { key: 'ф', code: 'KeyA', keyCode: 65, metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true });
+      document.querySelector('[data-so-node="b"]').dispatchEvent(e);
+      e.defaultPrevented;
+    }`);
+    expect(handled).toBe(true);
+    expect(await frame.evaluate(`getSelection().toString()`)).toBe('Give today');
+  });
+
+  it('never selects the price of a button with no words', async () => {
+    await frame.evaluate(`document.querySelector('[data-so-node="b"]').innerHTML = ${JSON.stringify(PRICED.replace('Give today', ''))}`);
+    await beginEdit({ all: true });
+    expect(await frame.evaluate(`getSelection().isCollapsed`)).toBe(true);
+    await page.keyboard.press('ControlOrMeta+A');
+    expect(await frame.evaluate(`getSelection().isCollapsed`)).toBe(true);
+    await page.keyboard.type('Help out');
+    expect(await price()).toBe('(£20)');
   });
 
   it('selects the words alone, without the price, when the edit begins selecting all of them', async () => {
@@ -91,7 +116,7 @@ describe.skipIf(!browserInstalled)('Select All in a priced button’s words (#64
   });
 
   it('still selects all of a button’s words when it shows no price', async () => {
-    await frame.evaluate(`document.querySelector('[data-so-node="b"]').innerHTML = '<span>Give today</span>'`);
+    await frame.evaluate(`document.querySelector('[data-so-node="b"]').innerHTML = '<!---->Give today<!---->'`);
     await beginEdit();
     await page.keyboard.press('ControlOrMeta+A');
     await page.keyboard.type('Help out');
