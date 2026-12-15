@@ -22,6 +22,12 @@ import { join } from 'node:path';
 
 export const LOCAL_DIR = '.siteorigin';
 
+/**
+ * In LOCAL_DIR: a save finished for a crash is owed an automatic backup (#6494). Written before the journal that showed
+ * it goes, and removed once the backup owed is on this computer's record, so a crash between the two leaves it owed.
+ */
+export const BACKUP_OWED = 'backup-owed.json';
+
 /** The generated manifest's text for these claims, as writeManifest writes it: the files in order of their paths. */
 export function manifestText(files: Record<string, string>, pending?: Record<string, string>): string {
   const sorted = (r: Record<string, string>) => Object.fromEntries(Object.entries(r).sort());

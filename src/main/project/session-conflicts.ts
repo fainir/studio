@@ -78,6 +78,7 @@ import type {
 } from './session-types';
 import {
   assertKnownRollback,
+  BACKUP_OWED,
   DiskConflictError,
   foreignJournal,
   historyRevision,
@@ -1667,6 +1668,9 @@ export async function recoverJournal(
   // The marker an edit saved into a waiting run's checkpoint leaves, checked above, before the journal goes: the run's
   // recovery after this restores the edit with the rest of the checkpoint.
   else if (runMarker) await atomicWrite(marker, toJson(runMarker));
+  // The backup it owes, before the journal goes: a crash before the opening records it leaves it owed (#6494).
+  // Its own token, so an opening removes only the note it read, never one a later replay wrote.
+  await atomicWrite(session.local(BACKUP_OWED), `${randomBytes(8).toString('hex')}\n`);
   await removeDurable(session.local('journal.json'));
   session.recoveryNotes.push(
     conflicts

@@ -2596,8 +2596,10 @@ export class ProjectLifecycle {
       }
     }
     // A save the opening finished for a crash was never told of as saves are: owed a backup all the same (#6355), on
-    // record before anything can drop this opening.
-    if (session.finishedSaveOnOpen) await this.peers.backups.owed(session);
+    // record before anything can drop this opening. Its note in the project goes only once it is (#6494): an opening the
+    // app stops during before then, or one that can't write the record, leaves it owed to the next.
+    if (session.finishedSaveOnOpen && (await this.peers.backups.owed(session).catch(() => false)))
+      await session.backupOwedRecorded().catch(() => undefined);
     // A different project put in the folder while the one asked for closed (#6368) is never attached in its place.
     if (opts.project && session.state.manifest.projectId !== opts.project) {
       shown();

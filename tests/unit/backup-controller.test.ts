@@ -10,6 +10,7 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  promises,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -250,6 +251,82 @@ describe('automatic backups of the open project', () => {
     await backupKnown(recovered);
     for (let i = 0; i < 200 && !record().pending; i++) await new Promise((r) => setTimeout(r, 10));
     expect(record().pending).toBe(true);
+  });
+
+  it('owe a backup for a save finished as the project opened, though the app stopped before that opening went on (#6494)', async () => {
+    const project = await makeProject();
+    const first = controller();
+    expect((await first.trustAndOpen(project)).ok).toBe(true);
+    await backupKnown(first);
+    env.chosen = temp('backups');
+    expect(await first.chooseBackupFolder(first.openingKey!)).toEqual({ ok: true });
+    expect(await first.backUpNow(first.openingKey!)).toEqual({ ok: true });
+    await first.close();
+    controllers.splice(controllers.indexOf(first), 1);
+    expect(record().pending).toBe(false);
+
+    // A save the app stopped during, before its file was replaced.
+    const sitePath = join(project, 'siteorigin/site.json');
+    const before = readFileSync(sitePath, 'utf8');
+    const after = toJson({ ...JSON.parse(before), name: 'Recovered Storefront' });
+    mkdirSync(join(project, '.siteorigin/history/blobs'), { recursive: true });
+    writeFileSync(join(project, '.siteorigin/history/blobs', `${sha(after)}.json`), after);
+    writeFileSync(
+      join(project, '.siteorigin/journal.json'),
+      JSON.stringify({
+        schemaVersion: SCHEMA_VERSION,
+        writes: [{ path: 'siteorigin/site.json', blob: sha(after), before: sha(before) }],
+        deletes: []
+      })
+    );
+
+    // The note that a backup is owed is on disk before the journal goes: an opening whose removal of it fails has both.
+    const rm = promises.rm.bind(promises);
+    const spy = vi.spyOn(promises, 'rm').mockImplementation(async (path, opts) => {
+      if (String(path).endsWith('journal.json')) throw Object.assign(new Error('EIO: i/o error'), { code: 'EIO' });
+      return rm(path, opts);
+    });
+    try {
+      await expect(ProjectSession.open(project, 'cut-short')).rejects.toThrow();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(readdirSync(join(project, '.siteorigin'))).toEqual(expect.arrayContaining(['journal.json', 'backup-owed.json']));
+
+    // Opened again, and the app stopped once the save was finished and its journal gone, before the opening went any
+    // further: nothing of the app's own heard of it.
+    const cut = await ProjectSession.open(project, 'cut-short');
+    expect(cut.finishedSaveOnOpen).toBe(true);
+    await cut.close();
+    expect(readdirSync(join(project, '.siteorigin'))).not.toContain('journal.json');
+    expect(readdirSync(join(project, '.siteorigin'))).toContain('backup-owed.json');
+    expect(JSON.parse(readFileSync(sitePath, 'utf8')).name).toBe('Recovered Storefront');
+    expect(record().pending).toBe(false);
+
+    // Opened again with nothing more saved: the save it finished is still owed a backup.
+    const reopened = controller();
+    expect((await reopened.trustAndOpen(project)).ok).toBe(true);
+    await backupKnown(reopened);
+    for (let i = 0; i < 200 && !record().pending; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(record().pending).toBe(true);
+    // On record: the note in the project has gone.
+    expect(readdirSync(join(project, '.siteorigin'))).not.toContain('backup-owed.json');
+    await reopened.close();
+    controllers.splice(controllers.indexOf(reopened), 1);
+
+    // Owed once: a backup made since, the opening after owes none.
+    const backedUp = controller();
+    expect((await backedUp.trustAndOpen(project)).ok).toBe(true);
+    await backupKnown(backedUp);
+    expect(await backedUp.backUpNow(backedUp.openingKey!)).toEqual({ ok: true });
+    await backedUp.close();
+    controllers.splice(controllers.indexOf(backedUp), 1);
+    expect(record().pending).toBe(false);
+    const unchanged = controller();
+    expect((await unchanged.trustAndOpen(project)).ok).toBe(true);
+    await backupKnown(unchanged);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(record().pending).toBe(false);
   });
 
   it('make no backup while a file is in conflict, so the last one made is kept until the owner chooses (#6419)', async () => {
