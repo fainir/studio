@@ -636,7 +636,9 @@ export async function unpackProject(
         throw e;
       }
       // In place, whatever follows.
-      await Promise.resolve(prepared?.landed?.()).catch(() => undefined);
+      await Promise.resolve()
+        .then(() => prepared?.landed?.())
+        .catch(() => undefined);
       await undo();
       return dest;
     }
