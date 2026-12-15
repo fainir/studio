@@ -1,6 +1,38 @@
-/** History, the review of an AI turn, saved versions and previews of another branch. Part of `@shared/api`. */
+//**
+ * The site's own pages before and after the newer release of its theme Project health offers (#6335): the update as it
+ * would be taken (themeReleaseOperation), the revision it was offered at, and the page to compare (a page's ID or an
+ * entry's, SavedVersionPageInfo.id). One the update changes nothing of, or null, gives Home, else the first it does.
+ */
+export interface ThemeReleasePagesRequest {
+  operation: Op<'theme.refresh'>;
+  revision: number;
+  pageId: string | null;
+}
+
+/**
+ * One page before and after that update, both prepared on the preview server running now from the same revision, and
+ * every page the update changes something of. Each side is released, as a component preview is, with
+ * `releaseComponentPreview(key)`.
+ */
+export type ThemeReleasePages =
+  | {
+      ok: true;
+      before: { key: string; path: string };
+      after: { key: string; path: string };
+      pageId: string;
+      pages: SavedVersionPageInfo[];
+    }
+  /**
+   * `stale`: the project or the release offered is another now, or the update would be refused as it stands.
+   * `unreached`: the update changes nothing any page shows. `failed`: this page could not be prepared, the others still
+   * there to choose (`pages`, with the one asked for); or nothing could, without them.
+   */
+  | { ok: false; reason: 'stale' | 'unreached' | 'failed'; message: string; pages?: SavedVersionPageInfo[]; pageId?: string };
+
+** History, the review of an AI turn, saved versions and previews of another branch. Part of `@shared/api`. */
 import type { ChatChange } from './chat';
 import type { FileText } from './project';
+import type { Op } from '../ops';
 
 /** How many steps History keeps: past this, each new step lets the oldest go. */
 export const HISTORY_LIMIT = 100;
