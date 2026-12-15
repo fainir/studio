@@ -7553,6 +7553,26 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       );
     });
 
+    it('waits for the site type to settle, so a static folder is never set up for a site that needs a server', async () => {
+      await open({ setup: `${FIRST} window.__routes = ['/api/search']; window.__refuseApply = true;`, developer: false });
+      await page.getByTestId('publish-mode-pending').waitFor();
+      expect(await choice().count()).toBe(0);
+      expect(await page.getByTestId('host-plan').innerText()).not.toContain('Recommended');
+    });
+
+    it('stays out of the way when the Git repository can’t be read, which isn’t having none', async () => {
+      const failed = HOSTING_BRIDGE.replace(
+        "key === 'gitRemoteStatus' ? async () => (",
+        "key === 'gitRemoteStatus' ? async () => (window.__gitAsked = true, window.__gitFails) ? { ok: false, message: 'Out of reach.' } : ("
+      );
+      expect(failed).not.toBe(HOSTING_BRIDGE);
+      await open({ bridge: failed, setup: `${FIRST} window.__gitFails = true;` });
+      await expect.poll(() => page.evaluate('window.__gitAsked')).toBe(true);
+      await page.getByTestId('host-plan').waitFor();
+      await page.waitForTimeout(200);
+      expect(await choice().count()).toBe(0);
+    });
+
     it('stays out of the way when where the project publishes can’t be read', async () => {
       const failed = HOSTING_BRIDGE.replace(
         "key === 'hostingStatus' ? async () =>",

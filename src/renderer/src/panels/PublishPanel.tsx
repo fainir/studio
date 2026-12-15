@@ -1774,8 +1774,8 @@ export function PublishPanel({
   // has to open it to learn that the hosting they already have is one of them.
   // The web server needs nothing connected, so it always counts as connected: it doesn't make a first run a later one.
   const firstRun = !binding && !other && !connections?.some((c) => c.connected && c.provider !== 'web-server') && !gitConnected;
-  // Once the hosts and the repository are read, so someone already connected never sees it come and go.
-  const hostChoice = firstRun && !!connections && !problem && (!git || gitConnected !== undefined);
+  // Once the hosts and the repository are read, and the site type is settled, so no choice is offered that changes under it.
+  const hostChoice = firstRun && !!connections && !problem && (mode === 'full' || !needsServer) && (!git || gitConnected !== undefined);
   const hostKind = gitChosen ? null : shown === 'web-server' ? 'own' : 'free';
   const freeHost = CLOUD_HOSTING_PROVIDERS.find((p) => !hostOff(p));
   const chooseDestination = (v: Destination) => {

@@ -67,8 +67,13 @@ describe('what a host does with the website', () => {
       const s = site(target);
       s.site.visibility = 'password';
       expect(fit(s, 'web-server')).toContain('can’t check its password on your web host');
+      expect(fit(s, 'web-server')).not.toContain('any web host');
       expect(fit(s, 'cloudflare')).not.toContain('password');
     }
+    // Cloudflare can check the password, but takes no Netlify Forms: both are said.
+    const forms = site('static', NETLIFY);
+    forms.site.visibility = 'password';
+    expect(fit(forms, 'web-server')).toContain('Its Netlify Forms only receive messages on Netlify.');
   });
 
   it('says nothing of forms a holding page stands in for', () => {

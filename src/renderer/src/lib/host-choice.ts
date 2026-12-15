@@ -31,7 +31,8 @@ export function hostFitLines(provider: HostingProviderId, site: ProjectState['si
   // Nothing is published there while it is Password protected (passwordPublishStop), whatever else fits.
   if (own && passwordProtected(site))
     return [
-      'Your website is Password protected, and SiteOrigin Studio can’t check its password on your web host. Cloudflare can check it.'
+      'Your website is Password protected, and SiteOrigin Studio can’t check its password on your web host. Cloudflare can check it.',
+      ...(forms.some((f) => serviceOf(f) === 'netlify') ? ['Its Netlify Forms only receive messages on Netlify.'] : [])
     ];
   const lines = [
     !server
