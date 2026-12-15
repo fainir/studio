@@ -17,11 +17,14 @@ export interface HiddenItemPart {
   text: string;
 }
 
-/** An item's styles with its own Visibility taken away, as resetting it at every size would leave them. */
-function withoutVisibility(own: ResponsiveStyles): ResponsiveStyles {
-  const out = { ...own };
-  for (const scope of ['base', ...SIZES] as const) if (out[scope]) out[scope] = { ...out[scope], hidden: undefined };
-  return out;
+/** An item's styles with its own Visibility taken away, as resetting it at every size leaves them: none when nothing else is set. */
+function withoutVisibility(own: ResponsiveStyles): ResponsiveStyles | undefined {
+  const out = structuredClone(own);
+  for (const scope of ['base', ...SIZES] as const) {
+    delete out[scope]?.hidden;
+    if (out[scope] && !Object.keys(out[scope]).length) delete out[scope];
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 /**
@@ -43,8 +46,8 @@ export function hiddenItemParts(
     if (!own) continue;
     const node = def.tree?.nodes[def.parts[partId].nodeId];
     // As the stylesheet has it: a managed part's design and options, what every item shares, then the item's own.
-    const hiddenWith = (styles: ResponsiveStyles) => {
-      const item = keepWeakerHides(def, inst, partId, styles);
+    const hiddenWith = (styles: ResponsiveStyles | undefined) => {
+      const item = styles && keepWeakerHides(def, inst, partId, styles);
       return node ? renderedVisibility(state, node, { def, inst, item }).hiddenAt : partHiddenAt(present([inst.overrides?.[partId], item]));
     };
     const otherwise = hiddenWith(withoutVisibility(own));

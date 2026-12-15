@@ -65,6 +65,8 @@ describe('hiddenItemParts', () => {
     // Reset, it would still be hidden there with the others; on tablets it would show.
     expect(sizesOf({ phone: { hidden: true } }, { phone: { hidden: true } })).toEqual([]);
     expect(sizesOf({ phone: { hidden: true }, tablet: { hidden: true } }, { phone: { hidden: true } })).toEqual([['tablet']]);
+    // Shown on phones by the shared custom CSS, where this item alone is hidden: with no styles left, it follows that.
+    expect(sizesOf({ phone: { hidden: true } }, { base: { hidden: true }, phone: { customCss: 'display: block;' } })).toEqual([['phone']]);
     // Its own custom CSS shows it on phones whatever All sizes says.
     expect(sizesOf({ base: { hidden: true }, phone: { customCss: 'display: block;' } })).toEqual([['tablet', 'desktop', 'wide']]);
     expect(sizesOf({ phone: { customCss: 'display: none;' } })).toEqual([]);
