@@ -234,17 +234,18 @@ export function ImageEditor({
           if (picture) return write({ assetId: a.id, alt: '' });
           const next = chosen(state, start, a.id, a.altSuggestion);
           carry = { on: next.carried, value: next.value };
-          // Marked as it is placed, for the field and opening the import began in, even when this card has closed
-          // meanwhile: the check is the placement's, and is asked again wherever it is shown next.
-          if (!plain) markCarriedAlt(field, next.value, next.carried, project);
           write(next.value);
           // A card no longer shown cannot know the placement's settings now (the name may have been turned off since),
           // so it still asks.
           if (next.carried && !start.decorative && !(alive.current && whyFor.current)) return 'Check its description still fits.';
         }
       });
-      if (r.kind !== 'placed' || !alive.current) return;
       const placed = carry as { on: boolean; value: ImageValue } | null;
+      // Marked once it is placed, for the field and opening the import began in, even when this card has closed
+      // meanwhile: the check is the placement's, and is asked again wherever it is shown next. A placement refused
+      // (the field changed meanwhile) marks nothing.
+      if (r.kind === 'placed' && placed && !plain) markCarriedAlt(field, placed.value, placed.on, project);
+      if (r.kind !== 'placed' || !alive.current) return;
       if (placed?.on && !plain) sayCarried(placed.value);
       // Never from a field the author has moved to meanwhile, the description included; checked again when the
       // browser has closed, in case focus moved in between.
@@ -561,9 +562,10 @@ export function ImageEditor({
                 else typedOn.current ??= v;
               }}
               onCommit={(alt) => {
-                setCarried(false);
-                // Built on only when the save will be made: typed on the image shown, with the AI idle.
+                // Built on only when the save will be made: typed on the image shown, with the AI idle. Only then are
+                // the kept words checked: a save held (and perhaps discarded) leaves them as they were, still to check.
                 if ((!typedOn.current || sameImage(typedOn.current, v)) && !useStore.getState().snapshot?.aiBusy) {
+                  setCarried(false);
                   saving.current = { alt, from: v, field: home?.key };
                   latest.current = { ...latest.current, alt };
                 }

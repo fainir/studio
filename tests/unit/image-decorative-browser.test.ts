@@ -40,6 +40,7 @@ const ENTRY = [
     JSON.stringify(DEV) +
     ' } });',
   'window.writes = [];',
+  'window.store = useStore;',
   // The project: each change is applied a while after it is made, as an edit comes back from the main process. Until
   // then the editor is drawn again at once with the value as it was (a copy, as another snapshot would bring it).
   'function Host({ state, start }) {',
@@ -456,8 +457,22 @@ describe.skipIf(!browserInstalled)('An unchecked kept description is asked again
     await page.getByRole('textbox', { name: 'Alt text' }).fill('A green valley under morning mist');
     await page.getByRole('textbox', { name: 'Alt text' }).blur();
     await expect.poll(() => stillFits().count()).toBe(0);
+    // The kept words are let go, not left to come back with an Undo of the edit after another restart.
+    expect(await lastSave()).toEqual({ carriedAlts: [] });
     await launch({ ...replaced, alt: 'A green valley under morning mist' }, await lastSave());
     expect(await stillFits().count()).toBe(0);
+  });
+
+  it('keeps the question when an edit of the words is held while the AI works', async () => {
+    const saved = await replaceAndQuit();
+    await launch(replaced, saved);
+    await expect.poll(() => stillFits().count()).toBe(1);
+    await page.evaluate('window.store.setState((s) => ({ snapshot: { ...s.snapshot, aiBusy: true } }))');
+    await page.getByRole('textbox', { name: 'Alt text' }).fill('A green valley under morning mist');
+    await page.getByRole('textbox', { name: 'Alt text' }).blur();
+    // Held, the edit may yet be discarded: the kept words are still to check.
+    expect(await page.evaluate('window.store.getState().carriedAlts')).toEqual([{ field: HOME, ...replaced }]);
+    expect(await page.evaluate("window.saves.filter((s) => 'carriedAlts' in s).length")).toBe(0);
   });
 
   it('asks nothing of the picture an Undo of the replacement put back', async () => {
