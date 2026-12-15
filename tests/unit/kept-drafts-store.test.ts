@@ -231,6 +231,25 @@ describe('kept drafts on this computer', () => {
       expect(await texts(new KeptDraftStore(root))).toEqual(['text:other']);
     });
 
+    it('keeps the returned drafts when the file comes back while another is being written', async () => {
+      const text = await keptAside();
+      const store = new KeptDraftStore(root);
+      expect(await texts(store)).toEqual([]);
+      // The file returns after the write has read it and before its new file takes the path.
+      const real = fsp.open.bind(fsp) as (...a: unknown[]) => Promise<unknown>;
+      let returned = false;
+      vi.spyOn(fsp, 'open').mockImplementation(((path: unknown, ...rest: unknown[]) => {
+        if (!returned && String(path).startsWith(root) && String(path).endsWith('.tmp')) {
+          returned = true;
+          writeFileSync(file(), text);
+        }
+        return real(path, ...rest);
+      }) as never);
+      expect(await store.put(project, draft('text', 1, 'Take the last ferry 237.', 2))).toBe(true);
+      expect(returned).toBe(true);
+      expect(await texts(new KeptDraftStore(root))).toEqual(['heading:Reef trip 578 — 日本語 🌊', 'text:Take the last ferry 237.']);
+    });
+
     it('never brings back from the file a draft the limit let go, when the write that let it go failed', async () => {
       const limits = { drafts: 1, bytes: 100 };
       const store = new KeptDraftStore(root, limits);

@@ -193,10 +193,22 @@ export class KeptDraftStore {
     }
   }
 
+  /** The project's file as it is now (which file, its size and times), or none; throws when that cannot be known. */
+  private async stamp(key: string): Promise<string> {
+    try {
+      const st = await fs.stat(this.file(key), { bigint: true });
+      return `${st.dev}:${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException)?.code === 'ENOENT') return 'none';
+      throw e;
+    }
+  }
+
   /**
    * Write the project's drafts as they are once the writes before have finished; none left removes its file. The file is
    * read again first and what it keeps that is not known here (it was missing or empty when first read and has come back
-   * since, #6551) is kept too, unless dropped: a file that cannot be read is not written over.
+   * since, #6551) is kept too, unless dropped: a file that cannot be read is not written over, and one that changes
+   * between being read and being replaced is read again.
    */
   private write(k: Kept): Promise<void> {
     k.dirty = true;
@@ -208,26 +220,31 @@ export class KeptDraftStore {
       if (!k.dirty) return;
       k.dirty = false;
       try {
-        const found = await this.read(key, k.project);
-        if (!found) throw new Error('The kept drafts file could not be read.');
-        let added = false;
-        for (const d of found) {
-          if ((k.dropped.get(d.id) ?? -1) >= d.seq || (k.drafts.get(d.id)?.seq ?? -1) >= d.seq) continue;
-          k.drafts.set(d.id, d);
-          added = true;
-        }
-        if (added) this.trim(k);
-        const drafts = [...k.drafts.values()];
-        const onDisk = new Map(found.map((d) => [d.id, d.seq]));
-        // The file already keeps every version that would be written, and nothing else (a drop of a draft it never had).
-        const same = onDisk.size === found.length && onDisk.size === drafts.length && drafts.every((d) => onDisk.get(d.id) === d.seq);
-        if (!same) {
-          if (!drafts.length) await fs.rm(this.file(key), { force: true });
-          else
-            await atomicWrite(this.file(key), JSON.stringify({ dir: k.project.dir, projectId: k.project.projectId, drafts }), {
-              durable: false,
-              mode: 0o600
-            });
+        for (let tries = 1; ; tries++) {
+          // What the file is as it is read: it must still be so just before it is replaced, or it is read again.
+          const stamp = await this.stamp(key);
+          const found = await this.read(key, k.project);
+          if (!found) throw new Error('The kept drafts file could not be read.');
+          let added = false;
+          for (const d of found) {
+            if ((k.dropped.get(d.id) ?? -1) >= d.seq || (k.drafts.get(d.id)?.seq ?? -1) >= d.seq) continue;
+            k.drafts.set(d.id, d);
+            added = true;
+          }
+          if (added) this.trim(k);
+          const drafts = [...k.drafts.values()];
+          const onDisk = new Map(found.map((d) => [d.id, d.seq]));
+          // The file already keeps every version that would be written, and nothing else (a drop of a draft it never had).
+          if (onDisk.size === found.length && onDisk.size === drafts.length && drafts.every((d) => onDisk.get(d.id) === d.seq)) break;
+          const unchanged = async () => (await this.stamp(key)) === stamp;
+          const json = JSON.stringify({ dir: k.project.dir, projectId: k.project.projectId, drafts });
+          if (
+            drafts.length
+              ? await atomicWrite(this.file(key), json, { durable: false, mode: 0o600, beforeReplace: unchanged })
+              : (await unchanged()) && (await fs.rm(this.file(key), { force: true }), true)
+          )
+            break;
+          if (tries >= 3) throw new Error('The kept drafts file kept changing while it was written.');
         }
         // Only once the file has none of the drafts dropped are the oldest drops forgotten.
         trimDropped(k);
