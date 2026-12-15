@@ -76,7 +76,8 @@ window.startRouter = () => {
     let fulfil, reject;
     const complete = new Promise((f, r) => ((fulfil = f), (reject = r)));
     complete.catch(() => {});
-    const navigation = { type: 'popstate', complete };
+    // SvelteKit's onNavigate hears where the entry was left (to.scroll).
+    const navigation = { type: 'popstate', complete, to: { url: new URL(location.href), scroll } };
     const ok = await new Promise((r) => (window.release = r));
     if (!ok) return reject(new Error('navigation cancelled'));
     for (const fn of window.onNavigates) fn(navigation);
@@ -266,6 +267,22 @@ describe.skipIf(!browserInstalled)('Back and Forward on a smoothly scrolling sit
     expect(await frames()).toEqual([2500, 2500, 2500, 2500]);
     expect(await scrollBehavior()).toBe('smooth');
     expect(await inlineStyle()).toBe('');
+  });
+
+  it('puts the page back where the visitor left it on Back once content that loads after it has grown the page', async () => {
+    await scrollTo(2500);
+    await page.evaluate("document.getElementById('to-other').click()");
+    await page.evaluate('history.back()');
+    await page.waitForFunction('typeof window.release === "function"');
+    // The page comes back short, as a list whose expanded results load after the page is put in place (#6431).
+    await page.evaluate(`for (const tall of document.querySelectorAll('.tall')) tall.style.height = '100px'`);
+    await page.evaluate('window.release(true)');
+    await page.waitForFunction('window.restores.length > 0');
+    expect((await restores())[0]).toMatchObject({ to: 2500, at: 0 });
+    await page.evaluate(`new Promise((r) => setTimeout(r, 100))`);
+    await page.evaluate(`for (const tall of document.querySelectorAll('.tall')) tall.style.height = ''`);
+    await expect.poll(scrollY).toBe(2500);
+    expect(await frames()).toEqual([2500, 2500, 2500, 2500]);
   });
 
   it.each([
