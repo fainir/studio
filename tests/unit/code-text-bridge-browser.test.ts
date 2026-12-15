@@ -329,10 +329,9 @@ describe.skipIf(!browserInstalled)('marked text of a code component in the previ
     try {
       await post('track', { selected: section, hovered: null });
       // The section reports its heading and the list's first item only.
-      await expect
-        .poll(async () => ((await lastOf('rects'))?.selectedTexts as { bind: string }[] | undefined)?.map((t) => t.bind))
-        .toContain('features.title#a');
-      expect(((await lastOf('rects'))?.selectedTexts as { bind: string }[]).map((t) => t.bind)).not.toContain('features.title#b');
+      const binds = async () => ((await lastOf('rects'))?.selectedTexts as { bind: string }[] | undefined)?.map((t) => t.bind) ?? [];
+      await expect.poll(binds).toContain('features.title#a');
+      expect(await binds()).not.toContain('features.title#b');
       // Edit text on the item pressed: that item's words, not the heading's or the first item's.
       await post('beginTextEdit', { desc: desc('features.title#b'), editId: 'i1', rich: false, within: section });
       await expect.poll(() => editable('t2')).toBe('plaintext-only');
