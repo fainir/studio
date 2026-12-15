@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { CircleAlert } from 'lucide-react';
 import type { InterruptedUnpack } from '@shared/api';
 import { api, errorText, toast } from '../store';
@@ -84,9 +84,9 @@ export function InterruptedUnpacksModal({
   onOpenProject
 }: {
   left: InterruptedUnpack[];
-  /** Those being cleared, or left as they are: Welcome's, so it still says so when the dialog is closed and opened again. */
-  busy: string[];
-  setBusy: Dispatch<SetStateAction<string[]>>;
+  /** The one being cleared, or left as it is: Welcome's, so it still says so when the dialog is closed and opened again. */
+  busy: string | null;
+  setBusy: (id: string | null) => void;
   reload: () => Promise<void>;
   onClose: () => void;
   onOpenProject: (dir: string) => void;
@@ -111,15 +111,15 @@ export function InterruptedUnpacksModal({
   }, [none, onClose]);
   if (none) return null;
   const run = async (u: InterruptedUnpack, work: () => Promise<{ ok: true } | { ok: false; message: string }>, done?: string) => {
-    if (busy.includes(u.id)) return;
-    setBusy((b) => [...b, u.id]);
+    if (busy) return;
+    setBusy(u.id);
     setProblems(({ [u.id]: _gone, ...rest }) => rest);
     const r = await work().catch((e: unknown) => ({ ok: false as const, message: errorText(e) }));
     if (!r.ok && !shown.current) toast(r.message, 'error');
     else if (!r.ok) setProblems((p) => ({ ...p, [u.id]: r.message }));
     else if (done) toast(done);
     await reload();
-    setBusy((b) => b.filter((id) => id !== u.id));
+    setBusy(null);
   };
   const clear = (u: InterruptedUnpack) => run(u, () => api.projects.clearUnpack(u.id), `Cleared what unpacking ${u.name} left.`);
   const leave = (u: InterruptedUnpack) => run(u, () => api.projects.dismissUnpack(u.id).then(() => ({ ok: true as const })));
@@ -183,13 +183,13 @@ export function InterruptedUnpacksModal({
                 type="button"
                 className="btn"
                 aria-label={`Leave as is: ${u.name}`}
-                disabled={busy.includes(u.id)}
+                disabled={busy !== null}
                 onClick={() => void leave(u)}
               >
                 Leave as is
               </button>
               {u.finished ? (
-                <button type="button" className="btn btn-primary" disabled={busy.includes(u.id)} onClick={() => onOpenProject(u.finished!)}>
+                <button type="button" className="btn btn-primary" disabled={busy !== null} onClick={() => onOpenProject(u.finished!)}>
                   Open project
                 </button>
               ) : (
@@ -197,10 +197,10 @@ export function InterruptedUnpacksModal({
                   type="button"
                   className="btn btn-primary"
                   aria-label={`Clear what unpacking ${u.name} left`}
-                  disabled={busy.includes(u.id)}
+                  disabled={busy !== null}
                   onClick={() => void clear(u)}
                 >
-                  {busy.includes(u.id) && <Spinner decorative />}
+                  {busy === u.id && <Spinner decorative />}
                   Clear
                 </button>
               )}

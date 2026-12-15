@@ -361,8 +361,11 @@ it('a folder that was there already is never recorded as one the unpacking made'
 
 it('waits a moment at most for a disk that has stopped answering', async () => {
   await unpack('claimed');
+  const [{ id }] = await nextRun().list();
   const lstat = fsp.lstat.bind(fsp);
   vi.spyOn(fsp, 'lstat').mockImplementation(((p: string, o: never) => (p === parent ? new Promise(() => {}) : lstat(p, o))) as never);
   expect(await nextRun().list()).toEqual([]);
+  expect(await nextRun().clear(id, trash)).toMatchObject({ ok: false, message: expect.stringContaining('can’t be read now') });
+  expect(trashed).toEqual([]);
   expect(recordFiles()).toHaveLength(1);
 });

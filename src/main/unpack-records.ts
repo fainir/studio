@@ -332,7 +332,8 @@ export class UnpackRecords {
     if (!r) return { ok: true };
     this.looks.delete(id);
     const why = (e: unknown) => (e as Error)?.message || String(e);
-    const left = await look(r);
+    // A disk that has stopped answering is told of, rather than waited on for ever: nothing has been touched yet.
+    const left = await Promise.race([look(r), new Promise<null>((done) => setTimeout(done, LOOK_MS, null).unref())]);
     if (!left)
       return { ok: false, message: `The folder ${r.parent} can’t be read now, so nothing was cleared. Connect its disk, then try again.` };
     if (left.files) {
