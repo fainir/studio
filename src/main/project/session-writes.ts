@@ -6,7 +6,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import type { NoteChange } from '@shared/live/notes';
-import { promises as fs, statSync } from 'node:fs';
+import { promises as fs, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative as relativePath, resolve as resolvePath } from 'node:path';
 import { type ComponentDefinition, type ProjectState, SCHEMA_VERSION } from '@shared/types';
 import type { ApplyResult } from '@shared/ops';
@@ -1169,17 +1169,33 @@ export async function publishGeneratedNow(session: WritesHost, initial: boolean,
   const prev = session.generated.files;
   const inflight = session.generated.pending ?? {};
   const known = (path: string) => !!prev[path] || !!inflight[path];
+  // A file there that already is what is generated now is this app's too, unclaimed or not (a manifest set aside as
+  // damaged, #6421): never taken for one of the author's, which would leave its generated server hook or route out.
+  const generatedHere = (path: string) => {
+    if (known(path)) return true;
+    const content = clean.get(path);
+    if (content === undefined) return false;
+    const bytes = typeof content === 'string' ? Buffer.from(content) : content;
+    try {
+      // Only a plain file of the same size is read: never a pipe, which would block.
+      const abs = safeJoin(session.dir, path);
+      const st = statSync(abs, { throwIfNoEntry: false });
+      return !!st?.isFile() && st.size === bytes.length && readFileSync(abs).equals(bytes);
+    } catch {
+      return false;
+    }
+  };
   // SvelteKit runs one server hook: a project with its own keeps it, and the generated one is left out. The site's
   // server hook is still written to the library, for the project's own to run (see generateServerHook); one that
   // does not leaves the not-found page with the addresses it was built with, and pages without their languages, which
   // the export of the website says.
-  const hook = ownServerHookOf(session.dir, known(SERVER_HOOK_FILE)) ?? null;
+  const hook = ownServerHookOf(session.dir, generatedHere(SERVER_HOOK_FILE)) ?? null;
   if (hook) for (const files of [clean, dev]) files.delete(SERVER_HOOK_FILE);
   // A page served as plain HTML says so in a route module of its own (generator/static-pages.ts). A page with route
   // files of the project's own runs as they say instead (see ownRouteFiles), its preview's copy of the module gone too.
   const pageModules = [...clean].filter(([, content]) => STATIC_PAGE_MODULES.includes(content)).map(([path]) => path);
   const kept: string[] = [];
-  const hasOwnRoute = ownRouteFiles(session.dir, known);
+  const hasOwnRoute = ownRouteFiles(session.dir, generatedHere);
   for (const path of pageModules) {
     if (!hasOwnRoute(path)) continue;
     for (const files of [clean, dev]) files.delete(path);

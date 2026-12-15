@@ -33,6 +33,7 @@ import { assetUsages } from '../../pipeline/apply';
 import { readProject } from './documents';
 import { findMissingAssetFiles } from './asset-files';
 import { atomicWrite, safeJoin, syncDir } from './fsutil';
+import { usableManifest } from './damaged-records';
 import { markHandover } from './handover-marker';
 import { isPrivateFileName } from './private-files';
 import { FATAL_CODES } from './session-shared';
@@ -221,26 +222,7 @@ async function checkOpens(dir: string): Promise<{ state: ProjectState; raw: Read
     } catch {
       parsed = undefined;
     }
-    const files = (parsed as { files?: unknown } | null)?.files;
-    const pending = (parsed as { pending?: unknown } | null)?.pending;
-    // Each a file in the project, as generating the website reads them.
-    const inProject = (paths: object) =>
-      Object.keys(paths).every((path) => {
-        try {
-          safeJoin(dir, path);
-          return true;
-        } catch {
-          return false;
-        }
-      });
-    const usable =
-      parsed === null ||
-      (typeof parsed === 'object' &&
-        !!files &&
-        typeof files === 'object' &&
-        !Array.isArray(files) &&
-        inProject(files) &&
-        (pending === undefined || (!!pending && typeof pending === 'object' && !Array.isArray(pending) && inProject(pending))));
+    const usable = parsed === null || usableManifest(dir, parsed);
     if (!usable)
       throw new Error(
         'siteorigin/generated-manifest.json is damaged, so the backup wouldn’t open. Open Project health to repair the project.'
