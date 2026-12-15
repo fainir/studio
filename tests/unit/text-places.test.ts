@@ -158,7 +158,7 @@ describe('a place on the website', () => {
       collectionId: 'posts',
       archivePreset: { layout: 'full' }
     } as EditOperation);
-    const files = [...generateProject(s)].map((f) => (typeof f.content === 'string' ? f.content : ''));
+    const files = [...generateProject(s)].map(([, content]) => String(content));
     expect(files.some((text) => text.includes('<span id={s.id}>'))).toBe(true);
     const route = `/blog/${s.collections.posts.entries.en_first.slug}/`;
     const index = generateArchive(s, 'posts', '/blog/');

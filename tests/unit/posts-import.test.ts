@@ -4770,7 +4770,11 @@ describe('what a link between imported posts says after its file (#1545)', () =>
     expect(normalizeRichText(written, after, 'Body', undefined, { article: true })).toEqual(first.body);
     expect(articleLinks(after).link(linkToTarget(spans(first.body)[0].link!, after.pages), false, [])).toEqual(link);
     for (const query of ['x=1', '?x#y', 5]) expect(() => normalizeLink({ ...link, query }, after, 'Link')).toThrow(/query/);
-    expect(() => normalizeRichText(`[b](entry:${intake.id}?x#y)`, after, 'Body', undefined, { article: true })).toThrow(/does not exist/);
+    // A section after the query is the entry's (#6187); what could name no section leaves no entry named.
+    expect(normalizeRichText(`[b](entry:${intake.id}?x#y)`, after, 'Body', undefined, { article: true })).toEqual([
+      { type: 'p', spans: [{ text: 'b', link: { type: 'entry', target: intake.id, query: '?x', anchor: 'y' } }] }
+    ]);
+    expect(() => normalizeRichText(`[b](entry:${intake.id}?x#2y)`, after, 'Body', undefined, { article: true })).toThrow(/does not exist/);
 
     expect(siteHref(after, '/', `/blog/café/${link.query}`)).toBe(`./blog/caf%C3%A9/${link.query}`);
     expect(siteHref({ ...after, site: { ...after.site, baseUrl: 'https://example.com' } }, '/', `/blog/café/${link.query}`)).toBe(
