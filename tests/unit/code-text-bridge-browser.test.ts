@@ -339,7 +339,13 @@ describe.skipIf(!browserInstalled)('marked text of a code component in the previ
       expect(await editable('h')).toBeNull();
       await page.keyboard.press('Escape');
       await expect.poll(() => editable('t2')).toBeNull();
+      // Hidden at this width, it begins no edit out of sight: the editor is told, and begins on the section's first text.
+      await frame.evaluate(`document.getElementById('t2').style.display = 'none'`);
+      await post('beginTextEdit', { desc: desc('features.title#b'), editId: 'i2', rich: false, within: section });
+      await expect.poll(async () => (await lastOf('textCancel'))?.editId).toBe('i2');
+      expect(await editable('t2')).toBeNull();
     } finally {
+      await frame.evaluate(`document.getElementById('t2').style.removeProperty('display')`);
       await post('track', { selected: null, hovered: null });
     }
   });

@@ -713,6 +713,11 @@ describe('typing over a code component’s marked text', () => {
     setState({ selection: outer });
     actions.holdTextHit(pressed(ids[1]));
     expect(actions.heldCodeText(outer)).toBeNull();
+    // Those of the placement one of its own parts is selected in are.
+    const part = { owner, instancePath: [node], nodeId: 'card', partId: 'card' };
+    setState({ selection: part });
+    actions.holdTextHit(pressed(ids[1]));
+    expect(actions.heldCodeText(part)).toEqual(later);
     setState({ selection: section });
     // So does a press that lands on no marked text.
     actions.holdTextHit(pressed(ids[0]));

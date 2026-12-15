@@ -2095,7 +2095,7 @@ export function heldCodeText(ref: ElementRef | null): { desc: BridgeDesc; code: 
   if (refKey(ref) !== textHit.key || refKey(s.selection) !== textHit.key) return null;
   const code = codeTextTarget(s.snapshot.state, textHit.desc);
   // Words of another placement, in a slot of the one selected, are not the selection's own.
-  if (!canInlineEditCode(code) || ref.instancePath.length || code.nodeId !== ref.nodeId) return null;
+  if (!canInlineEditCode(code) || code.nodeId !== (ref.instancePath[0] ?? ref.nodeId)) return null;
   return { desc: textHit.desc, code };
 }
 

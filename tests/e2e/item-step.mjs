@@ -242,9 +242,13 @@ await win
 await eventually(async () => assert.deepEqual((await grid()).props, start.props, 'one Undo puts it back'));
 
 step('the section picked again in Layers has the pencil begin on its heading (#4948)');
-await clickPreview(win, title(2));
 const layers = win.locator('[role="tree"][aria-label="Layers"]');
 if (!(await layers.isVisible())) await win.locator('[data-rail="layers"]').first().click();
+// Another section first: a click inside the one selected would pick a part of it.
+await layers.locator('.list-item', { hasText: 'Steppable cards' }).first().click();
+await title(2).scrollIntoViewIfNeeded();
+await clickPreview(win, title(2));
+await eventually(async () => assert.match(await chip.locator('.label').innerText(), /Services grid/, 'the click selects the section'));
 await layers.locator('.list-item', { hasText: 'Services grid' }).first().click();
 await pencil.click();
 await eventually(async () => assert.equal(await editing(), start.props.heading, 'the heading is edited'));

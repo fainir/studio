@@ -207,7 +207,9 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
     all[0];
   // The editor is waiting for this edit to end: tell it there is nothing to edit. Nor is there for an edit begun to type
   // over (`selectAll`) whose text does not show at this width: the editor goes to its field instead (#4994).
-  if (!el || (selectAll && !ok(el))) return send('textCancel', { desc, editId });
+  // The same goes for marked text Edit text names (`within`), which the editor then passes over (#6360); kept text put
+  // back (`seed`) still goes where it was.
+  if (!el || ((selectAll || (desc.bind && within && !seed)) && !ok(el))) return send('textCancel', { desc, editId });
   // Marked text is typed over only where it is the text alone, shown as its property is: rich text through RichText,
   // a line of text otherwise. An element holding the editor's own (content placed in a slot) or other marked text,
   // or one that is not HTML (an SVG's text), would store more, or other, than the property's words.
