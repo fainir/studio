@@ -19,6 +19,7 @@ import { DEFAULT_BACKUP_INTERVAL, DEFAULT_BACKUP_KEEP, isBackupInterval, isBacku
 import {
   asWritten,
   backupKey,
+  BackupRecordsUnreadable,
   clearStaging,
   backupName,
   filesIn,
@@ -123,6 +124,16 @@ const REOPENED = 'The project was closed or opened again. Try again.';
 /** Why the backup owed for what was saved couldn't be put on record (#6453). */
 const UNRECORDED = (why: string | undefined) =>
   `SiteOrigin Studio couldn’t record that the changes saved since the last backup still need one${why ? ` (${why})` : ''}, so they could be left out of backups if it quits before the next one is made. Recording it is tried again every minute, or choose Back up now.`;
+/** Why a project found in another folder isn't backed up yet: its record couldn't be moved there (#6467). */
+const UNMOVED = (why: string | undefined) =>
+  `This project’s automatic backups were set up in the folder it was in before, and SiteOrigin Studio couldn’t move them to this one${why ? ` (${why})` : ''}, so it isn’t backed up automatically until they are.`;
+
+/** What a failed change of the records is said with: why they couldn't be read, or the error's code alone. */
+function whyFailed(e: unknown): string | undefined {
+  if (e instanceof BackupRecordsUnreadable) return e.why;
+  const code = (e as NodeJS.ErrnoException | null)?.code;
+  return typeof code === 'string' ? code : undefined;
+}
 
 interface Opening {
   session: BackupSession;
@@ -166,6 +177,11 @@ export class ProjectBackups {
    * a closed project's session is never kept for it.
    */
   private closed: { session: WeakRef<BackupSession>; key: string } | null = null;
+  /**
+   * Records that couldn't be moved to a project's new folder (moved), by the opening that found it there: moved by it
+   * once they can be, never by a later opening of that folder, which may hold another copy (#6467).
+   */
+  private unmoved = new WeakMap<BackupSession, string>();
 
   constructor(private readonly deps: BackupDeps) {
     // What backups the app quit during left in its own staging folder, cleared before any backup starts.
@@ -211,10 +227,16 @@ export class ProjectBackups {
   /**
    * The project `projectId` was found in its folder `to`, moved from `from` (#6364): its backups, kept by the folder they
    * were set up in, are its own there, and go on as they were. Moved before it is followed there; a record of the new
-   * folder's own stays as it is: whether it was moved.
+   * folder's own stays as it is: whether it was moved. One that throws (the records couldn't be read or written) is
+   * moved by `opening`, the session found there, once they can be, and said in it until then (#6467).
    */
-  moved(projectId: string, from: string, to: string): Promise<boolean> {
-    return this.deps.store.move(backupKey(projectId, from), backupKey(projectId, to));
+  async moved(projectId: string, from: string, to: string, opening?: BackupSession): Promise<boolean> {
+    try {
+      return await this.deps.store.move(backupKey(projectId, from), backupKey(projectId, to));
+    } catch (e) {
+      if (opening) this.unmoved.set(opening, backupKey(projectId, from));
+      throw e;
+    }
   }
 
   /** The project `s` is closing (or closed): no backup is planned for it, and one being made is called off. */
@@ -549,6 +571,22 @@ export class ProjectBackups {
    */
   private async look(o: Opening): Promise<boolean> {
     const mine = ++o.looks;
+    // The record of the folder it was found moved from, moved first (#6467): said, in place of a read's problem, until it is.
+    let unmoved: string | null = null;
+    const moveFrom = o.session.readOnly ? undefined : this.unmoved.get(o.session);
+    if (moveFrom !== undefined)
+      await this.deps.store.move(moveFrom, o.key).then(
+        async (done) => {
+          // Moved, or this folder has a record of its own: nothing left to move. None read (the file missing a while) moves later.
+          if ((done || (await this.deps.store.get(o.key).catch(() => null))) && this.unmoved.get(o.session) === moveFrom)
+            this.unmoved.delete(o.session);
+          // Owed in this opening before its record was here (a save it finished): put on record with it.
+          if (done && o.pending && this.current === o) this.keepOwed(o);
+        },
+        (e: unknown) => {
+          unmoved = UNMOVED(whyFailed(e));
+        }
+      );
     // Records that can't be read now leave the one known as it was, and the reason is said until they can (#6462).
     let unreadable: string | null = null;
     const read = (known: BackupRecord | null) =>
@@ -577,7 +615,7 @@ export class ProjectBackups {
     const record = await read(first);
     if (this.current !== o || o.looks !== mine) return false;
     o.record = record;
-    o.unreadable = unreadable;
+    o.unreadable = unmoved ?? unreadable;
     // Another folder by now: what was found is of the one before, and the look that change starts says the rest.
     if ((record?.folder ?? null) === folder) {
       o.present = present.n;

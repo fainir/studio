@@ -673,11 +673,14 @@ const backupKeyFolder = (key: string) => key.slice(key.indexOf('\n') + 1);
  * changed by hand), so nothing is taken from them or written over them until they can be (#6462).
  */
 export class BackupRecordsUnreadable extends Error {
+  /** Why, in a word or two (an error's code, or that the file isn't whole). */
+  readonly why: string;
   constructor(file: string, why: string) {
     super(
       `This computer’s backup settings couldn’t be read (${why}), so no project’s backups are changed until they can be. They are in ${file}.`
     );
     this.name = 'BackupRecordsUnreadable';
+    this.why = why;
   }
 }
 
