@@ -71,6 +71,8 @@ else {
 let current = new URL(location.href);
 addEventListener('beforeunload', () => keep(index));
 async function navigate(type, url, replace = false) {
+  // SvelteKit works out which route an address is before navigating says a move is under way.
+  await new Promise((r) => setTimeout(r, window.resolving ?? 0));
   let fulfil, reject;
   const complete = new Promise((f, r) => ((fulfil = f), (reject = r)));
   complete.catch(() => {});
@@ -122,6 +124,7 @@ const pageHtml = (build: typeof OLD) => `<!doctype html><html><head><meta name="
 <p>Home consultation <span id="fee">${build.fee}</span></p>
 <a id="to-fees" href="/fees/">See fees</a> <a id="to-book" href="/book/">Book a consultation</a>
 <a id="to-visits" href="/planning/fees/#visits">Visits</a>
+<input id="name" aria-label="Name">
 <div class="tall"></div><h2 id="visits">Visits</h2><div class="tall"></div>
 </main></body></html>`;
 
@@ -292,6 +295,63 @@ for (const [name, engine] of ENGINES)
       answer = 0;
       await loadedAgain(() => click('to-book'));
       expect(await fee()).toBe(NEW.fee);
+    });
+
+    it('stays as it is once the visitor types in it or changes its own address, and the next move loads again', async () => {
+      serving = NEW;
+      answer = 300;
+      const id = await documentId();
+      await inPlace(() => click('to-fees'));
+      await page.focus('#name');
+      await page.keyboard.type('Thandi');
+      await stays(id);
+      expect(await page.inputValue('#name')).toBe('Thandi');
+      await loadedAgain(() => click('to-book'));
+
+      await inPlace(() => page.evaluate("window.goto('/')"));
+      // That move's own answer is in, so the next one asks afresh.
+      await page.waitForTimeout(500);
+      serving = OLD;
+      const now = await documentId();
+      await inPlace(() => click('to-fees'));
+      await inPlace(() => page.evaluate("window.goto('/fees/?q=visit', true)"));
+      await stays(now);
+    });
+
+    it('loads again though a script on the page fills in a field', async () => {
+      serving = NEW;
+      answer = 300;
+      await loadedAgain(async () => {
+        await inPlace(() => click('to-fees'));
+        await page.evaluate("document.getElementById('name').dispatchEvent(new Event('input', { bubbles: true }))");
+      });
+      expect(await fee()).toBe(NEW.fee);
+    });
+
+    it('keeps the place Back leads to, when the answer comes before Back is under way', async () => {
+      await scrollTo(900);
+      serving = NEW;
+      answer = 300;
+      await inPlace(() => click('to-fees'));
+      await loadedAgain(async () => {
+        await page.evaluate('window.resolving = 900; history.back()');
+      });
+      expect(page.url()).toBe(`${ORIGIN}/`);
+      expect(await scrolled()).toBe(900);
+      expect(await fee()).toBe(NEW.fee);
+    });
+
+    it('stays as it is when the visitor is still scrolling it after a while', async () => {
+      serving = NEW;
+      const id = await documentId();
+      await inPlace(() => click('to-fees'));
+      await page.evaluate(`(() => {
+        const until = performance.now() + ${NEW_VERSION_LATE_MS + 500};
+        const step = () => { scrollBy({ top: 5, behavior: 'instant' }); if (performance.now() < until) setTimeout(step, 20); };
+        step();
+      })()`);
+      await page.waitForTimeout(NEW_VERSION_LATE_MS + 500);
+      await stays(id);
     });
 
     it('stays readable offline, though a newer build is known', async () => {

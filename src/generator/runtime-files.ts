@@ -2175,19 +2175,28 @@ async function atRest() {
 }
 
 export function loadNewVersion() {
+	// The latest move's, aborted once its page is not to load again: the visitor has moved on from it, or is using it.
+	let latest;
 	onNavigate((navigation) => {
+		latest?.abort();
 		if (!toAnotherPage(navigation)) return;
+		const own = (latest = new AbortController());
+		const { signal } = own;
+		// What the visitor does, never an event a script on the page sends.
+		const stop = (event) => event.isTrusted && own.abort();
+		for (const type of ['popstate', 'input', 'submit']) addEventListener(type, stop, { capture: true, signal });
 		const newer = updated.check();
 		const arrived = async () => {
 			const since = performance.now();
-			if (!(await newer) || performance.now() - since > LATE_MS) return;
+			if (!(await newer)) return;
 			await atRest();
+			if (signal.aborted || performance.now() - since > LATE_MS) return;
 			// Another move is under way, which asks for itself; or the website cannot be reached, and this page can be read.
 			if (navigating.complete || !navigator.onLine) return;
 			location.reload();
 		};
 		// A move that is given up (the visitor went elsewhere first) has no page to load again.
-		navigation.complete.then(arrived, () => {});
+		navigation.complete.then(arrived, () => {}).then(() => own.abort());
 	});
 }
 `;
