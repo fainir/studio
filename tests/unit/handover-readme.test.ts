@@ -380,6 +380,24 @@ describe('the handover section of an exported README', () => {
     expect(projectHandover(s, trees(s))).not.toContain('C4A1B2C3D4E5F6G7H8I9');
   });
 
+  it('says the LinkedIn Insight Tag records pages and clicks, sets cookies for advertising and waits for Marketing, without its IDs (#5788)', () => {
+    const s = handoverSite();
+    s.site.integrations = { linkedinInsight: { partnerId: '1234567', conversionId: '87654321' } };
+    const line = () =>
+      projectHandover(s, trees(s))
+        .split('\n')
+        .find((l) => l.startsWith('- LinkedIn Insight Tag:'));
+    expect(line()).toBe(
+      '- LinkedIn Insight Tag: the service’s own account holds the data; it records the pages visitors see and what they click, and can count each form sent as a conversion, for the site’s LinkedIn ads; it sets cookies for advertising, and loads for every visitor without asking'
+    );
+    expect(projectHandover(s, trees(s))).not.toMatch(/1234567|87654321/);
+    s.site.privacyConsent = true;
+    expect(line()).toBe(
+      '- LinkedIn Insight Tag: the service’s own account holds the data; it records the pages visitors see and what they click, and can count each form sent as a conversion, for the site’s LinkedIn ads; it sets cookies for advertising, and loads only after a visitor agrees to Marketing'
+    );
+    expect(projectHandover(s, trees(s))).not.toMatch(/1234567|87654321/);
+  });
+
   it('names the purpose each service waits for, and how visitors answer them, only where Marketing is asked about (#5774)', () => {
     const s = handoverSite();
     s.site.privacyConsent = true;

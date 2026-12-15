@@ -355,7 +355,8 @@ describe('the analytics services', () => {
       'datafast',
       'cabin',
       'pinterestTag',
-      'tiktokPixel'
+      'tiktokPixel',
+      'linkedinInsight'
     ]);
     expect(integration('plausible').setup).toContain('To see the forms sent, add “Form submitted” as a custom event goal in Plausible.');
   });
@@ -677,6 +678,10 @@ describe('what Site settings says of an added service (#3616)', () => {
       tiktokPixel: {
         service: 'https://ads.tiktok.com/i18n/events_manager',
         setting: 'https://ads.tiktok.com/help/article/get-started-pixel'
+      },
+      linkedinInsight: {
+        service: 'https://www.linkedin.com/campaignmanager/',
+        setting: 'https://www.linkedin.com/help/lms/answer/a418880'
       }
     });
     const setup = Object.fromEntries(INTEGRATIONS.map((i) => [i.id, i.setup]));
@@ -1161,7 +1166,10 @@ describe('SiteOrigin Studio’s hidden windows', () => {
       'https://a6.pinterest.com/pcv/v1/',
       'https://analytics.tiktok.com/i18n/pixel/events.js?sdkid=C4A1B2C3D4E5F6G7H8I9&lib=ttq',
       'https://analytics.tiktok.com/api/v2/pixel',
-      'https://analytics-ipv6.tiktokw.us/ipv6/enrich_ipv6'
+      'https://analytics-ipv6.tiktokw.us/ipv6/enrich_ipv6',
+      'https://snap.licdn.com/li.lms-analytics/insight.min.js',
+      'https://px.ads.linkedin.com/collect?v=2&pid=1234567',
+      'https://px.ads.linkedin.com/wa/?medium=fetch'
     ])
       expect(quietRequest(url, 'xhr'), url).toBe(true);
     expect(quietRequest('https://www.google.com/maps/embed', 'subFrame')).toBe(false);

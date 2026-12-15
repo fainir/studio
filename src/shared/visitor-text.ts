@@ -967,7 +967,7 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       {
         key: 'consentMarketing',
         label: 'Marketing choice',
-        hint: 'The banner’s checkbox for advertising services, on a site with one (such as Google Ads, the Pinterest Tag or the TikTok Pixel).'
+        hint: 'The banner’s checkbox for advertising services, on a site with one (such as Google Ads, the Pinterest Tag, the TikTok Pixel or the LinkedIn Insight Tag).'
       },
       { key: 'consentMarketingInfo', label: 'Marketing description', hint: 'What the banner says under Marketing.' },
       {
