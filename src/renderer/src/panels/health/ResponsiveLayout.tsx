@@ -217,7 +217,7 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
       ? `Couldn’t check the page. ${done.result.message}`
       : failed.length === measured!.widths.length
         ? 'Couldn’t measure the page at any width.'
-        : `${problems.length ? `${problems.length} layout ${problems.length === 1 ? 'problem' : 'problems'} found` : 'No layout problems found'}${failed.length ? `, and ${failed.length === 1 ? 'one width' : `${failed.length} widths`} couldn’t be measured` : ''}.${toLook ? ' Some text’s contrast couldn’t be measured, so check it by eye.' : ''}`;
+        : `${problems.length ? `${problems.length} layout ${problems.length === 1 ? 'problem' : 'problems'} found` : `No layout problems found${incomplete ? ' in what this check covered' : ''}`}${failed.length ? `, and ${failed.length === 1 ? 'one width' : `${failed.length} widths`} couldn’t be measured` : ''}.${toLook ? ' Some text’s contrast couldn’t be measured, so check it by eye.' : ''}`;
 
   return (
     <section
@@ -328,8 +328,10 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
                   </HealthRow>
                 ))}
                 {rows.length === 0 && failed.length === 0 && !toLook && (
-                  <HealthRow tone="quiet" icon={<CircleCheck />}>
-                    No layout problems found at phone, tablet or desktop width.
+                  <HealthRow tone="quiet" icon={incomplete ? <Info /> : <CircleCheck />}>
+                    {incomplete
+                      ? 'No layout problems found in what this check covered.'
+                      : 'No layout problems found at phone, tablet or desktop width.'}
                   </HealthRow>
                 )}
               </>

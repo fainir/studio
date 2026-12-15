@@ -198,6 +198,15 @@ describe('a width’s report as the check lists it', () => {
     ]);
   });
 
+  it('counts the most places any width found, two findings of the same words at one width among them', () => {
+    const at = (viewport: 'phone' | 'desktop', findings: number) =>
+      responsiveWidthResult(viewport, {
+        issues: Array.from({ length: findings }, () => ({ kind: 'contrast-unverified', message: 'Over an image.', text: 'Book', ref }))
+      });
+    const [row] = responsiveRows([at('phone', 1), at('desktop', 2)]);
+    expect([row.count, row.measures.map((m) => m.count)]).toEqual([2, [undefined, 2]]);
+  });
+
   it('counts the unmeasured text beyond what the findings stand for', () => {
     const w = (unverified: number) =>
       responsiveWidthResult('phone', {

@@ -143,7 +143,15 @@ export function responsiveRows(widths: readonly ResponsiveWidthResult[]): Respon
       else if (!row.viewports.includes(w.viewport)) {
         row.viewports.push(w.viewport);
         row.measures.push(measure);
+      } else if (needsLook(f.kind)) {
+        // Another place with the same words at this width: one row still, which counts both.
+        const at = row.measures.find((m) => m.viewport === w.viewport)!;
+        at.count = (at.count ?? 1) + (f.count ?? 1);
       }
     }
-  return [...rows.values()];
+  // A row stands for the most places any width found: the first width may have had fewer.
+  return [...rows.values()].map((row) => {
+    const most = Math.max(...row.measures.map((m) => m.count ?? 1));
+    return most > 1 ? { ...row, count: most } : row;
+  });
 }

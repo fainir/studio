@@ -230,6 +230,13 @@ describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)'
     await run('Check again', 0);
     await expect.poll(() => rows().allTextContents()).toEqual(['No layout problems found at phone, tablet or desktop width.']);
     expect(await section().getByRole('status').textContent()).toBe('No layout problems found.');
+
+    // Not all of the page measured: no clean claim for the whole of it.
+    await section().getByRole('button', { name: 'Check again' }).click();
+    const partial = widths(0).map((w) => ({ ...w, checks: { contrast: { checked: 5, failed: 0, unverified: 0, incomplete: true } } }));
+    await page.evaluate(`window.__answer(${json({ ok: true, pageId: home, widths: partial })})`);
+    await expect.poll(() => rows().allTextContents()).toEqual(['No layout problems found in what this check covered.']);
+    expect(await section().getByRole('status').textContent()).toBe('No layout problems found in what this check covered.');
   });
 
   it('is called off when Project health closes while it measures, and when the author cancels', async () => {
