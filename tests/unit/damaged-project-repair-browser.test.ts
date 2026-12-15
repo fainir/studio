@@ -179,7 +179,7 @@ describe.skipIf(!browserInstalled)('the damaged project dialog restores a saved 
     await say([]);
     await dialog()
       .getByText(
-        'No saved version of this project can be read. Restore the file from a backup or an earlier version, then open the project again.'
+        'No saved version of this project can be read. Restore the affected project files from a backup or an earlier copy, then open the project again.'
       )
       .waitFor();
     expect(await restoreButton().count()).toBe(0);

@@ -500,7 +500,8 @@ export function DamagedProjectModal() {
           </fieldset>
         ) : (
           <p className="damaged-help">
-            No saved version of this project can be read. Restore the file from a backup or an earlier version, then open the project again.
+            No saved version of this project can be read. Restore the affected project files from a backup or an earlier copy, then open the
+            project again.
           </p>
         )}
         {failed && (

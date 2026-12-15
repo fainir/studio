@@ -101,6 +101,7 @@ import {
   DOC_DIR,
   type DocReader,
   foreignDocument,
+  InconsistentProjectError,
   MANIFEST_FILE,
   ProjectFormatError,
   readProject,
@@ -1412,7 +1413,7 @@ export class ProjectSession extends EventEmitter {
     const fatal = s.fatalProblems(s.state);
     validating();
     if (fatal.length)
-      throw new ProjectFormatError(
+      throw new InconsistentProjectError(
         `This project's documents are inconsistent, so it was not opened to protect your site: ${fatal
           .slice(0, 4)
           .map((d) => d.message)

@@ -357,6 +357,13 @@ export class ProjectFormatError extends Error {
   }
 }
 
+/**
+ * A project whose documents each read but refer to one another wrongly (a page the page order lists is gone, a section
+ * whose definition isn't installed): no one file stopped it opening, and it is offered its saved versions all the same
+ * (#6377).
+ */
+export class InconsistentProjectError extends ProjectFormatError {}
+
 /** Why a file whose text is not JSON could not be read, in place of the parser's own words. */
 export const NOT_JSON = 'it is incomplete or damaged (not valid JSON)';
 

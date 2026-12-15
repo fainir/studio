@@ -34,6 +34,9 @@ export const REPAIR_DIR = `${LOCAL_DIR}/recovery`;
  */
 const REPLAYED = ['journal.json', 'sessions/active-run.json', 'conflicts.json', 'history', 'versions/restoring.json', BACKUP_OWED];
 
+/** The site document: the one a restore of a project with no damaged file puts back second to last. */
+const SITE_DOC = `${DOC_DIR}/site.json`;
+
 /** The document folders the project reads every file of. */
 const DOC_FOLDERS = ['pages', 'components', 'collections', 'sources'].map((f) => `${DOC_DIR}/${f}`);
 
@@ -223,7 +226,10 @@ async function linkOnTheWay(root: string, rel: string): Promise<boolean> {
  * restored documents (an interrupted save or assistant run, held conflicts, History, a restore part way) are moved
  * there; then the version's documents are written and the folder's documents it doesn't hold removed. `damaged`, the
  * file that stopped the project opening, is put right second to last and the manifest last: whatever stops part way
- * before then leaves a project that still won't open (and is offered the repair again), never a mix that does. A file
+ * before then leaves a project that still won't open (and is offered the repair again), never a mix that does. With no
+ * such file (its documents are inconsistent, #6377), the site document is taken out of the folder before any document
+ * changes and is the one put back second to last, so the same holds: a version's site document written early could
+ * make the folder's other documents open as a mix of the two. A file
  * changed since it was copied stops the restore, so nothing is replaced that the copy doesn't hold. Media files the
  * version holds that are missing are put back, never over a file that is there.
  */
@@ -278,6 +284,20 @@ export async function restoreForRepair(dir: string, id: string, damaged?: string
       return bytes === null ? !kept.has(rel) : sha(bytes) === (kept.get(rel) ?? keptFolded.get(rel.toLowerCase()));
     };
     const changed = (rel: string) => new Error(`${rel} changed while the project was being restored, so it was left as it is`);
+    // The site document the version writes, taken out first when no one file stopped the open: the folder reads as
+    // damaged from then until it is put back, second to last.
+    const keystone = damaged ?? (docs.has(SITE_DOC) && kept.has(SITE_DOC) ? SITE_DOC : undefined);
+    if (damaged === undefined && keystone) {
+      if (await linkOnTheWay(dir, keystone)) throw new Error(`${keystone} is reached through a link, so it can’t be restored`);
+      if (!(await holdsCopy(keystone))) throw changed(keystone);
+      const abs = safeJoin(dir, keystone);
+      // Moved over its copy, as a document the version doesn't hold is, so whatever it holds by then is what is kept.
+      await fs.rename(abs, join(archive, keystone));
+      await syncDir(dirname(abs));
+      await syncDir(dirname(join(archive, keystone)));
+      kept.delete(keystone);
+      keptFolded.delete(keystone.toLowerCase());
+    }
     // A live file named as a version's document but for case is that document's own file only where the disk ignores
     // case: its folder then lists one of the two names, where a disk that minds case lists both.
     const byCase = new Map([...docs.keys()].map((p) => [p.toLowerCase(), p]));
@@ -297,7 +317,7 @@ export async function restoreForRepair(dir: string, id: string, damaged?: string
       const twin = byCase.get(rel.toLowerCase());
       if (!twin || !(await sameFile(rel, twin))) obsolete.push(rel);
     }
-    const last = (rel: string) => (rel === MANIFEST_FILE ? 2 : rel === damaged ? 1 : 0);
+    const last = (rel: string) => (rel === MANIFEST_FILE ? 2 : rel === keystone ? 1 : 0);
     const steps = [...[...docs.keys()].map((rel) => ({ rel, write: true })), ...obsolete.map((rel) => ({ rel, write: false }))];
     steps.sort((a, b) => last(a.rel) - last(b.rel));
     for (const { rel, write } of steps) {
