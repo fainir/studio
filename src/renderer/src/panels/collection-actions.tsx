@@ -16,7 +16,6 @@ import { openContributors } from './ContributorsDialog';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { TermsManager, postTaxonomies, termsManagerTitle } from './PostTerms';
 import { importOffer } from '@pipeline/content-import';
-import { groupKeyOf, setScopeGroup, useContentScope } from '../lib/content-scope';
 import { importHint } from '../lib/entry-list';
 import { openConnect, pendingConnectFor } from '../lib/connect-pending';
 import { openSaved } from '../lib/new-entry';
@@ -52,7 +51,6 @@ export function useCollectionActions(collection: Collection | undefined, onImpor
   /** The collection whose source is syncing now, however the sync was asked for. */
   const sourceSyncing = useStore((s) => s.sourceSyncing);
   const syncing = sourceSyncing && sourceSyncing.opening === snap?.workspaceKey ? sourceSyncing.collectionId : null;
-  const { group } = useContentScope();
   const [managing, setManaging] = useState(false);
   const [schema, setSchema] = useState<{ collectionId: string; at?: 'fields'; opener: HTMLElement } | null>(null);
   /** Held from the moment Import is asked for until it opens, while the entry being written is saved: it opens once. */
@@ -347,13 +345,7 @@ export function useCollectionActions(collection: Collection | undefined, onImpor
       {schema && (
         <CollectionSchemaDialog collectionId={schema.collectionId} at={schema.at} opener={schema.opener} onClose={() => setSchema(null)} />
       )}
-      {managing && collection && (
-        <TermsManager
-          collectionId={collection.settings.id}
-          onClose={() => setManaging(false)}
-          onRenamed={(tax, from, to) => group === groupKeyOf(tax, from) && setScopeGroup(groupKeyOf(tax, to))}
-        />
-      )}
+      {managing && collection && <TermsManager collectionId={collection.settings.id} onClose={() => setManaging(false)} />}
     </>
   );
 
