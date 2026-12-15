@@ -384,7 +384,7 @@ function headingsIn(
       // release's outline makes for their markup, as the Markdown copies read them (#6331). Other code stays unread.
       outline: (def) => bundledOutline(state, def),
       // A collection's layout shows each entry's values in the sections it places: a heading given the entry's title.
-      entryValues: true,
+      entryValues: owner.kind === 'template' || owner.kind === 'archive',
       // In the design read for a shipped section (not a stored definition): a part hidden at every size, by itself, a
       // part around it or its placement's styles for those parts, and a tab's panel other than the one open at first.
       prune: (n, scope, _reportId, def) => {

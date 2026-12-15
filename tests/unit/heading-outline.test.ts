@@ -2295,11 +2295,13 @@ describe('collection layouts (#2305)', () => {
     expect(headingWarnings(s).map((d) => d.code)).toEqual(['HEADING_MISSING_H1']);
   });
 
-  it('reads the entry’s fields given to a menu, whose code shows its heading, and one inside another design (#6445)', () => {
-    const { s, ids, nodes } = placed({ componentId: 'pricing.menu', props: { heading: TITLE, headingLevel: 'h1', items: [] } });
-    expect(listed(s)).toEqual([[1, '', 'Title']]);
-    (nodes[ids[0]] as InstanceNode).overrides = { heading: { base: { hidden: true } } };
-    expect(listed(s)).toEqual([]);
+  it('reads the entry’s fields given to a menu or schedule, whose code shows its heading, and one inside another design (#6445)', () => {
+    for (const componentId of ['pricing.menu', 'content.schedule']) {
+      const { s, ids, nodes } = placed({ componentId, props: { heading: { $entry: 'field.role' }, headingLevel: 'h1' } });
+      expect(listed(s)[0]).toEqual([1, '', 'Role']);
+      (nodes[ids[0]] as InstanceNode).overrides = { heading: { base: { hidden: true } } };
+      expect(listed(s).filter(([, , field]) => field)).toEqual([]);
+    }
 
     const around = placed();
     const inner = designOf(around.s, INTRO);
@@ -2319,6 +2321,14 @@ describe('collection layouts (#2305)', () => {
     outer.properties.photo = P.image('Photo');
     outer.tree!.nodes.root.when = { $prop: 'photo' };
     (around.nodes.n_out as InstanceNode).props.photo = { $entry: 'featuredImage' } as never;
+    expect(listed(around.s)).toEqual([]);
+    // Inside one shown only without words the entry may lack, it may show; without the title, which each has, it never does.
+    outer.properties.photo = P.str('Summary', '');
+    delete outer.tree!.nodes.root.when;
+    outer.tree!.nodes.root.unless = { $prop: 'photo' };
+    (around.nodes.n_out as InstanceNode).props.photo = { $entry: 'excerpt' } as never;
+    expect(listed(around.s)).toEqual([[1, '', 'Title']]);
+    (around.nodes.n_out as InstanceNode).props.photo = TITLE as never;
     expect(listed(around.s)).toEqual([]);
   });
 
