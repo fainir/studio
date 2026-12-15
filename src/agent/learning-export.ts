@@ -302,7 +302,8 @@ export interface TrajectoryExample {
     masked: number;
     /**
      * The project brief as the teacher was shown it, in full: the student's own system message may hold less of it. The
-     * judge weighs its facts as the author's (learning-judge.ts). Absent when the run had no brief.
+     * judge weighs its facts as the author's (learning-judge.ts). A brief that changed during the run follows the first
+     * (briefsOf). Absent when the run had no brief.
      */
     brief?: string;
   };
@@ -671,6 +672,16 @@ interface Turn {
   succeeded: Map<string, Line>;
   reasons: RejectReason[];
   example: StudentExample | null;
+}
+
+/**
+ * The brief each kept step's teacher was sent, for the judge: the first, and any it changed to later in the run (an
+ * undo or update_project_brief mid-run), so a fact the run saw only later still reads as the author's.
+ */
+export function briefsOf(kept: readonly { brief: string | null }[]): { brief?: string } {
+  const seen = [...new Set(kept.map((t) => t.brief).filter((b): b is string => !!b))];
+  if (!seen.length) return {};
+  return { brief: seen.join('\n\nLater in the run, the brief read:\n') };
 }
 
 function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: SchemaCheck, target: TeacherTarget): RunExport {
@@ -1161,7 +1172,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         outcome,
         repaired: steps.some((t) => t.repaired),
         masked: steps.filter((t) => t.lossWeight === 0).length,
-        ...(kept[0].brief ? { brief: kept[0].brief } : {})
+        ...briefsOf(kept)
       }
     };
   }

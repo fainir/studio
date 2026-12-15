@@ -889,6 +889,13 @@ describe('selection starters follow the component the element belongs to', () =>
     ]);
     // An unlinked button is offered the first other page; with no other page there is nothing to link it to.
     expect(asks({ type: 'none', target: '' })[0]).toBe('Link the Button to the “お問い合わせ” page and reword it to match');
+    // A button that copies when clicked does something without a link: its label can say what, and it is never offered
+    // a page, which would take the copy away.
+    const copyRef = link({ type: 'none', target: '' });
+    (third.state.pages[home].nodes.n_link as LinkNode).clickAction = { kind: 'copy', text: 'hello@example.com' };
+    const copying = texts(starters(third.state, home, { selection: copyRef }));
+    expect(copying).toEqual(['Reword the Button to say what happens next', 'Shorten the Button so it is easier to scan']);
+    delete (third.state.pages[home].nodes.n_link as LinkNode).clickAction;
     const only = createStarterState('blank', 'Test', false);
     only.pages[only.site.homePageId].nodes.n_link = {
       id: 'n_link',

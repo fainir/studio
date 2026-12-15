@@ -14,6 +14,7 @@ import { siteNoindex, type SeoFinding } from '@shared/seo';
 import { ENTRY_QUERY_PROPS } from '@shared/entry-feed';
 import { propBindingValue } from '@shared/bindings';
 import { isBinding } from '@shared/types';
+import { workingClickAction } from '@shared/button-actions';
 import { collectionHasBody, entryNounLower, isSyncedCollection, keptPublishedAddresses } from '@shared/collections';
 import { isRichBlock, richTextToPlain } from '@shared/richtext';
 import { isParkedRedirect } from '@shared/redirects';
@@ -764,11 +765,15 @@ function selectionStarters(input: SuggestionInput, ref: ElementRef, locked: bool
       .map((id) => own(state.pages, id))
       .find((p): p is PageDoc => !!p && p.id !== (ref.owner.kind === 'page' ? ref.owner.id : ''));
     if (writable(n.label)) {
+      // A button that copies, calls an endpoint or changes the component's state does something without a link: its
+      // label can say what, and it is never offered a page to lead to, which would take its action away.
+      const acts = !!workingClickAction(n) || !!n.stateAction;
       if (dest) out.push(`Reword ${the}${where} so it clearly leads to the ${pageName(state, dest)} page`);
-      else if (target && (target.type === 'none' || !target.target) && other && writable(n.link))
+      else if (!acts && target && (target.type === 'none' || !target.target) && other && writable(n.link))
         out.push(`Link ${the}${where} to the ${pageName(state, other)} page and reword it to match`);
-      // What happens next is only there to say when the link leads somewhere: not when it is unlinked or its page is gone.
-      const nowhere = !!target && (target.type === 'none' || !target.target || (target.type === 'page' && !dest));
+      // What happens next is only there to say when the button does something: not when it is unlinked with no action,
+      // or its page is gone.
+      const nowhere = !acts && !!target && (target.type === 'none' || !target.target || (target.type === 'page' && !dest));
       if (!nowhere) out.push(`Reword ${the}${where} to say what happens next`);
       out.push(`Shorten ${the}${where} so it is easier to scan`);
     }

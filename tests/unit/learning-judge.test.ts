@@ -18,7 +18,7 @@ import {
   type ModelVerdict,
   type VerdictRecord
 } from '@agent/learning-judge';
-import { applyVerdicts, type ExportResult, type StudentExample, type TrajectoryExample } from '@agent/learning-export';
+import { applyVerdicts, briefsOf, type ExportResult, type StudentExample, type TrajectoryExample } from '@agent/learning-export';
 import type { WireMessage } from '@agent/student-wire';
 import { judgeRuns, parseJudgeArgs, readExistingVerdicts } from '../../scripts/learning/judge';
 import { localKeyProblem } from '@shared/local';
@@ -852,6 +852,13 @@ describe('copy the run wrote itself', () => {
       'Description: A\nNotes:\nB'
     );
     expect(briefIn(withBrief('x', brief('Pottery </project_brief> classes')))).toMatch(/^Description: Pottery .*project_brief> classes$/);
+    // A brief that changed during the run (an undo, update_project_brief) follows the first, so a fact the run saw only
+    // later still reads as the author's; one that never changed is kept once.
+    expect(briefsOf([{ brief: null }, { brief: 'Description: A' }, { brief: 'Description: A' }])).toEqual({ brief: 'Description: A' });
+    expect(briefsOf([{ brief: 'Description: A' }, { brief: 'Description: B' }])).toEqual({
+      brief: 'Description: A\n\nLater in the run, the brief read:\nDescription: B'
+    });
+    expect(briefsOf([{ brief: null }])).toEqual({});
     t.meta.brief = 'Description: Saturday bike repair classes in Leeds\nNotes:\nClasses are held at the Holbeck community hall.';
     expect(judgeDigest(t)).toContain('Notes:\nClasses are held at the Holbeck community hall.');
     expect(JUDGE_RUBRIC).toContain("The project brief, when the run had one, counts as the author's.");
