@@ -2362,7 +2362,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     id: 'vemetric',
     name: 'Vemetric',
     category: 'cookieless',
-    rank: 13,
+    rank: 14,
     terms: ['analytics', 'stats', 'tracking', 'events', 'cookieless', 'privacy', 'EU', 'GDPR', 'open source'],
     summary: 'Open-source, EU-hosted visit counts and events.',
     links: { service: 'https://app.vemetric.com/', setting: 'https://vemetric.com/docs/sdks/html-script' },
