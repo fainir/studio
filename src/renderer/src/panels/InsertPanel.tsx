@@ -116,7 +116,9 @@ import { useSavedLibrary } from '../lib/use-saved-library';
 import { axesOf } from '@shared/variants';
 import './InsertPanel.css';
 import { listOf } from '../lib/list-of';
-import { AUTHORS_FIELD } from '@shared/authors';
+import { AUTHORS_FIELD, AUTHORS_LIST_FIELD } from '@shared/authors';
+import { listCells } from '@shared/entry-list-recipe';
+import { declaredTokens } from '@engine/tokens';
 import { FigmaImportDialog } from './FigmaImportDialog';
 
 /** A preview card's left (it is 336px wide): past the panel's canvas-side edge, its right or, as the editor reads right to
@@ -1736,16 +1738,21 @@ export function InsertPanel() {
     templateMode && !templateMode.archive && !editing && Object.hasOwn(st.collections ?? {}, templateMode.collectionId)
       ? st.collections[templateMode.collectionId]
       : undefined;
+  // Laid out with the site's own styles, and a recording cell in the theme's audio player when it has one.
+  const tokens = layoutOf ? declaredTokens(st).map((t) => t.id) : [];
+  const audio = layoutOf ? catalogueComponent(st, 'block.audio') : undefined;
+  const player =
+    audio?.properties.audio?.type === 'audio'
+      ? {
+          componentId: 'block.audio',
+          title: audio.properties.title?.type === 'string',
+          artist: audio.properties.artist?.type === 'string'
+        }
+      : undefined;
   for (const [name, f] of Object.entries(layoutOf?.settings.fields ?? {})) {
     if (!f || typeof f !== 'object' || f.type !== 'list') continue;
-    const cells = Object.entries(f.fields ?? {});
-    const words = (c: (typeof cells)[number][1]) =>
-      c && typeof c === 'object' && (c.type === 'string' || c.type === 'number' || c.type === 'enum');
-    const title =
-      typeof f.titleField === 'string' && cells.some(([k, c]) => k === f.titleField && words(c))
-        ? f.titleField
-        : cells.find(([, c]) => words(c))?.[0];
-    const image = title ? undefined : cells.find(([, c]) => c?.type === 'image')?.[0];
+    // A list a row of which shows nothing here (a recording alone, in a theme with no player) is not offered.
+    if (!listCells(f, { audio: !!player }).length) continue;
     elements.push({
       key: `entry-list:${name}`,
       kind: 'element',
@@ -1753,7 +1760,7 @@ export function InsertPanel() {
       description: '',
       hay: `${f.label} ${name} list rows repeat entry field`.toLowerCase(),
       group: 'Basic elements',
-      spec: { primitive: 'stack', rows: { field: `field.${name}`, ...(title ? { title } : image ? { image } : {}) } },
+      spec: { primitive: 'stack', rows: { field: `field.${name}`, list: f, tokens, ...(player ? { player } : {}) } },
       icon: 'list'
     });
   }
@@ -1766,7 +1773,7 @@ export function InsertPanel() {
       description: '',
       hay: 'authors author byline bio credits list rows repeat entry',
       group: 'Basic elements',
-      spec: { primitive: 'stack', rows: { field: AUTHORS_FIELD, title: 'name' } },
+      spec: { primitive: 'stack', rows: { field: AUTHORS_FIELD, list: AUTHORS_LIST_FIELD, tokens } },
       icon: 'list'
     });
   // While a component of the project's own is edited everywhere: the slots it declares that its design does not show
