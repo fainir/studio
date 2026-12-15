@@ -4,7 +4,7 @@
  * change, kept in saved versions, and read back exactly.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { EditOperation } from '@shared/ops';
@@ -610,7 +610,16 @@ describe('collections on disk', () => {
     // The entries it removed are gone; the one that arrived keeps its collection.
     expect(readdirSync(join(dir, POSTS, 'entries'))).toEqual(['en_island.json']);
     expect(read(dir, `${POSTS}/collection.json`).id).toBe('posts');
-    // Finishing the save keeps both, as reopening does.
+    // Reopening finishes the save on its own, keeping both.
+    const copy = mkdtempSync(join(tmpdir(), 'so-collections-copy-'));
+    dirs.push(copy);
+    cpSync(dir, copy, { recursive: true });
+    rmSync(join(copy, '.siteorigin', 'lock.json'), { force: true });
+    const reopened = await ProjectSession.open(copy, 'reopen');
+    open.push(reopened);
+    expect(existsSync(join(copy, '.siteorigin', 'journal.json'))).toBe(false);
+    expect(Object.keys(reopened.state.collections.posts.entries)).toEqual(['en_island']);
+    // So does Retry, without a reopen.
     expect(await s.retrySave()).toMatchObject({ ok: true, finished: true });
     expect(s.saveFailure).toBeNull();
     expect(existsSync(join(dir, '.siteorigin', 'journal.json'))).toBe(false);
