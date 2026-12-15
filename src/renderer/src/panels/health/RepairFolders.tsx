@@ -30,7 +30,11 @@ export function RepairFolders({ folders, dir }: { folders: RepairFolder[]; dir: 
             </button>
           }
         >
-          {f.attempt > 1 ? (
+          {!f.attempt ? (
+            <>
+              <strong>From an earlier attempt.</strong> The files as an attempt at a repair found them, kept <KeptAt at={f.at} />.
+            </>
+          ) : f.attempt > 1 ? (
             <>
               <strong>Before attempt {f.attempt}.</strong> The files as the attempt before it left them, kept <KeptAt at={f.at} />. Some can
               already be the saved version’s.

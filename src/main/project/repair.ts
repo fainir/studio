@@ -251,7 +251,7 @@ const keptFolder = async (dir: string, name: string) =>
 
 /**
  * The folders repairs kept the project's files in that are still there, for Project health (#6383): the newest repair
- * first, and each one's first attempt before those after it. None when the list can't be read.
+ * first, and each one's first attempt before those after it. Any the list doesn't name (it was damaged) come last.
  */
 export async function repairFolders(dir: string): Promise<RepairFolder[]> {
   const out: RepairFolder[] = [];
@@ -259,15 +259,22 @@ export async function repairFolders(dir: string): Promise<RepairFolder[]> {
     for (const [i, a] of attempts.entries())
       if (await keptFolder(dir, a.folder))
         out.push({ folder: `${REPAIR_DIR}/${a.folder}`, at: a.at, version: a.version, attempt: i + 1, attempts: attempts.length });
+  for (const name of (await fs.readdir(join(dir, REPAIR_DIR)).catch(() => [])).sort().reverse()) {
+    const at = (await fs.lstat(join(dir, REPAIR_DIR, name)).catch(() => null))?.mtimeMs;
+    const folder = `${REPAIR_DIR}/${name}`;
+    if (isAttempt({ folder: name, at, version: '' }) && !out.some((f) => f.folder === folder) && (await keptFolder(dir, name)))
+      out.push({ folder, at: at!, version: '', attempt: 0, attempts: 0 });
+  }
   return out;
 }
 
 /**
  * The project in `dir` was opened to edit, its lock held: what to tell of each repair since it last was, said once, as
  * Project health goes on listing what they kept. A repair that stopped part way is over too, since the project opens:
- * one after this starts from the files it finds then.
+ * one after this starts from the files it finds then. Recorded only once it is `attached` (in the editor): until then
+ * the author can still keep the project open before it, and is told at the next opening.
  */
-export async function repairsOpened(dir: string): Promise<string[]> {
+export async function repairsOpened(dir: string, attached = false): Promise<string[]> {
   const repairs = (await readRepairs(dir).catch(() => null)) ?? [];
   const since = repairs.filter((r) => !r.opened);
   if (!since.length) return [];
@@ -277,12 +284,14 @@ export async function repairsOpened(dir: string): Promise<string[]> {
     const [first] = r.attempts;
     if (!(await keptFolder(dir, first.folder))) continue;
     const version = `“${r.attempts[r.attempts.length - 1].version}”`;
-    const what = r.restored ? `This project was restored from ${version}.` : `Restoring this project from ${version} stopped part way.`;
+    const what = r.restored
+      ? `This project was restored from ${version}.`
+      : `This project opens now, though restoring it from ${version} may not have finished.`;
     const before = r.attempts.length > 1 ? 'before the first attempt' : 'before';
     notes.push(`${what} Its files as they were ${before} are kept in ${join(dir, REPAIR_DIR, first.folder)}. Project health lists them.`);
   }
   // Not written, it is told again at the next opening.
-  await writeRepairs(dir, repairs).catch(() => undefined);
+  if (attached) await writeRepairs(dir, repairs).catch(() => undefined);
   return notes;
 }
 
@@ -294,9 +303,10 @@ const archiveName = (at: number) =>
     .replace(/:/g, '-')}-${randomBytes(2).toString('hex')}`;
 
 /** A name for the folder of an attempt after the one that kept `first`, beside it and told from it: {first}-retry-1. */
-async function retryName(dir: string, first: string): Promise<string> {
+async function retryName(dir: string, first: string, listed: RepairAttempt[]): Promise<string> {
   for (let n = 1; ; n++) {
     const name = `${first}-retry-${n}`;
+    if (listed.some((a) => a.folder === name)) continue;
     if (!(await fs.lstat(join(dir, REPAIR_DIR, name)).catch(() => null))) return name;
   }
 }
@@ -388,7 +398,7 @@ export async function restoreForRepair(dir: string, id: string, damaged?: string
     const last = repairs.at(-1);
     const again = last && !last.restored && !last.opened && (await keptFolder(dir, last.attempts[0].folder)) ? last : null;
     const at = Date.now();
-    name = again ? await retryName(dir, again.attempts[0].folder) : archiveName(at);
+    name = again ? await retryName(dir, again.attempts[0].folder, again.attempts) : archiveName(at);
     archive = safeJoin(dir, `${REPAIR_DIR}/${name}`);
     if (again) first = join(dir, REPAIR_DIR, again.attempts[0].folder);
     live = await documentFiles(dir);

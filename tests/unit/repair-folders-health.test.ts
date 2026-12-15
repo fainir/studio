@@ -31,10 +31,11 @@ const rows = (folders: RepairFolder[]) =>
 
 describe('the folders a repair kept, in Project health', () => {
   it('say which holds the files from before the first attempt, and which a later one’s', () => {
-    const [first, second, ...more] = rows([folder(1, 2), folder(2, 2)]);
+    const [first, second, third, ...more] = rows([folder(1, 3), folder(2, 3), folder(3, 3)]);
     expect(more).toEqual([]);
     expect(first).toMatch(/^Before the first attempt\. .*Look here for your latest changes\./);
-    expect(first).toContain(ORIGINAL);
+    expect(first).toContain(`${ORIGINAL}Show in folder`);
+    expect(third).toMatch(/^Before attempt 3\./);
     expect(second).toMatch(/^Before attempt 2\. The files as the attempt before it left them/);
     expect(second).toContain(`${ORIGINAL}-retry-1`);
     for (const row of [first, second]) expect(row).toMatch(/Show in folder$/);
@@ -44,6 +45,13 @@ describe('the folders a repair kept, in Project health', () => {
     const [only] = rows([folder(1, 1)]);
     expect(only).toMatch(/^Before the repair\. The files as they were before restoring “Private supper 83”/);
     expect(only).not.toContain('attempt');
-    expect(rows([])).toEqual([]);
+    expect(renderToStaticMarkup(createElement(RepairFolders, { folders: [], dir: '/sites/cafe' }))).toBe('');
+  });
+
+  it('claim nothing of a folder the list of repairs lost but where it is', () => {
+    const [only] = rows([{ ...folder(1, 1), version: '', attempt: 0, attempts: 0 }]);
+    expect(only).toMatch(/^From an earlier attempt\. .*Show in folder$/);
+    expect(only).toContain(ORIGINAL);
+    expect(only).not.toMatch(/Before|“/);
   });
 });

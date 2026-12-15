@@ -1621,7 +1621,8 @@ export type RepairProjectResult =
 /**
  * A folder an attempt at such a repair kept the project's files in (#6383), relative to the project: made at `at`
  * (milliseconds since 1970), before the saved version named `version` was put back. The first `attempt` of a repair's
- * `attempts` holds the files from before it; a later one holds what an attempt that stopped part way had left.
+ * `attempts` holds the files from before it; a later one holds what an attempt that stopped part way had left. Both 0,
+ * with no `version`: the project's list of repairs lost it.
  */
 export type RepairFolder = { folder: string; at: number; version: string; attempt: number; attempts: number };
 

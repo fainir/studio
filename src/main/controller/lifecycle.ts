@@ -2903,6 +2903,7 @@ export class ProjectLifecycle {
       // The page a siteorigin:// link asked for (#4578) is the one shown, when the project has a page at that address.
       if (opts.page) workspace = linkedPage(session, workspace, opts.page);
       this.attachOpened(session, workspace, shown, syncStatus, kept.history);
+      if (!session.readOnly) await repairsOpened(session.dir, true);
     } finally {
       if (!handed) shown();
     }

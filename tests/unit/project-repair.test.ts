@@ -262,8 +262,8 @@ describe('a repair tried again after one that stopped part way (#6383)', () => {
   async function refused() {
     const { dir, one, two } = await project();
     const page = `siteorigin/pages/${readdirSync(join(dir, 'siteorigin/pages'))[0]}`;
-    // Sound JSON told from any version's by its spacing, as the draft of the moment is.
-    const latest = `${readFileSync(join(dir, page), 'utf8')}\n\n`;
+    // The draft of the moment: a title no version has.
+    const latest = JSON.stringify({ ...JSON.parse(readFileSync(join(dir, page), 'utf8')), title: 'Latest 156' });
     writeFileSync(join(dir, page), latest);
     const history = readdirSync(join(dir, '.siteorigin/history'));
     const c = new Controller(() => null);
@@ -286,7 +286,8 @@ describe('a repair tried again after one that stopped part way (#6383)', () => {
       message: expect.stringContaining(`Everything the project held is kept in ${RECOVERY}/${original}.`)
     });
     // The draft is gone from the project by now: the retry finds the version's text in its place.
-    expect(readFileSync(join(dir, page), 'utf8')).not.toBe(latest);
+    const older = readFileSync(join(dir, page), 'utf8');
+    expect(older).not.toContain('Latest 156');
 
     // Tried again by the app started afresh, as after a crash: nothing of the first attempt is remembered but on disk.
     const next = new Controller(() => null);
@@ -300,6 +301,7 @@ describe('a repair tried again after one that stopped part way (#6383)', () => {
     // What the retry replaced is kept too, in a folder named as the retry's.
     expect(keptFolders(dir)).toEqual([original, `${original}-retry-1`]);
     expect(readFileSync(keptAt(dir, `${original}-retry-1`, SITE), 'utf8')).toBe(DAMAGED);
+    expect(readFileSync(keptAt(dir, `${original}-retry-1`, page), 'utf8')).toBe(older);
 
     expect((await next.trustAndOpen(dir)).ok).toBe(true);
     expect(next.session?.recoveryNotes).toEqual([
@@ -351,6 +353,35 @@ describe('a repair tried again after one that stopped part way (#6383)', () => {
     // Never over what it holds: the later copy is the retry's own.
     expect(readFileSync(keptAt(dir, original, 'static/assets/early-1a2b3c.png'), 'utf8')).toBe('early');
     expect(readFileSync(keptAt(dir, `${original}-retry-1`, 'static/assets/early-1a2b3c.png'), 'utf8')).toBe('another');
+    // The version that was put back is the one named, not the one tried first.
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    expect(c.session?.recoveryNotes).toEqual([expect.stringMatching(/^This project was restored from “One”\./)]);
+    await c.close();
+  });
+
+  it('is told of at the next opening when the author keeps the project open now instead', async () => {
+    const { dir, one, c } = await refused();
+    expect(await c.repairDamaged(dir, one)).toMatchObject({ ok: true });
+    const stays = vi.spyOn(c.lifecycle as unknown as { makeWay: () => Promise<{ ok: boolean }> }, 'makeWay');
+    stays.mockResolvedValueOnce({ ok: false });
+    expect((await c.trustAndOpen(dir)).ok).toBe(false);
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    expect(c.session?.recoveryNotes).toEqual([expect.stringMatching(/^This project was restored from “One”\./)]);
+    await c.close();
+  });
+
+  it('is another repair when the project is damaged again after one that finished, opened since or not', async () => {
+    const { dir, one, c } = await refused();
+    expect(await c.repairDamaged(dir, one)).toMatchObject({ ok: true });
+    writeFileSync(join(dir, SITE), DAMAGED);
+    expect((await c.trustAndOpen(dir)).ok).toBe(false);
+    const again = await c.repairDamaged(dir, one);
+    expect(again).toMatchObject({ ok: true });
+    expect(again).not.toHaveProperty('retried');
+    expect((await repairFolders(dir)).map((f) => [f.attempt, f.attempts])).toEqual([
+      [1, 1],
+      [1, 1]
+    ]);
   });
 
   it('says where the files are when every attempt fails, and when the project is put right by hand instead', async () => {
@@ -369,10 +400,13 @@ describe('a repair tried again after one that stopped part way (#6383)', () => {
         `The project’s files as they were before the first attempt are kept in ${RECOVERY}/${original}, and as this attempt found them in ${RECOVERY}/${original}-retry-1.`
       )
     });
+    // Deleted by the author: its name, which the list still holds, is never given to another attempt's.
+    rmSync(join(dir, RECOVERY, `${original}-retry-1`), { recursive: true });
+    expect(await full()).toEqual({ ok: false, message: expect.stringContaining(`${original}-retry-2.`) });
     writeFileSync(join(dir, SITE), readFileSync(objectOf(dir, one, SITE)));
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     expect(c.session?.recoveryNotes).toEqual([
-      `Restoring this project from “One” stopped part way. Its files as they were before the first attempt are kept in ${join(dir, RECOVERY, original)}. Project health lists them.`
+      `This project opens now, though restoring it from “One” may not have finished. Its files as they were before the first attempt are kept in ${join(dir, RECOVERY, original)}. Project health lists them.`
     ]);
     await c.close();
 
@@ -385,13 +419,13 @@ describe('a repair tried again after one that stopped part way (#6383)', () => {
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     expect(c.snapshot()?.repairFolders?.map((f) => [join(dir, f.folder), f.attempt, f.attempts])).toEqual([
       [(again as { archive: string }).archive, 1, 1],
-      [join(dir, RECOVERY, original), 1, 2],
-      [join(dir, RECOVERY, `${original}-retry-1`), 2, 2]
+      [join(dir, RECOVERY, original), 1, 3],
+      [join(dir, RECOVERY, `${original}-retry-2`), 3, 3]
     ]);
     await c.close();
   });
 
-  it('changes nothing when the attempt can’t be listed, and is never stopped by a list that is damaged', async () => {
+  it('changes nothing when the attempt can’t be listed, and a damaged list neither stops it nor loses a folder', async () => {
     const { dir, one, page, latest, history, c } = await refused();
     const failed = await diskFull(
       dir,
@@ -402,9 +436,24 @@ describe('a repair tried again after one that stopped part way (#6383)', () => {
     expect(readFileSync(join(dir, page), 'utf8')).toBe(latest);
     expect(readdirSync(join(dir, '.siteorigin/history'))).toEqual(history);
 
+    await diskFull(
+      dir,
+      (to) => to === SITE,
+      () => c.repairDamaged(dir, one)
+    );
+    const earlier = keptFolders(dir);
     writeFileSync(join(dir, RECOVERY, 'repairs.json'), '{ "repairs": [');
-    expect(await c.repairDamaged(dir, one)).toMatchObject({ ok: true });
+    const restored = await c.repairDamaged(dir, one);
+    expect(restored).toMatchObject({ ok: true });
     expect(listed(dir).repairs).toHaveLength(1);
+    const unlisted = (folder: string) => ({ folder, at: expect.any(Number), version: '', attempt: 0, attempts: 0 });
+    expect(await repairFolders(dir)).toEqual([
+      expect.objectContaining({ folder: relative(dir, (restored as { archive: string }).archive).replaceAll('\\', '/'), attempt: 1 }),
+      ...earlier
+        .sort()
+        .reverse()
+        .map((n) => unlisted(`${RECOVERY}/${n}`))
+    ]);
     const aside = readdirSync(join(dir, RECOVERY)).filter((n) => /^repairs-unreadable-\d+\.json$/.test(n));
     expect(aside.map((n) => readFileSync(join(dir, RECOVERY, n), 'utf8'))).toEqual(['{ "repairs": [']);
   });
@@ -422,7 +471,7 @@ describe('a repair tried again after one that stopped part way (#6383)', () => {
     write('repair-linked');
     expect((await repairFolders(dir)).map((f) => f.folder)).toEqual([`${RECOVERY}/${name}`]);
     write('repair-/../../../siteorigin');
-    expect(await repairFolders(dir)).toEqual([]);
+    expect((await repairFolders(dir)).map((f) => [f.folder, f.attempt])).toEqual([[`${RECOVERY}/${name}`, 0]]);
   });
 });
 
