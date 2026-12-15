@@ -127,6 +127,7 @@ import { setAssetDropTarget, type AssetDrag } from '../lib/asset-drag';
 import {
   aimKey,
   assetAim,
+  blockedWhy,
   descKey,
   imageDropTargets,
   imageInsertOps,
@@ -4673,28 +4674,41 @@ export function Canvas() {
               : boxOf(hit.target)
             : null;
         aim = assetAim(hit, outline, !!measured && !!lists, () => (lists ? dest.aim(lists, page.x, page.y, page.z) : null));
+        // A project changed since the drag began may show a picture this drag knows nothing of: it says that instead.
+        if (hit && 'blocked' in hit) {
+          const stale = getState().snapshot?.revision !== revision;
+          aim = {
+            kind: 'none',
+            why: stale ? 'The project changed while you were choosing' : blockedWhy(st, { chain: pointed.chain, picture })
+          };
+        }
       }
       // Off the page nothing is shown to go anywhere.
       if (!over) seen = { kind: 'pending' };
       else if (aim.kind !== 'pending') seen = aim;
       const ins = aim.kind === 'insert' ? aim.aim : null;
+      // Why the picture under the pointer takes nothing.
+      const why = over && aim.kind === 'none' ? aim.why : undefined;
+      const refused = ins?.refused ?? why ?? null;
       const label = !over
         ? `Drag ${word} onto the page`
-        : aim.kind === 'image'
-          ? aim.target.unfilled
-            ? `Place ${word} as ${aim.target.label}`
-            : `Replace ${aim.target.label} with ${word}`
-          : ins?.refused
-            ? `Can’t place ${word} here`
-            : ins?.where
-              ? `Place ${word} ${whereText(ins.where)}`
-              : aim.kind === 'pending'
-                ? `Place ${word} on the page`
-                : `Point at an image or between content to put ${word} there`;
+        : why
+          ? why
+          : aim.kind === 'image'
+            ? aim.target.unfilled
+              ? `Place ${word} as ${aim.target.label}`
+              : `Replace ${aim.target.label} with ${word}`
+            : ins?.refused
+              ? `Can’t place ${word} here`
+              : ins?.where
+                ? `Place ${word} ${whereText(ins.where)}`
+                : aim.kind === 'pending'
+                  ? `Place ${word} on the page`
+                  : `Point at an image or between content to put ${word} there`;
       const idle = over && aim.kind !== 'image' && !ins?.at && !ins?.refused;
       // Where it isn't filling an image, the empty slots a new Image could go into light up, as for an Insert tile.
-      const surfaces = over && aim.kind !== 'image' && lists ? dest.surfaces(lists) : [];
-      document.documentElement.classList.toggle('drop-refused', !!ins?.refused);
+      const surfaces = over && aim.kind !== 'image' && !why && lists ? dest.surfaces(lists) : [];
+      document.documentElement.classList.toggle('drop-refused', !!refused);
       // The part of the page the canvas shows, so the line and the reason stay where they are seen (#904).
       const clip = shownFrame()?.clip ?? null;
       setImageDrop({
@@ -4707,7 +4721,7 @@ export function Canvas() {
         line: ins?.line ?? null,
         list: ins?.outline ?? null,
         label,
-        refused: ins?.refused ?? null,
+        refused,
         surfaces,
         clip
       });
@@ -4819,6 +4833,8 @@ export function Canvas() {
       setDragging(false);
       setImageDrop(null);
       if (!commit || !over || getState().snapshot?.workspaceKey !== opening) return;
+      // A release on a picture that takes nothing says why, whatever the drag showed before it.
+      if (aim.kind === 'none' && aim.why) return void toast(`${word} wasn’t placed. ${aim.why}.`, 'info');
       const at = aim.kind === 'insert' ? aim.aim.at : null;
       // What is at the release point is not what the drag showed there as it was let go (the pointer outran the page's
       // answers, or the page moved under it): neither is done. Nothing shown yet promised nothing, so it is done.

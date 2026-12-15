@@ -283,6 +283,31 @@ export function frameAt(target, x, y) {
   }
   return hit || target;
 }
+/** The picture an element is, or is part of. One settling in is its frame (SoImage's), which holds still while the image inside it scales. */
+export function pictureAround(el) {
+  return el.closest('.so-img-frame') || el.closest('.so-img, img, picture');
+}
+/**
+ * The picture under a point where what is there was hit through something laid over it: a card's title link stretched
+ * over the whole card by its pseudo-element, or an empty overlay. Only a picture inside what that is positioned in (its
+ * offset parent) counts, and nothing behind an opaque fill. Read through the prototypes: a form's controls can be named
+ * like any of these.
+ */
+export function pictureUnder(hit, x, y) {
+  if (!(hit instanceof HTMLElement)) return null;
+  const within = (r) => x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+  const text = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent').get;
+  if (Array.prototype.some.call(Element.prototype.getClientRects.call(hit), within) && text.call(hit).trim()) return null;
+  const card = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetParent').get.call(hit);
+  if (!card) return null;
+  const holds = (outer, el) => Node.prototype.contains.call(outer, el);
+  for (const el of document.elementsFromPoint(x, y)) {
+    const pic = holds(card, el) ? pictureAround(el) : null;
+    if (pic && holds(card, pic)) return pic;
+    if (!holds(el, hit) && !/rgba|\/|transparent/.test(getComputedStyle(el).backgroundColor)) return null;
+  }
+  return null;
+}
 /**
  * A link or button a theme stretches over its card (`a::after { position: absolute; inset: 0 }`, a whole-card tap)
  * takes no pointer in Edit beyond its own box, marked `so-stretched-link` or not (#6448): the browser would report the

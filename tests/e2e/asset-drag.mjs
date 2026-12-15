@@ -3,7 +3,8 @@
 // its suggested alt text as one change, the hero is selected with its inspector open, and one Undo empties it again.
 // Anywhere else on the hero the drop goes to the same empty image, with no insertion line; Escape cancels. Between two
 // sections with no empty image, the insertion line an Insert tile shows marks where a new Image goes; released, it goes
-// there in a Section of its own as one change, selected with its inspector open, and one Undo takes it away.
+// there in a Section of its own as one change, selected with its inspector open, and one Undo takes it away. Over a story
+// card’s picture, which belongs to an entry, nothing is placed and the drag says where it is changed (#6427).
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { createProject, eventually, launch, sampleAsset, scratch, step } from './harness.mjs';
@@ -330,6 +331,58 @@ await win.screenshot({ path: join(SHOTS, 'asset-drag-between-placed.png') });
 await placedNote.getByRole('button', { name: 'Undo' }).click();
 await eventually(async () => assert.deepEqual(await roots(), rootsBefore, 'its Undo takes the image and its section away'));
 assert.equal((await snapshot()).pages[home].nodes[newImage.id], undefined);
+
+step('over an entry’s picture on a story card, nothing is placed: the drag says which entry it is changed in');
+await apply(
+  [
+    {
+      type: 'collection.create',
+      collectionId: 'journal',
+      name: 'Journal',
+      kind: 'editorial',
+      singularName: 'Story',
+      route: '/journal/',
+      fields: {}
+    },
+    { type: 'entry.create', collectionId: 'journal', entryId: 'en_stop', title: 'The bus stop', featuredImage: READING, draft: false }
+  ],
+  'Add a story'
+);
+const [{ nodeId: feed }] = await apply(
+  [{ type: 'node.insert', owner, parentId: null, index: 0, componentId: 'blog.posts' }],
+  'Add the feed'
+);
+await apply([{ type: 'instance.setProp', owner, nodeId: feed, prop: 'collection', value: 'journal' }], 'Show the journal');
+const story = frame.locator(`[data-so-ctx="page:${home}"][data-so-node="${feed}"] img`).first();
+await story.waitFor();
+await story.evaluate((img) => img.decode());
+// The page follows the change first (it scrolls to what was last selected); the card is brought into view after.
+await win.keyboard.press('Escape');
+await win.waitForTimeout(1500);
+await story.evaluate((img) => img.scrollIntoView({ block: 'center', behavior: 'instant' }));
+await win.waitForTimeout(1000);
+const pageBefore = (await snapshot()).pages[home];
+const appliedBefore = await applied();
+await dragTo(tile, story);
+await eventually(async () =>
+  assert.match(await dropLabel.innerText(), /belongs to “The bus stop” in Journal\. Change it in that entry/, 'it says where to change it')
+);
+assert.equal(await dropLine.count(), 0, 'no insertion line over the picture');
+assert.equal(await dropTarget.count(), 0, 'no image is outlined');
+await win.screenshot({ path: join(SHOTS, 'asset-drag-entry-picture.png') });
+await win.mouse.up();
+await eventually(async () =>
+  assert.equal(
+    await win
+      .locator('.toast')
+      .filter({ hasText: /wasn’t placed\. That picture belongs to/ })
+      .count(),
+    1,
+    'the release says why'
+  )
+);
+assert.equal(await applied(), appliedBefore, 'no change is made');
+assert.deepEqual((await snapshot()).pages[home], pageBefore, 'the page is as it was');
 
 assert.deepEqual(errors, [], 'no page errors');
 await app.close();

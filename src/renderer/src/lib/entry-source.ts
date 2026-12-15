@@ -20,6 +20,7 @@ import { archivePages, isIndexArchive } from '@shared/archives';
 import { todayDate } from '@shared/dates';
 import { normalizeConnection } from '@shared/collection-rows';
 import { parseCodeText } from '@shared/code-text';
+import { entryQuery, feedCollection, listsEntries } from '@shared/entry-feed';
 import { repeatedPartList } from '@shared/item-styles';
 import { loopCollection, queryCollectionOf } from '@engine/collection-sources';
 import { parentMap } from '@engine/locks';
@@ -221,6 +222,38 @@ export function codeTextEntry(
   const def = node?.kind === 'instance' ? own(state.components, node.definitionId) : undefined;
   if (node?.kind !== 'instance' || def?.kind !== 'code' || !Object.hasOwn(node.listSources ?? {}, marked.prop)) return null;
   return shownIn(state, p.owner, { node, def }, marked.prop, marked.itemId, placeOf(p.owner, sample));
+}
+
+/**
+ * The collections shown around an element of the page: those the lists of its placement, and of each placement around
+ * it, are connected to or list as a feed of entries (Blog posts), and those of the collection loops it sits in.
+ */
+export function collectionsShownAt(state: ProjectState, chain: readonly BridgeDesc[]): Collection[] {
+  const out = new Set<Collection>();
+  for (const d of chain) {
+    const at = parseCtx(d.ctx);
+    if (!at) continue;
+    let tree: NodeTree | undefined = treeFor(state, at.owner);
+    for (const nodeId of [...at.path, d.node]) {
+      const node = own(tree?.nodes, nodeId);
+      if (!tree || !node) break;
+      const up = parentMap(tree);
+      const seen = new Set<string>();
+      for (let id = up.get(nodeId); id && !seen.has(id); id = up.get(id)) {
+        seen.add(id);
+        const around = own(tree.nodes, id);
+        const collection = around?.kind === 'repeat' && isCollectionLoop(around) ? loopCollection(state, at.owner, around) : undefined;
+        if (collection) out.add(collection);
+      }
+      if (node.kind !== 'instance') break;
+      for (const s of sectionSources(state, at.owner, node)) out.add(s.collection);
+      const def = own(state.components, node.definitionId);
+      const feed = def && listsEntries(def) ? feedCollection(state, entryQuery(def.properties, node.props), placeOf(at.owner)) : undefined;
+      if (feed) out.add(feed);
+      tree = def?.tree;
+    }
+  }
+  return [...out];
 }
 
 /** The section an element is in, in its owner's tree: the placement it is part of, or the tree's top-level node above it. */
