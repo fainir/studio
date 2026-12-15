@@ -67,8 +67,8 @@ export interface DumpReadOptions {
   tables: Readonly<Record<string, readonly string[]>>;
   /**
    * Tables of `tables` that a read can do without (a plugin's, #6156): rows of one that come in a way the reader can't
-   * read (without their columns, with more or fewer values than columns, with a version comment in their opening, or as
-   * INSERT … SET or … SELECT) are passed over rather than failing the read, and DumpSummary.unread names it. A row whose
+   * read (without their columns, with more or fewer values than columns, with a version comment in their opening or
+   * among them, or as INSERT … SET or … SELECT) are passed over rather than failing the read, and DumpSummary.unread names it. A row whose
    * end can't be told still fails it.
    */
   optional?: readonly string[];
@@ -1058,11 +1058,13 @@ export class DumpReader {
   /** A version comment among an INSERT's rows may hold rows or not, by the server's version: which cannot be told. */
   private noteRowsComment(buf: Uint8Array, from: number, to: number) {
     if (this.comment !== 2 || this.commentKind !== 0) return;
-    if (this.tellComment(buf, from, to) === 1)
+    if (this.tellComment(buf, from, to) === 1) {
+      if (this.target?.optional) return this.passOverRows(this.target);
       this.fail(
         `the rows of the INSERT into ${quoteName(this.stmtTable)} on line ${this.stmtLine} hold a version comment, which only some servers read`,
         this.commentLine
       );
+    }
   }
 
   /** Read a block comment's first bytes into `commentBuf`, to tell a version comment from another; returns `commentKind`. */
@@ -1790,6 +1792,12 @@ export class DumpReader {
     if (!target?.optional) this.fail(`${this.statementName()} has a value that is not one a dump writes`, this.lineOf(buf, at));
     // Its `--` read already: what follows to the line's end is the comment.
     if (lineComment) this.openComment(buf, at, 2);
+    this.passOverRows(target);
+    return at;
+  }
+
+  /** Pass over the rest of an INSERT into optional table `target`, outside any quote, and name the table unread. */
+  private passOverRows(target: Asked) {
     this.unread.add(target.name);
     this.target = null;
     this.outLen = 0;
@@ -1797,7 +1805,6 @@ export class DumpReader {
     this.introduced = false;
     this.quote = 0;
     this.mode = Mode.Skip;
-    return at;
   }
 
   /**

@@ -54,7 +54,8 @@ export const COMMENT_SERVICE_NOTE =
 export function threadAddress(thread: Pick<PostImportThread, 'was'>, site: string | undefined): string | undefined {
   if (!thread.was) return undefined;
   try {
-    return site ? new URL(thread.was, site).href : thread.was;
+    // On the site's own host, whatever the path starts with (`//archive/`).
+    return site ? new URL(new URL(site).origin + thread.was).href : thread.was;
   } catch {
     return thread.was;
   }

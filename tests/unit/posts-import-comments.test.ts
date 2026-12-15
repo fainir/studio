@@ -232,7 +232,12 @@ describe('the readers’ comments a WordPress import leaves behind (#6284)', () 
       '-- Dump completed',
       "INSERT INTO `wp_comments` (comment_post_ID, comment_approved, comment_type) VALUES (10,'1'),(11,'1','comment');\n-- Dump completed"
     );
-    for (const text of [broken, short]) {
+    // So is one whose statement ends in a version comment, which only some servers run.
+    const gated = sql(paper).replace(
+      '-- Dump completed',
+      "INSERT INTO `wp_comments` (comment_post_ID, comment_approved, comment_type) VALUES (10,'1','comment') /*!80000 ON DUPLICATE KEY UPDATE comment_type='it;s' */;\n-- Dump completed"
+    );
+    for (const text of [broken, short, gated]) {
       expect(text).not.toBe(sql(paper));
       const source = await ofDump(text);
       expect([source.commentsUnread, source.posts.length, counts(source).some(([, n]) => n)]).toEqual([true, 5, false]);
@@ -330,6 +335,9 @@ describe('the readers’ comments a WordPress import leaves behind (#6284)', () 
       'Letters: 2 approved comments not imported. https://old.example/paper/letters/'
     );
     expect(threadAddress(thread, undefined)).toBe('/paper/letters/');
+    expect(threadAddress({ was: '//archive.example/?p=10' }, 'https://old.example/paper')).toBe(
+      'https://old.example//archive.example/?p=10'
+    );
     expect(threadLine({ title: 'Plain', comments: 1 }, 'https://old.example')).toBe('Plain: 1 approved comment not imported.');
     expect(threadItems([thread, { title: 'A', comments: 1, at: { kind: 'post', id: 'e', title: 'A' } }]).map((x) => x.kind)).toEqual([
       'page',
