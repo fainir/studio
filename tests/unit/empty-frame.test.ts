@@ -45,6 +45,7 @@ describe('the field an image editor’s place names', () => {
     expect(at('page:pg_home:n_at|prop:image')).toEqual({ prop: 'image' });
     expect(at('page:pg_home:n_at|prop:card|field:picture')).toEqual({ prop: 'card', field: 'picture' });
     expect(at('page:pg_home:n_at|prop:people|item:i_1:portrait')).toEqual({ prop: 'people', itemId: 'i_1', field: 'portrait' });
+    expect(at('page:pg_home:n_at|prop:people|item:i:a|b:portrait')).toEqual({ prop: 'people', itemId: 'i:a|b', field: 'portrait' });
     for (const other of ['', 'page:pg_home:n_at:image', 'page:pg_home:n_other|prop:image', 'component:c_1:n_at|prop:image'])
       expect(at(other), other).toBeNull();
   });
@@ -62,7 +63,7 @@ describe('whether a section keeps the frame of a picture taken out of it', () =>
     }
   });
 
-  it('is no where the design leaves the image out, or visitors never see the section', () => {
+  it('is no where the design leaves the image out, or the field is no image of a placement', () => {
     const feature = placed('block.feature');
     expect(leavesEmptyFrame(feature.state, feature.owner, 'n_at', { prop: 'image' })).toBe(false);
     const team = placed(TEAM);
@@ -71,6 +72,12 @@ describe('whether a section keeps the frame of a picture taken out of it', () =>
     const hero = placed(SPLIT_HERO);
     expect(leavesEmptyFrame(hero.state, hero.owner, 'n_gone', { prop: 'image' })).toBe(false);
     expect(leavesEmptyFrame(hero.state, hero.owner, 'n_at', { prop: 'heading' })).toBe(false);
+  });
+
+  it('is no while the section is hidden at every size', () => {
+    const { state, owner } = placed('hero.split');
+    const hidden = run(state, { type: 'node.setStyle', owner, nodeId: 'n_at', scope: 'base', property: 'hidden', value: true });
+    expect(leavesEmptyFrame(hidden, owner, 'n_at', { prop: 'image' })).toBe(false);
   });
 
   it('is told for one item of a list, beside others that are empty', () => {

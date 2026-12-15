@@ -7,6 +7,7 @@ import { isBinding } from '@shared/types';
 import { shownValue } from '@shared/required';
 import { treeFor } from '@shared/model';
 import { placedItemIndex } from '@engine/install';
+import { hiddenLayers } from '@generator/search';
 import { unfilledImages, type PlacementField } from '@generator/checks';
 
 /** Said on Remove, before it is pressed, where the design keeps the picture's place. */
@@ -18,14 +19,11 @@ export const EMPTY_FRAME_NOTE = 'Visitors see an empty frame here until you choo
 export function placedImageField(key: string, owner: OwnerRef, nodeId: string): PlacementField | null {
   const root = `${owner.kind}:${owner.id}:${nodeId}|prop:`;
   if (!key.startsWith(root)) return null;
-  const [prop, part, ...deeper] = key.slice(root.length).split('|');
-  if (!prop || deeper.length) return null;
-  if (part === undefined) return { prop };
-  if (part.startsWith('field:')) return { prop, field: part.slice('field:'.length) };
-  const at = part.lastIndexOf(':');
-  return part.startsWith('item:') && at > 'item:'.length
-    ? { prop, itemId: part.slice('item:'.length, at), field: part.slice(at + 1) }
-    : null;
+  // An item's ID is whatever its list holds, a "|" or ":" in it included: the field after it never has either.
+  const at = /^([^|]+)(?:\|field:([^|:]+)|\|item:(.+):([^|:]+))?$/s.exec(key.slice(root.length));
+  if (!at) return null;
+  const [, prop, part, itemId, field] = at;
+  return itemId !== undefined ? { prop, itemId, field } : part !== undefined ? { prop, field: part } : { prop };
 }
 
 /** Whether the page shows an empty frame for this image field of a placement while no picture is chosen in it. */
@@ -34,6 +32,8 @@ export function leavesEmptyFrame(state: ProjectState, owner: OwnerRef, nodeId: s
   const tree = treeFor(state, owner);
   const node = tree && Object.hasOwn(tree.nodes, nodeId) ? tree.nodes[nodeId] : undefined;
   if (!tree || node?.kind !== 'instance' || !Object.hasOwn(state.components, node.definitionId)) return false;
+  // Hidden at every size, itself or by what it is in: visitors see nothing of it either way.
+  if (hiddenLayers(tree).has(nodeId)) return false;
   const { properties } = state.components[node.definitionId];
   const schema = Object.hasOwn(properties, at.prop) ? properties[at.prop] : undefined;
   if (!schema) return false;
@@ -51,7 +51,6 @@ export function leavesEmptyFrame(state: ProjectState, owner: OwnerRef, nodeId: s
     itemId = items[index].id;
     value = items.map((it, i) => (i === index ? { ...it, [at.field!]: empty } : it));
   } else if (at.field !== undefined) value = { ...(shownValue(schema, held) as object), [at.field]: empty };
-  // In its whole tree, so a placement inside something hidden leaves nothing for visitors to see.
   const cleared = { ...node, props: { ...node.props, [at.prop]: value } };
   return unfilledImages(state, { ...tree, nodes: { ...tree.nodes, [nodeId]: cleared } }).some(
     ({ nodeId: id, field }) => id === nodeId && field?.prop === at.prop && field.itemId === itemId && field.field === at.field

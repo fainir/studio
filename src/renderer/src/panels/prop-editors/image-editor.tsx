@@ -5,6 +5,7 @@ import { copiesWrong } from '@shared/api';
 import { libraryAlt } from '@shared/asset-alt';
 import { useStore, api, markCarriedAlt, type PendingEdit } from '../../store';
 import { isCarried } from '../../lib/carried-alts';
+import { contentMode } from '../../lib/content-mode';
 import { Tooltip } from '../../components/Tooltip';
 import { useLockedFields, useFieldHome, InfoTip, Field, DraftInput, SwitchRow } from '../../components/ui';
 import { TEXT_LIMITS } from '@shared/text-limits';
@@ -333,6 +334,8 @@ export function ImageEditor({
     return !!at && leavesEmptyFrame(state, placedOn!, placedNode!, at);
   }, [state, field, plain, picture, placedOn, placedNode]);
   const frameNote = frame && !v.assetId;
+  // Said before Remove only where it goes through: a required picture stays, and so does one shown in Content mode.
+  const leavesFrame = frame && !mark && !contentMode(snapshot);
   const altAi = useAltWriter({
     now: () => {
       const cur = latest.current;
@@ -480,7 +483,7 @@ export function ImageEditor({
                 </button>
               )}
               {(asset || gone) && !copyOnly && (
-                <Tooltip state={picture || gone ? undefined : frame ? LEAVES_FRAME : 'It stays in Assets'} silent={!!picture || gone}>
+                <Tooltip state={picture || gone ? undefined : leavesFrame ? LEAVES_FRAME : 'It stays in Assets'} silent={!!picture || gone}>
                   <button
                     type="button"
                     className={`btn btn-sm${picture?.inherited ? '' : ' btn-ghost insp-image-remove'}`}

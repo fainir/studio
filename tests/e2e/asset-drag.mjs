@@ -113,6 +113,7 @@ await remove.click();
 // The card says what is left on the page, since the hero keeps the frame and its image can't be deleted (#6359).
 await heroCard.getByText('Visitors see an empty frame here until you choose a picture.').waitFor();
 assert.equal((await heroImage()).assetId, null, 'the hero has no picture');
+await frame.locator(`[data-so-ctx="page:${home}"][data-so-node="${hero}"] .hero__media.so-img--placeholder`).waitFor();
 await win.screenshot({ path: join(SHOTS, 'hero-image-removed.png') });
 // Remove keeps the description for the next picture; the drops below start with none.
 await apply([{ type: 'instance.setProp', owner, nodeId: hero, prop: 'image', value: { assetId: null, alt: '' } }], 'Empty the hero image');
