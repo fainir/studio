@@ -289,9 +289,9 @@ describe('the handover section of an exported README', () => {
     const s = handoverSite();
     expect(projectHandover(s, trees(s))).not.toContain('Betterloop');
     s.site.integrations = { betterloop: { writeKey: 'bl_0123456789abcdefghijklmn' } };
-    expect(projectHandover(s, trees(s))).toContain(
-      '- Betterloop: the service’s own account holds the data; it records pageviews, clicks, errors and page speed\n'
-    );
+    const open = projectHandover(s, trees(s));
+    expect(open).toContain('- Betterloop: the service’s own account holds the data; it records pageviews, clicks, errors and page speed\n');
+    expect(open).not.toContain('bl_0123456789');
     s.site.privacyConsent = true;
     const text = projectHandover(s, trees(s));
     expect(text).toContain(

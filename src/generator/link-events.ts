@@ -30,6 +30,16 @@ const HELPERS: Readonly<Record<string, string>> = {
 		if (!n) return 'link_click';
 		return n === 'payment' || n === 'identify' ? 'link_' + n : n;
 	};`,
+  // A name Betterloop's Custom events by name view counts (https://betterloopai.com/docs/analytics): a letter, then
+  // letters, digits, _, -, . and :, at most 80. Accents are dropped and the rest become _, so the author's words stay
+  // readable ("Book a call" is Book_a_call); one that starts otherwise is prefixed, which also keeps it out of the names
+  // starting with $ that Betterloop reserves for its own, and one with none of those characters is link_click.
+  betterloopEventName: `const betterloopEventName = (name) => {
+		let n = name.normalize('NFD').replace(/\\p{M}/gu, '').replace(/[^A-Za-z0-9_.:-]+/g, '_').replace(/^_+|_+$/g, '');
+		if (!n) return 'link_click';
+		if (!/^[A-Za-z]/.test(n)) n = 'link_' + n;
+		return n.slice(0, 80).replace(/_+$/, '');
+	};`,
   // A name Google Analytics takes (https://support.google.com/analytics/answer/13316687): letters, digits and
   // underscores, starting with a letter, at most 40 characters, and none of its own names or prefixes. The author's
   // words stay readable ("Book a call" is Book_a_call); one that is none of those characters is link_click.

@@ -872,15 +872,19 @@ describe('a counted link on the published site', () => {
     const document = { documentElement: { getAttribute: () => null } };
     const url = 'https://away.test/book';
     // As the page runs it, with the service's globals on the window.
-    // DataFast's naming as the published script holds it.
-    const naming = /const datafastGoalName = [\s\S]*?\n\t};/.exec(
-      linkEventsScript(
-        run(fresh(), {
-          type: 'site.update',
-          integrations: { datafast: { websiteId: 'dfid_AbC123', domain: 'riverside.test' } }
-        } as EditOperation).site
-      )
-    )![0];
+    // DataFast's and Betterloop's naming as the published script holds it.
+    const script = linkEventsScript(
+      run(fresh(), {
+        type: 'site.update',
+        integrations: {
+          datafast: { websiteId: 'dfid_AbC123', domain: 'riverside.test' },
+          betterloop: { writeKey: 'bl_0123456789abcdefghijklmn' }
+        }
+      } as EditOperation).site
+    );
+    const naming = ['datafastGoalName', 'betterloopEventName']
+      .map((helper) => new RegExp(`const ${helper} = [\\s\\S]*?\\n\\t};`).exec(script)![0])
+      .join('\n');
     const send = (source: string, window: Record<string, unknown>, name = 'Book a call') =>
       // oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
       new Function('window', 'googleEventName', `${naming}\nwith (window) return ${source};`)(window, (n: string) => n.replace(/ /g, '_'))(
@@ -911,13 +915,27 @@ describe('a counted link on the published site', () => {
       vemetric: ['trackEvent', 'Book a call', { eventData: { url }, beacon: true }],
       seline: ['Book a call', { url }],
       clicky: ['Book a call'],
-      betterloop: ['Book a call']
+      betterloop: ['Book_a_call']
     });
     // DataFast's goal names are lowercase letters, digits, _, - and :, and two of them are calls of its own (#5759).
     const goal = (name: string) => {
       send(INTEGRATIONS.find((i) => i.id === 'datafast')!.event!(settings), loaded(), name);
       return (calls.datafast as unknown[])[0];
     };
+    // A name Betterloop's view of named events counts: a letter, then letters, digits, _, -, . and :, at most 80, and
+    // never one starting with $, which it keeps for its own (#6518).
+    const named = (name: string) => {
+      send(INTEGRATIONS.find((i) => i.id === 'betterloop')!.event!(settings), loaded(), name);
+      return (calls.betterloop as unknown[])[0];
+    };
+    expect(['Réserver une table !', '$time_on_page', '$10 offer', 'v1.2:beta-x', '予約', `${'a'.repeat(79)} b`].map(named)).toEqual([
+      'Reserver_une_table',
+      'time_on_page',
+      'link_10_offer',
+      'v1.2:beta-x',
+      'link_click',
+      'a'.repeat(79)
+    ]);
     expect(['Réserver une table !', 'payment', 'Identify', '予約', `${'a'.repeat(63)} b`].map(goal)).toEqual([
       'reserver_une_table',
       'link_payment',

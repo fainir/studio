@@ -1149,7 +1149,7 @@ async function betterloopEventsWalk(browser: Browser, root: string, scripts: Rec
     await send();
     await answered(2);
     await settled(tab, ledger, 1);
-    assert.deepEqual(namedEvents(), [{ name: 'Book' }, { name: 'Form submitted' }], 'one accepted form and one chosen link');
+    assert.deepEqual(namedEvents(), [{ name: 'Book' }, { name: 'form_submitted' }], 'one accepted form and one chosen link');
     assert.ok(!JSON.stringify(ledger.reports).includes('ada@example.com'), 'no recipient data in analytics');
 
     assert.deepEqual(errors, []);
@@ -1164,6 +1164,15 @@ async function betterloopWithdrawalWalk(browser: Browser, root: string, scripts:
   const { context, tab, ledger, errors } = await openSite(browser, root, 'betterloop', scripts);
   try {
     await tab.goto(`${ORIGIN}/`, { waitUntil: 'load' });
+    // Fill the SDK's queue to one short of the 50 that send it at once, in the click on Reject itself: a listener on the
+    // window's capture phase added before the SDK's own (which it adds once the visitor accepts) runs just ahead of it in
+    // the same dispatch, with no timer of the SDK's between them. The SDK records clicks there, ahead of the consent
+    // script, so the click on Reject must not be the 50th event that sends the queue the withdrawal is about to discard.
+    await tab.evaluate(`addEventListener('click', (event) => {
+      if (window.betterloopBuffered || !event.target.closest?.('[data-so-consent="reject"]')) return;
+      for (let i = 0; i < 49; i++) window.Betterloop.track('Buffered before withdrawal');
+      window.betterloopBuffered = true;
+    }, { capture: true })`);
     await tab.locator('[data-so-consent="accept"]').click();
     await settled(tab, ledger, 1);
     assert.equal(ledger.pageviews.length, 1, 'the SDK was running before withdrawal');
@@ -1176,14 +1185,6 @@ async function betterloopWithdrawalWalk(browser: Browser, root: string, scripts:
     await settled(tab, ledger, 1);
     const before = ledger.requests.length;
     const reportsBefore = ledger.reports.length;
-    // Fill the SDK's queue to one short of the 50 that send it at once, as Reject is pressed, before its click: the
-    // SDK records clicks in the capture phase, ahead of the consent script, so the click on Reject must not be the
-    // 50th event that sends the queue the withdrawal is about to discard.
-    await tab.evaluate(`document.addEventListener('mousedown', (event) => {
-      if (!event.target.closest('[data-so-consent="reject"]')) return;
-      for (let i = 0; i < 49; i++) window.Betterloop.track('Buffered before withdrawal');
-      window.betterloopBuffered = true;
-    }, { capture: true, once: true })`);
     await tab.locator('[data-so-consent="reject"]:visible').click();
     await tab.waitForFunction("document.documentElement.getAttribute('data-so-consent-analytics') === 'reject'");
     assert.equal(await tab.evaluate('window.betterloopBuffered === true'), true, 'the events were queued before the consent handler ran');

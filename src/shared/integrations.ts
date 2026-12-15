@@ -2709,7 +2709,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     terms: ['analytics', 'stats', 'tracking', 'events', 'cookieless', 'privacy', 'site monitoring'],
     summary: 'Pageviews, clicks, errors and page speed, with counted links and sent forms as events.',
     links: { service: 'https://betterloopai.com/', setting: 'https://betterloopai.com/docs/install#sveltekit' },
-    setup: 'Add the published site’s origin in your Betterloop project’s settings, then check for a pageview in Setup.',
+    setup: `Add the published site’s origin in your Betterloop project’s settings, then check for a pageview in Setup. Each form sent is its “${GA_FORM_EVENT_NAME}” event.`,
     handover: 'it records pageviews, clicks, errors and page speed',
     fields: [
       {
@@ -2728,7 +2728,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     ],
     // The key is letters, digits, _ and - alone, so it needs no escaping.
     tags: (s) =>
-      `<script defer id="${BETTERLOOP_ID}" src="${BETTERLOOP_SCRIPT}" data-key="${s.writeKey}" data-exclude-selectors="[data-so-consent]"></script>`,
+      `<script defer id="${BETTERLOOP_ID}" src="${BETTERLOOP_SCRIPT}" data-key="${s.writeKey}" data-exclude-selectors="[data-so-consent],.so-consent"></script>`,
     consent: () => ({
       denied: `document.getElementById('${BETTERLOOP_ID}')?.removeAttribute('data-key');
 			try { sessionStorage.removeItem(${JSON.stringify(BETTERLOOP_SESSION)}); } catch {}
@@ -2737,9 +2737,11 @@ export const INTEGRATIONS: readonly Integration[] = [
     origins: [new URL(BETTERLOOP_SCRIPT).origin],
     formEvent: () => ({
       ready: 'window.Betterloop?.track',
-      send: `() => window.Betterloop.track(${JSON.stringify(FORM_EVENT_NAME)})`
+      // A name its Custom events by name view counts: a letter, then letters, digits, _, -, . and :.
+      send: `() => window.Betterloop.track(${JSON.stringify(GA_FORM_EVENT_NAME)})`
     }),
-    event: () => '(name) => window.Betterloop?.track?.(name)'
+    // Under a name that view counts (betterloopEventName).
+    event: () => '(name) => window.Betterloop?.track?.(betterloopEventName(name))'
   },
   {
     id: 'pinterestTag',
