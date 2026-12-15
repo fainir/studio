@@ -753,6 +753,17 @@ export function TermsManager({
   const [tab, setTab] = useState('categories');
   /** Saves the rename open in the list, if one is: false when it could not be saved. */
   const finish = useRef<(() => Promise<boolean>) | null>(null);
+  /** Off once the dialog is gone: a Done still waiting on a save then closes nothing, not a dialog opened since. */
+  const shown = useRef(true);
+  useEffect(
+    () => (
+      (shown.current = true),
+      () => {
+        shown.current = false;
+      }
+    ),
+    []
+  );
   const collection = snap?.state.collections[collectionId];
   if (!snap || !collection) return null;
   const groupings = postTaxonomies(collection);
@@ -761,7 +772,7 @@ export function TermsManager({
   // Done keeps a name being typed in a rename: it is saved first, and the dialog stays open if it could not be.
   const done = async () => {
     if (finish.current && !(await finish.current())) return;
-    onClose();
+    if (shown.current) onClose();
   };
   return (
     <Modal
@@ -882,12 +893,21 @@ function TermList({
   /** Save the rename; true when it is saved or there was nothing to save. */
   const rename = (): Promise<boolean> => {
     if (saving.current) return saving.current;
-    const run = saveRename().finally(() => {
-      if (saving.current === run) saving.current = null;
-    });
+    // A refused save frees the slot at once, for the name to be corrected and saved again. A saved one stays until
+    // the list has drawn without the rename (below), so a click on a render from before that still hears it saved.
+    const run = saveRename().then(
+      (ok) => (ok || (saving.current === run && (saving.current = null)), ok),
+      (e: unknown) => {
+        if (saving.current === run) saving.current = null;
+        throw e;
+      }
+    );
     saving.current = run;
     return run;
   };
+  useEffect(() => {
+    if (!editing) saving.current = null;
+  }, [editing]);
   const saveRename = async (): Promise<boolean> => {
     if (!editing) return true;
     if (busy) return false;
@@ -1153,7 +1173,13 @@ function TermList({
                   </button>
                 </Tooltip>
                 <Tooltip label="Cancel">
-                  <button type="button" className="icon-btn sm" aria-label="Cancel renaming" onClick={() => stopEditing(t.id)}>
+                  <button
+                    type="button"
+                    className="icon-btn sm"
+                    aria-label="Cancel renaming"
+                    disabled={busy}
+                    onClick={() => stopEditing(t.id)}
+                  >
                     <X />
                   </button>
                 </Tooltip>
@@ -1198,7 +1224,8 @@ function TermList({
                       void rename();
                     }}
                     onKeyDown={(e) => {
-                      if (e.key === 'Escape' && !isImeComposing(e)) (e.stopPropagation(), stopEditing(t.id));
+                      // A save on its way finishes first: dropped now, its answer would end whatever rename came next.
+                      if (e.key === 'Escape' && !isImeComposing(e)) (e.stopPropagation(), !busy && stopEditing(t.id));
                     }}
                   >
                     {main}

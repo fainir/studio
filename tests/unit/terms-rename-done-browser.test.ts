@@ -109,10 +109,10 @@ describe.skipIf(!browserInstalled)('Done while a category rename is saving (#642
   let errors: string[];
 
   const call = (name: string, ...args: unknown[]) =>
-    page.evaluate(
-      ([name, args]) => (globalThis as unknown as Record<string, (...a: unknown[]) => unknown>)[name](...args),
-      [name, args] as const
-    );
+    page.evaluate(([name, args]) => (globalThis as unknown as Record<string, (...a: unknown[]) => unknown>)[name](...args), [
+      name,
+      args
+    ] as const);
   const label = async () =>
     ((await page.evaluate('window.so.snapshot()')) as { state: ProjectState }).state.collections.posts.settings.taxonomies?.categories
       ?.terms;
@@ -131,7 +131,9 @@ describe.skipIf(!browserInstalled)('Done while a category rename is saving (#642
     await dialog.getByRole('textbox', { name: 'New name for “Open studio”' }).fill('Open evenings in B block');
     await call('hold');
     await dialog.getByRole('button', { name: 'Save name' }).click();
-    await expect.poll(async () => ((await page.evaluate('window.batches.length')) as number)).toBe(1);
+    await expect.poll(async () => (await page.evaluate('window.batches.length')) as number).toBe(1);
+    // Cancel waits for the save too: dropped now, its answer would end whatever rename came next.
+    expect(await dialog.getByRole('button', { name: 'Cancel renaming' }).isDisabled()).toBe(true);
     return dialog;
   }
 
@@ -178,7 +180,9 @@ describe.skipIf(!browserInstalled)('Done while a category rename is saving (#642
     const dialog = await renameSaving();
     await dialog.getByRole('button', { name: 'Done' }).click();
     await call('release', false);
-    await expect.poll(() => dialog.getByRole('textbox', { name: 'New name for “Open studio”' }).inputValue()).toBe('Open evenings in B block');
+    await expect
+      .poll(() => dialog.getByRole('textbox', { name: 'New name for “Open studio”' }).inputValue())
+      .toBe('Open evenings in B block');
     await page.waitForTimeout(200);
     expect(await page.getByRole('dialog', { name: 'Categories and tags' }).count()).toBe(1);
   });
