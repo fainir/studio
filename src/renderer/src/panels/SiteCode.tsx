@@ -449,6 +449,7 @@ const MARKS: Readonly<Record<IntegrationId, string>> = {
   ahrefs: 'AH',
   datafast: 'DF',
   cabin: 'CB',
+  openpanel: 'OP',
   pinterestTag: 'PT',
   tiktokPixel: 'TT',
   linkedinInsight: 'LI'

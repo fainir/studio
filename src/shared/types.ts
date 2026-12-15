@@ -2306,6 +2306,11 @@ export interface SiteIntegrations {
   simpleAnalytics?: { hostname?: string };
   /** Cabin Analytics, which has no setting: it counts each visit under its own hostname. */
   cabin?: Record<string, never>;
+  /**
+   * OpenPanel, by the project's client ID; `apiUrl` is the author's own OpenPanel's API, else OpenPanel Cloud; `script` is
+   * its script's own address (an https address, or a path on the site's own domain).
+   */
+  openpanel?: { clientId: string; apiUrl?: string; script?: string };
   /** Pirsch, by the identification code from its dashboard. */
   pirsch?: { code: string };
   /**

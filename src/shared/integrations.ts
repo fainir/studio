@@ -74,6 +74,11 @@
  * - Cabin Analytics (#5758): its script (hello.js), with no setting: it counts each visit under the hostname it is made
  *   on, as https://docs.withcabin.com/install describes. It follows page changes made without a reload itself, hearing
  *   the router's history.pushState and every popstate, so a jump to an anchor on the same page counts too.
+ * - OpenPanel (#5761): its script (op1.js) with the project's client ID, sending to OpenPanel Cloud or to the author's
+ *   own OpenPanel (`apiUrl`), as https://openpanel.dev/docs/sdks/script describes. It counts page changes made without a
+ *   reload itself (`trackScreenViews`), by the whole address, so a jump to an anchor counts too. Its own recording of
+ *   clicks (`trackOutgoingLinks`, `trackAttributes`) stays off, so a counted link is the one way a click is reported,
+ *   and so does session replay. It is given no device ID, so it keeps nothing in the visitor's browser.
  * - Pinterest Tag (#5791): Pinterest's tag (pintrk) with the tag ID, loading https://s.pinimg.com/ct/core.js, as
  *   https://help.pinterest.com/en/business/article/install-the-pinterest-tag describes, without its <noscript> image,
  *   which would report a visit before any consent. It is advertising. It does not follow page changes made without a
@@ -133,6 +138,7 @@ export const INTEGRATION_IDS = [
   'ahrefs',
   'datafast',
   'cabin',
+  'openpanel',
   'pinterestTag',
   'tiktokPixel',
   'linkedinInsight'
@@ -623,6 +629,50 @@ function datafastValue(v: unknown, key: 'websiteId' | 'domain'): string {
 /** Cabin's script, which reports (by beacon and XHR) to its collector. It finds the site by the hostname it runs on. */
 export const CABIN_SCRIPT = 'https://scripts.withcabin.com/hello.js';
 const CABIN_REPORTS = 'https://ping.withcabin.com';
+/** OpenPanel's script, which a self-hosted instance's visits are counted with too, and OpenPanel Cloud's API. */
+export const OPENPANEL_SCRIPT = 'https://openpanel.dev/op1.js';
+export const OPENPANEL_API = 'https://api.openpanel.dev';
+/**
+ * OpenPanel's queue, as its own snippet makes it (https://openpanel.dev/docs/sdks/script): each call waits on it until
+ * op1.js has loaded, which reads the first as `init`. An element with the ID "op" is no queue.
+ */
+const OPENPANEL_QUEUE = `window.op = typeof window.op === 'function' ? window.op : (() => {
+	const n = [];
+	return new Proxy(function () { arguments.length && n.push([].slice.call(arguments)); }, {
+		get: (t, r) => (r === 'q' ? n : function () { n.push([r].concat([].slice.call(arguments))); }),
+		has: (t, r) => r === 'q'
+	});
+})();`;
+/**
+ * An address of OpenPanel's API as kept: https:// and its host as a browser reads it, then its path as typed without a
+ * trailing slash, so its check reads what the author wrote. "" for OpenPanel Cloud's own, which needs none.
+ */
+function openpanelApiText(v: unknown): string {
+  const t = trimmed(v);
+  const parts = /^(?:https:\/\/)?([^/?#\\]+)(\/[^?#]*)?$/i.exec(t);
+  if (!parts) return t;
+  try {
+    const url = new URL(`https://${parts[1]}`);
+    if (url.username || url.password) return t;
+    const address = `${url.origin}${(parts[2] ?? '').replace(/\/$/, '')}`;
+    return address === OPENPANEL_API ? '' : address;
+  } catch {
+    return t;
+  }
+}
+/** Why an API address cannot be used: an https address, with a plain path at most, which needs no escaping in a script. */
+function openpanelApiProblem(v: string): string | null {
+  const problem =
+    'Enter the https:// address of your own OpenPanel’s API, such as https://openpanel.example.com/api, or leave it empty for OpenPanel Cloud.';
+  const path = /^https:\/\/[^/?#\\]+(\/.*)?$/.exec(v)?.[1];
+  if (!/^https:\/\//.test(v) || (path !== undefined && !requestPath(path))) return problem;
+  try {
+    const url = new URL(v);
+    return !url.username && !url.password && HOST.test(url.hostname) && `${url.origin}${path ?? ''}` === v ? null : problem;
+  } catch {
+    return problem;
+  }
+}
 /** Where the Pinterest Tag's script is served from: a loader for the tag's own code (/ct/lib/main.<hash>.js) beside it. */
 export const PINTEREST_SCRIPT = 'https://s.pinimg.com/ct/core.js';
 /** Where the Pinterest Tag reports its events, and where its code asks after the visitor's address (a6). */
@@ -2061,6 +2111,73 @@ export const INTEGRATIONS: readonly Integration[] = [
 \t\t\t\tObject.defineProperty(window, 'cabin', { configurable: false, get: () => quiet, set: () => {} });
 \t\t\t} catch {}`
     })
+  },
+  {
+    id: 'openpanel',
+    name: 'OpenPanel',
+    category: 'cookieless',
+    rank: 13,
+    terms: ['analytics', 'stats', 'tracking', 'events', 'cookieless', 'privacy', 'EU', 'GDPR', 'open source', 'self-hosted'],
+    summary: 'Open-source visit counts and events, in OpenPanel Cloud or on your own server.',
+    links: { service: 'https://dashboard.openpanel.dev/', setting: 'https://openpanel.dev/docs/sdks/script' },
+    setup: 'Add the site’s domain to the allowed domains of the project in OpenPanel too: it takes visits only from those.',
+    fields: [
+      {
+        key: 'clientId',
+        label: 'Client ID',
+        info: 'The client ID in your OpenPanel project’s settings, also in its snippet as clientId. It is public, made to be in a website’s code.',
+        placeholder: '3f2a9c1e-7b4d-4e8a-9c2f-1a5d6e8b0c47',
+        max: 64,
+        missing: 'Enter the client ID from your OpenPanel project’s settings.',
+        text: trimmed,
+        problem: (v) =>
+          v.startsWith('sec_')
+            ? 'That is a client secret, which must never be in a website: use the client ID.'
+            : /^[A-Za-z0-9_-]{8,64}$/.test(v)
+              ? null
+              : 'An OpenPanel client ID is a code of letters, digits and dashes, from your project’s settings.'
+      },
+      {
+        key: 'apiUrl',
+        label: 'API address',
+        info: 'Only for OpenPanel you host yourself, or serve from your own domain: the address of its API, such as https://openpanel.example.com/api. Leave it empty for OpenPanel Cloud.',
+        placeholder: 'https://openpanel.example.com/api',
+        max: ADDRESS_MAX,
+        optional: true,
+        advanced: true,
+        takesAddress: true,
+        text: openpanelApiText,
+        problem: openpanelApiProblem
+      },
+      requestField(
+        'script',
+        'Only for OpenPanel’s script served from your own domain: its full address, such as /stats/op1.js there. Leave it empty to load it from openpanel.dev.',
+        '/stats/op1.js'
+      )
+    ],
+    // The ID is letters, digits and dashes, and an address an origin or a path of unreserved characters: none needs
+    // escaping. On a site that asks, the tags run once the visitor accepts, and `filter`, which OpenPanel asks before
+    // everything it sends, drops all of it once that yes no longer holds.
+    tags: (s) => {
+      const says = JSON.stringify(CONSENT_PURPOSE_ATTRS.analytics);
+      const api = s.apiUrl ? ` apiUrl: ${JSON.stringify(s.apiUrl)},` : '';
+      return `<script>(() => {\n\t${OPENPANEL_QUEUE}\n\tconst root = document.documentElement, held = root.getAttribute(${says}) === 'accept';\n\twindow.op('init', { clientId: ${JSON.stringify(s.clientId)},${api} trackScreenViews: true, filter: () => !held || root.getAttribute(${says}) === 'accept' });\n})();</script>\n<script async src="${s.script || OPENPANEL_SCRIPT}"></script>`;
+    },
+    origins: [new URL(OPENPANEL_SCRIPT).origin, OPENPANEL_API],
+    // op1.js retries a report that failed without asking `filter` again, so a yes taken back stops its transport too.
+    consent: () => ({ denied: `const api = window.openpanel?.api;\n\t\t\tif (api) api.post = async () => null;` }),
+    // Its script, when the author serves it, and the one address it reports to at their own API.
+    ownRequests: (s) => [...(s.script ? [s.script] : []), ...(s.apiUrl ? [`${s.apiUrl}/track`] : [])],
+    // A form is recorded once op1.js has run (window.openpanel, never an element with that ID), not left on the queue as the page goes on. Its report
+    // is a keepalive request, which leaves though the page does.
+    formEvent: () => ({
+      ready: 'window.openpanel?.track && window.op',
+      send: `(form) => window.op?.('track', ${JSON.stringify(FORM_EVENT_NAME)}, { form })`
+    }),
+    // Through the queue until its script has loaded. OpenPanel reads these three names as its own page views and
+    // visits, so a link given one is told apart.
+    event: () =>
+      "(name, url) => window.op?.('track', /^(screen_view|session_start|session_end)$/.test(name) ? `link ${name}` : name, { url })"
   },
   {
     id: 'pinterestTag',

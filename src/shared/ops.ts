@@ -2539,6 +2539,11 @@ export const OPERATION_SCHEMAS = {
           domain: 'The website’s domain as added in DataFast ("example.com").'
         }).describe('DataFast (no cookies).'),
         cabin: integrationOp('cabin', {}).describe('Cabin Analytics (no cookies). {} adds it: it has no settings.'),
+        openpanel: integrationOp('openpanel', {
+          clientId: 'OpenPanel client ID, never a client secret ("sec_…").',
+          apiUrl: 'https:// address of the author\'s own OpenPanel API ("https://openpanel.example.com/api"); "" sends to OpenPanel Cloud.',
+          script: 'Its script\'s own https:// address or path on the site ("/stats/op1.js"); "" loads it from openpanel.dev.'
+        }).describe('OpenPanel (no cookies).'),
         pinterestTag: integrationOp('pinterestTag', {
           tagId: 'Pinterest Tag ID, 13 digits ("2612345678901"), or its whole base code from Pinterest Ads Manager.'
         }).describe('Pinterest Tag: page visits and each form sent as a lead (sets cookies for advertising).'),

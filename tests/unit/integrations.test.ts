@@ -354,6 +354,7 @@ describe('the analytics services', () => {
       'ahrefs',
       'datafast',
       'cabin',
+      'openpanel',
       'pinterestTag',
       'tiktokPixel',
       'linkedinInsight'
@@ -671,6 +672,7 @@ describe('what Site settings says of an added service (#3616)', () => {
       },
       datafast: { service: 'https://datafa.st/dashboard', setting: 'https://datafa.st/docs/script-configuration' },
       cabin: { service: 'https://withcabin.com/', setting: 'https://docs.withcabin.com/install' },
+      openpanel: { service: 'https://dashboard.openpanel.dev/', setting: 'https://openpanel.dev/docs/sdks/script' },
       pinterestTag: {
         service: 'https://ads.pinterest.com/',
         setting: 'https://help.pinterest.com/en/business/article/install-the-pinterest-tag'
@@ -1653,7 +1655,7 @@ describe('finding a service', () => {
   it('matches the start of a word of its name or terms, in any case, every word typed', () => {
     expect(found('')).toHaveLength(INTEGRATIONS.length);
     expect(found('ga')).toEqual(['googleAnalytics']);
-    expect(found('Self-Host')).toEqual(['plausible', 'umami', 'rybbit', 'goatcounter', 'matomo']);
+    expect(found('Self-Host')).toEqual(['plausible', 'umami', 'rybbit', 'goatcounter', 'matomo', 'openpanel']);
     expect(found('heatmaps')).toEqual(['clarity', 'posthog']);
     expect(found('piwik')).toEqual(['matomo']);
     expect(found('adwords')).toEqual(['googleAds']);
