@@ -286,10 +286,11 @@ async function withoutEditorMarkers(
 ): Promise<{ state: ProjectState; marked: ComponentDefinition | null }> {
   const components = { ...state.components };
   for (const [id, def] of Object.entries(components)) {
-    if (def.kind !== 'code' || typeof def.source !== 'string' || (keepTheme && def.owner === 'theme')) continue;
+    if (def.kind !== 'code' || typeof def.source !== 'string') continue;
     const clean = await withoutCodeMarkers(def.source);
+    // Kept or not, they must come out of the generated website source, which is written from this code.
     if (carriesCodeMarker(clean)) return { state, marked: def };
-    if (clean !== def.source) components[id] = { ...def, source: clean };
+    if (clean !== def.source && !(keepTheme && def.owner === 'theme')) components[id] = { ...def, source: clean };
   }
   return { state: { ...state, components }, marked: null };
 }

@@ -158,33 +158,36 @@ describe('a theme code component’s editor markers', () => {
     });
   }
 
-  it('stay in the theme’s canonical code of a published-content-only copy, which writes them back when opened (#6515)', async () => {
-    const { part, marker: MARKER } = marked();
-    const { c, files, form } = await projectWithThemeForm(false);
-    const out = join(temp('out'), 'handoff');
-    const r = await c.exportSourceTo(out, 'folder', undefined, { publishedOnly: true });
-    expect(r.ok, r.message).toBe(true);
-    // The canonical code keeps every marker, text markers included, so the recipient can type over the theme's text.
-    const doc = readFileSync(join(out, componentDocPath(form)), 'utf8');
-    expect(doc).toContain(`data-so-part=\\"${part}\\"`);
-    expect(doc).toContain('data-so-text');
-    // The generated website source carries none, and is listed as it is, so the copy reopens without conflicts.
-    const generated = readFileSync(join(out, files[0]), 'utf8');
-    expect(generated).toContain(`class="so-form__${part}"`);
-    expect(generated).not.toContain('data-so-part');
-    expect(generated).not.toContain('so_text');
-    expect(await editedGeneratedFile(out)).toBeNull();
-    await c.close();
-    const reopened = new Controller(() => null);
-    reopened.send = () => undefined;
-    partOf(reopened, 'lifecycle').startRuntime = async () => undefined;
-    controllers.push(reopened);
-    expect((await reopened.trustAndOpen(out)).ok).toBe(true);
-    await vi.waitFor(() => expect(reopened.snapshot()).not.toBeNull());
-    expect(reopened.snapshot()!.conflicts).toEqual([]);
-    await vi.waitFor(() => expect(readFileSync(join(out, files[0]), 'utf8')).toContain(MARKER));
-    expect(readFileSync(join(out, files[0]), 'utf8')).toContain('data-so-text');
-  });
+  for (const webmcp of [false, true])
+    it(`stay in the theme’s canonical code of a published-content-only copy${webmcp ? ', the form’s WebMCP copy included' : ''}, which writes them back when opened (#6515)`, async () => {
+      const { part, marker: MARKER } = marked();
+      const { c, files, form } = await projectWithThemeForm(webmcp);
+      const out = join(temp('out'), 'handoff');
+      const r = await c.exportSourceTo(out, 'folder', undefined, { publishedOnly: true });
+      expect(r.ok, r.message).toBe(true);
+      // The canonical code keeps every marker, text markers included, so the recipient can type over the theme's text.
+      const doc = readFileSync(join(out, componentDocPath(form)), 'utf8');
+      expect(doc).toContain(`data-so-part=\\"${part}\\"`);
+      expect(doc).toContain('data-so-text');
+      // The generated website source carries none, and is listed as it is, so the copy reopens without conflicts.
+      for (const f of files) {
+        const generated = readFileSync(join(out, f), 'utf8');
+        expect(generated).toContain(`class="so-form__${part}"`);
+        expect(generated).not.toContain('data-so-part');
+        expect(generated).not.toContain('so_text');
+      }
+      expect(await editedGeneratedFile(out)).toBeNull();
+      await c.close();
+      const reopened = new Controller(() => null);
+      reopened.send = () => undefined;
+      partOf(reopened, 'lifecycle').startRuntime = async () => undefined;
+      controllers.push(reopened);
+      expect((await reopened.trustAndOpen(out)).ok).toBe(true);
+      await vi.waitFor(() => expect(reopened.snapshot()).not.toBeNull());
+      expect(reopened.snapshot()!.conflicts).toEqual([]);
+      for (const f of files) await vi.waitFor(() => expect(readFileSync(join(out, f), 'utf8')).toContain(MARKER));
+      expect(readFileSync(join(out, files[0]), 'utf8')).toContain('data-so-text');
+    });
 });
 
 describe('a project code component’s editor markers', () => {
