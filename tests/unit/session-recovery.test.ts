@@ -584,6 +584,78 @@ describe('an interrupted creation whose file cannot be read as the project opens
     expect(again.state.collections?.posts).toBeDefined();
   });
 
+  it('never writes over a file that arrived after it looked, holding both versions instead', async () => {
+    const { dir, pageId, pagePath, later } = await interruptedCreation();
+    rmSync(join(dir, pagePath));
+    // Not there when recovery looks, then synced in from another computer before the save's version replaces it.
+    const real = fsp.readFile.bind(fsp) as (...args: unknown[]) => Promise<unknown>;
+    let looked = 0;
+    vi.spyOn(fsp, 'readFile').mockImplementation((async (...args: unknown[]) => {
+      if (!looked && String(args[0]) === join(dir, pagePath) && new Error().stack?.includes('recoverJournal')) {
+        looked++;
+        try {
+          return await real(...args);
+        } finally {
+          writeFileSync(join(dir, pagePath), later);
+        }
+      }
+      return real(...args);
+    }) as typeof fsp.readFile);
+    const again = await reopen(dir);
+    expect(looked).toBe(1);
+    vi.restoreAllMocks();
+    expect(readFileSync(join(dir, pagePath), 'utf8')).toBe(later);
+    expect(again.conflicts.map((c) => c.path)).toEqual([pagePath]);
+    expect(again.state.pages[pageId].title).toBe('Confirmed local C334');
+  });
+
+  it('stops on a version of a deleted component it cannot read just now, never taking it for one with no code file', async () => {
+    const { dir, s } = await make();
+    await s.close();
+    // A save deleting a code component, whose definition is already gone: what its stored version names decides
+    // whether the deletion was made outside the app.
+    const defPath = 'siteorigin/components/cmp_gone/component.json';
+    const def = toJson({ id: 'cmp_gone', kind: 'code', sourcePath: 'src/lib/siteorigin/custom/Gone.svelte' });
+    writeFileSync(join(dir, '.siteorigin/history/blobs', `${sha(def)}.json`), def);
+    const journal = JSON.stringify({ schemaVersion: SCHEMA_VERSION, writes: [], deletes: [{ path: defPath, before: sha(def) }] });
+    writeFileSync(join(dir, '.siteorigin/journal.json'), journal);
+    const failed = failReadOnce(dir, `.siteorigin/history/blobs/${sha(def)}.json`, 'EIO');
+    await expect(reopen(dir)).rejects.toThrow(/could not be read just now/);
+    expect(failed.count).toBe(1);
+    vi.restoreAllMocks();
+    expect(readFileSync(join(dir, '.siteorigin/journal.json'), 'utf8')).toBe(journal);
+    await reopen(dir);
+    expect(existsSync(join(dir, '.siteorigin/journal.json'))).toBe(false);
+  });
+
+  it('never brings back a component definition beside its code file that cannot be read just now', async () => {
+    const { dir, s } = await make();
+    expect(await s.beginRun('run_gone')).toBeNull();
+    await s.releaseLock();
+    // The run removed a code component's definition; while the app was closed the definition went outside the app,
+    // its code file still there. A run's delete removes the code file first, so this was not the run's.
+    const defPath = 'siteorigin/components/cmp_gone/component.json';
+    const sourcePath = 'src/lib/siteorigin/custom/Gone.svelte';
+    const def = toJson({ schemaVersion: SCHEMA_VERSION, id: 'cmp_gone', kind: 'code', sourcePath });
+    writeFileSync(join(dir, '.siteorigin/history/blobs', `${sha(def)}.json`), def);
+    mkdirSync(join(dir, 'src/lib/siteorigin/custom'), { recursive: true });
+    writeFileSync(join(dir, sourcePath), '<p>Gone</p>\n');
+    const marker = read(dir, '.siteorigin/sessions/active-run.json');
+    write(dir, '.siteorigin/sessions/active-run.json', { ...marker, paths: { [defPath]: { before: sha(def), after: null } } });
+    const real = fsp.readFile.bind(fsp) as (...args: unknown[]) => Promise<unknown>;
+    vi.spyOn(fsp, 'readFile').mockImplementation((async (...args: unknown[]) => {
+      if (String(args[0]) === join(dir, sourcePath) && new Error().stack?.includes('recoverInterruptedRun'))
+        throw Object.assign(new Error('injected read failure'), { code: 'EIO' });
+      return real(...args);
+    }) as typeof fsp.readFile);
+    // The stand-in definition is no whole component, so the project does not load past recovery either way.
+    await reopen(dir, 'test', { force: true }).catch(() => undefined);
+    vi.restoreAllMocks();
+    // Never written back: held, on record, as a change made outside the app.
+    expect(existsSync(join(dir, defPath))).toBe(false);
+    expect(JSON.stringify(read(dir, '.siteorigin/conflicts.json'))).toContain(defPath);
+  });
+
   it('still finishes the creation when the file is not there', async () => {
     const { dir, pageId, pagePath, local } = await interruptedCreation();
     rmSync(join(dir, pagePath));
