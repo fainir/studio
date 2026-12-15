@@ -516,8 +516,11 @@ const RICH_TAGS = new Set([
   'sub',
   'sup'
 ]);
-/** The headings rich text gives an ID of their own (#6258), and the IDs it gives: as RichTextBlock.id. */
-const HEADING_ID_TAGS = new Set(['h2', 'h3', 'h4']);
+/**
+ * The elements rich text gives an ID of their own, and the IDs it gives: its headings (#6258, RichTextBlock.id), and a
+ * place within a line of an article that links go to (#6187, RichSpan.id).
+ */
+const HEADING_ID_TAGS = new Set(['h2', 'h3', 'h4', 'span']);
 const HEADING_ID = /^[A-Za-z][\w-]{0,60}$/;
 /** Rich text rebuilt from what richCopy made of it, as elements of this page: null when it is not such a copy. */
 function richBuild(copy) {

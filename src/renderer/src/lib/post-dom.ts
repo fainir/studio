@@ -19,6 +19,8 @@ import type {
 import {
   codeLang,
   fenceLang,
+  blockId,
+  HEADING_ID_RE,
   isImageBlock,
   isListBlock,
   isTableBlock,
@@ -183,6 +185,11 @@ function keepLink(a: HTMLElement, link: LinkValue, href: string) {
 function appendSpans(parent: HTMLElement, spans: RichSpan[], state: ProjectState) {
   for (const s of spans) {
     let host: HTMLElement = parent;
+    // A place in the text that links go to (#6187), around its words: not an ID, which the writer's own page could have.
+    if (s.id) {
+      host = host.appendChild(document.createElement('span'));
+      host.dataset.place = s.id;
+    }
     if (s.link) {
       const a = document.createElement('a');
       const href = linkHref(s.link, state);
@@ -290,6 +297,9 @@ function blockElement(b: RichBlock, state: ProjectState, devUrl: string | null):
     return list;
   }
   const el = document.createElement(b.type);
+  // The ID links to a heading name (#6258) goes with it through every edit.
+  const id = blockId(b);
+  if (id) el.dataset.place = id;
   appendSpans(el, b.spans, state);
   return el;
 }
@@ -390,6 +400,7 @@ function toDom(n: Node): RichDomNode | null {
   // Nothing the writer draws for itself is text (a picture's own controls).
   if (el.dataset.postChrome !== undefined) return null;
   const out: Exclude<RichDomNode, string> = { tag, children: articleDom(el) };
+  if (el.dataset.place) out.id = el.dataset.place;
   // What the browser's own bold and italic commands can leave as styles.
   const weight = el.style?.fontWeight;
   if (weight) out.b = weight === 'bold' || weight === 'bolder' || Number(weight) >= 600;
@@ -821,21 +832,23 @@ function pastedLinks(state: ProjectState): ArticleRead {
         const to = documentTarget(`${file.target}${end < 0 ? '' : t.slice(end)}`);
         return to ? { type: 'document', ...to, ...(newTab ? { newTab: true } : {}) } : null;
       }
-      if (t.includes('#')) return kept;
-      const at = t.indexOf('?');
-      let path = at < 0 ? t : t.slice(0, at);
+      const hash = t.indexOf('#');
+      const anchor = hash < 0 ? '' : t.slice(hash + 1);
+      const whole = hash < 0 ? t : t.slice(0, hash);
+      const at = whole.indexOf('?');
+      let path = at < 0 ? whole : whole.slice(0, at);
       try {
         path = decodeURI(path);
       } catch {
         // Kept as written.
       }
       const found = siteRoutes().get(path.endsWith('/') ? path : `${path}/`);
-      const query = at < 0 ? '' : linkQuery(t.slice(at));
-      // Only a link to a post keeps a query.
+      const query = at < 0 ? '' : linkQuery(whole.slice(at));
+      // Only a link to a post keeps a query, or goes to a place in its text (#6187).
       // One too long to keep would stop the post from saving.
-      if (!found) return kept;
+      if (!found || (anchor && (found.type !== 'entry' || !HEADING_ID_RE.test(anchor)))) return kept;
       if (query && (found.type !== 'entry' || query.length > MAX_LINK_QUERY)) return null;
-      return { ...found, ...(query ? { query } : {}), ...(newTab ? { newTab: true } : {}) };
+      return { ...found, ...(anchor ? { anchor } : {}), ...(query ? { query } : {}), ...(newTab ? { newTab: true } : {}) };
     }
   };
 }
@@ -1186,7 +1199,7 @@ function splitAt(spans: RichSpan[], mark: string): [RichSpan[], RichSpan[]] | nu
     if (at < 0) continue;
     const s = spans[i];
     const before = { ...s, text: s.text.slice(0, at) };
-    const after = { ...s, text: s.text.slice(at + 1) };
+    const after = { ...s, id: undefined, text: s.text.slice(at + 1) };
     return [
       [...spans.slice(0, i), ...(before.text ? [before] : [])],
       [...(after.text ? [after] : []), ...spans.slice(i + 1)]

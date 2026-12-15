@@ -491,7 +491,7 @@ function linkAddress(l: LinkValue, pages: ProjectState['pages']): string | null 
       // Its query (an import's, #6136) before its section, so a value read and sent back keeps both.
       return `${Object.hasOwn(pages, l.target) ? pages[l.target].route : l.target}${l.query ?? ''}${anchor}`;
     case 'entry':
-      return anchor ? null : `${ENTRY_LINK_PREFIX}${l.target}${l.query ?? ''}`;
+      return `${ENTRY_LINK_PREFIX}${l.target}${l.query ?? ''}${anchor}`;
     case 'collection':
       // A term's archive after it, or an author's (#4339), so a value read and sent back keeps it (#3140).
       return `${COLLECTION_LINK_PREFIX}${l.target}${l.term ? `/${l.term.taxonomy}/${l.term.id}` : l.authorId ? `/author/${l.authorId}` : ''}`;

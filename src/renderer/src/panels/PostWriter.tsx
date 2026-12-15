@@ -980,6 +980,8 @@ type Dialog =
       entry: string;
       /** The query an edited link had after `entry`'s address, kept while it still goes to that post. */
       query: { entry: string; text: string } | null;
+      /** The place in `entry`'s text an edited link went to (#6187), kept while it still goes to that post. */
+      place: { entry: string; id: string } | null;
       index: string;
       /** The term's archive an edited link went to, kept while it still goes to that collection (#2278). */
       term: { index: string; taxonomy: string; id: string } | null;
@@ -2047,6 +2049,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       // An entry of the collection being written in first, as the list shows them.
       entry: entryLink || (posts.find((p) => p.collectionId === post.collectionId) ?? posts[0])?.id || '',
       query: toEntry?.query ? { entry: entryLink, text: toEntry.query } : null,
+      place: toEntry?.anchor ? { entry: entryLink, id: toEntry.anchor } : null,
       index: indexLink || (pageLink?.type === 'collection' ? pageLink.target : '') || indexes[0]?.id || '',
       term: indexLink && termLink ? { index: indexLink, ...termLink } : null,
       author: indexLink && authorLink && !termLink ? { index: indexLink, id: authorLink } : null,
@@ -2079,7 +2082,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         : '';
     else if (d.to === 'post')
       href = linkablePosts(state, post.entryId).some((p) => p.id === d.entry)
-        ? `${ENTRY_LINK_PREFIX}${d.entry}${d.query?.entry === d.entry ? d.query.text : ''}`
+        ? `${ENTRY_LINK_PREFIX}${d.entry}${d.query?.entry === d.entry ? d.query.text : ''}${d.place?.entry === d.entry ? `#${d.place.id}` : ''}`
         : '';
     else if (d.to === 'index')
       href = linkIndexes(state).some((x) => x.id === d.index)
