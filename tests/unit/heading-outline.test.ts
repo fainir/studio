@@ -2589,3 +2589,80 @@ describe('another first-party theme’s sections in the heading outline (#6331)'
     });
   });
 });
+
+describe('another theme’s code section with a heading level the outline cannot read (#6444)', () => {
+  /**
+   * A contact form of another theme: Foundation's under another pack, with its own markup, so nothing here can read
+   * which level its code renders its heading at, whatever level its placement chooses.
+   */
+  function otherForm(props: Record<string, unknown>, componentId = 'contact.form', around: Array<Partial<TextNode> & { id: string }> = []) {
+    const s = fresh();
+    const contact = pageAt(s, '/contact/');
+    withHeadings(s, contact.id, around);
+    const foundation = getTheme('foundation').components.find((c) => c.componentId === componentId)!;
+    const id = `other.${componentId}`;
+    s.components[id] = {
+      ...structuredClone(foundation),
+      id,
+      source: `${String(foundation.source)}\n<!-- the other theme's own markup -->`,
+      provenance: { ...foundation.provenance!, pack: 'other' }
+    };
+    const r = applyOperations(s, [
+      {
+        type: 'node.insert',
+        owner: { kind: 'page', id: contact.id },
+        definitionId: id,
+        index: around.length ? 1 : undefined,
+        props: { heading: 'Tea first, then the camera', ...props }
+      }
+    ]);
+    return { s: r.state, pageId: contact.id };
+  }
+
+  it('lists no guessed level and asks for no extra title where the form chooses Heading 1', () => {
+    const { s, pageId } = otherForm({ headingLevel: 'h1' });
+    expect(rows(s, pageId)).toEqual([]);
+    const outline = pageOutline(s, pageId);
+    expect(outline.uninspected).toBe(true);
+    expect(outline.review.missingTitle).toBe(false);
+    expect(headingWarnings(s)).toEqual([]);
+  });
+
+  it('keeps no guessed level at any other level either', () => {
+    for (const headingLevel of ['h2', 'h3']) {
+      const { s, pageId } = otherForm({ headingLevel });
+      expect(rows(s, pageId)).toEqual([]);
+      expect(pageOutline(s, pageId)).toMatchObject({ uninspected: true, review: { missingTitle: false } });
+    }
+  });
+
+  it('finds no skipped level across it', () => {
+    // The page's title, the form (whose own Heading 2 is not read here), then a Heading 3 below it.
+    const { s, pageId } = otherForm({ headingLevel: 'h2' }, 'contact.form', [
+      { id: 'n_title', tag: 'h1', text: 'Contact' },
+      { id: 'n_after', tag: 'h3', text: 'Where to find us' }
+    ]);
+    expect(rows(s, pageId)).toEqual([
+      [1, 'Contact'],
+      [3, 'Where to find us']
+    ]);
+    expect(pageOutline(s, pageId).review.skips).toEqual([]);
+    expect(headingWarnings(s)).toEqual([]);
+  });
+
+  it('keeps the exact level of Foundation’s own form', () => {
+    const s = fresh();
+    const contact = pageAt(s, '/contact/');
+    withHeadings(s, contact.id, []);
+    const r = applyOperations(s, [
+      {
+        type: 'node.insert',
+        owner: { kind: 'page', id: contact.id },
+        componentId: 'contact.form',
+        props: { heading: 'Tea first, then the camera', headingLevel: 'h3' }
+      }
+    ]).state;
+    expect(rows(r, contact.id)).toEqual([[3, 'Tea first, then the camera']]);
+    expect(pageOutline(r, contact.id)).toMatchObject({ uninspected: false, review: { missingTitle: true } });
+  });
+});
