@@ -171,6 +171,12 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Giscus comments on the 
     await open();
     await go(entry('one'));
     await shows('journal/one');
+    expect(
+      await tab.evaluate(`(({ crossOrigin, async }) => ({ crossOrigin, async }))(document.querySelector('script[src*="giscus"]'))`)
+    ).toEqual({
+      crossOrigin: 'anonymous',
+      async: true
+    });
     expect(widget()).toEqual({
       path: '/en/widget',
       origin: `${SITE}/journal/one/`,
@@ -211,6 +217,24 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Giscus comments on the 
     expect(await session()).toBeNull();
     await heard();
     expect((await tab.evaluate<number>(`window.giscusHeard`)) - before).toBeLessThanOrEqual(2);
+  });
+
+  it('answers only its own frame, not a Giscus the page shows by other means', async () => {
+    await open();
+    await tab.evaluate(`localStorage.setItem('giscus-session', '"mine"')`);
+    await go(entry('one'));
+    await shows('journal/one signed in');
+    await heard();
+    const before = await tab.evaluate(`window.giscusHeard`);
+    const told = tab.waitForEvent('console', (m) => m.text() === 'told');
+    await tab.evaluate(`window.addEventListener('message', (e) => e.data.giscus?.error && console.log('told'));
+      document.body.insertAdjacentHTML('beforeend', '<iframe id="other" src="${GISCUS}/widget?term=other&origin=${SITE}/"></iframe>')`);
+    const other = await (await tab.locator('#other').elementHandle())!.contentFrame();
+    await other!.waitForFunction('window.giscusFrame');
+    await other!.evaluate(`window.giscusFrame.expire()`);
+    await told;
+    expect(await session()).toBe('"mine"');
+    expect(await tab.evaluate(`window.giscusHeard`)).toBe(before);
   });
 
   it('draws only the page moved to when one is left while the script was on its way', async () => {
@@ -295,6 +319,25 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Giscus comments on the 
     await expect.poll(() => asked.filter((u) => u.pathname.endsWith('/widget')).length).toBe(2);
     expect(widget()).toMatchObject({ theme: 'light' });
     await expect.poll(theme).toBe('dark');
+    // Changed once the frame has loaded again, before it listens.
+    let reloaded = '';
+    instead = (route, url) => {
+      if (!url.pathname.endsWith('/widget')) return false;
+      reloaded = url.search;
+      void route.fulfill({ contentType: 'text/html; charset=utf-8', body: GISCUS_WIDGET.replace('}, 50)', '}, 600)') });
+      return true;
+    };
+    const back = tab
+      .locator('iframe')
+      .evaluate((el) => new Promise<void>((done) => el.addEventListener('load', () => done(), { once: true })));
+    await frameSays('signOut');
+    await back;
+    expect(reloaded).toContain('theme=light');
+    await tab.emulateMedia({ colorScheme: 'light' });
+    // Until the page has drawn in it: two changes within a frame are none.
+    await tab.evaluate(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))`);
+    await tab.emulateMedia({ colorScheme: 'dark' });
+    await expect.poll(theme).toBe('dark');
     // Changed while the frame is on its way.
     const waiting: Route[] = [];
     instead = (route, url) => url.pathname.endsWith('/widget') && !!waiting.push(route);
@@ -309,7 +352,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Giscus comments on the 
     const waiting: Route[] = [];
     instead = (route, url) => url.pathname === '/client.js' && waiting.length < 1 && !!waiting.push(route);
     await open();
-    await go(entry('one', { scheme: 'system' }));
+    await go(entry('one', { scheme: 'system' }, { theme: 'preferred_color_scheme' }));
     await expect.poll(() => waiting.length).toBe(1);
     await tab.emulateMedia({ colorScheme: 'dark' });
     await expect.poll(() => tab.locator('script[src*="giscus"]').getAttribute('data-theme')).toBe('dark');

@@ -1025,7 +1025,7 @@ function CommentSettings({
                 const error = fieldError(f.key);
                 const warning = f.options?.find((o) => o.value === c.settings[f.key])?.warning;
                 const control = (
-                  <Field key={f.key} label={f.label} controlId={`${uid}-${f.key}`} hint={f.hint} error={error}>
+                  <Field label={f.label} controlId={`${uid}-${f.key}`} hint={f.hint} error={error}>
                     {f.options ? (
                       <select
                         id={`${uid}-${f.key}`}
@@ -1067,14 +1067,15 @@ function CommentSettings({
                     )}
                   </Field>
                 );
-                if (!warning) return control;
                 return (
                   <Fragment key={f.key}>
                     {control}
-                    <div className="scope-note site" id={`${uid}-${f.key}-warning`} data-comments-warning={f.key}>
-                      <TriangleAlert aria-hidden="true" />
-                      <span>{warning}</span>
-                    </div>
+                    {warning && (
+                      <div className="scope-note site" id={`${uid}-${f.key}-warning`} data-comments-warning={f.key}>
+                        <TriangleAlert aria-hidden="true" />
+                        <span>{warning}</span>
+                      </div>
+                    )}
                   </Fragment>
                 );
               })}

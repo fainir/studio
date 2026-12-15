@@ -28,7 +28,7 @@ const CATEGORY_ID = /^(?:DIC_[\w-]+|MDE4OkRpc2N1c3Npb25DYXRlZ29y[\w+/-]+={0,2})$
 /** The theme that follows the page: the client tells Giscus the palette the page is in. */
 const FOLLOWS = 'preferred_color_scheme';
 
-const TAG = /<script\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
+const TAG = /<script(?=[\s/])((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
 const ATTRIBUTE = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 const ENTITIES: Record<string, string> = { amp: '&', quot: '"', apos: "'", '#39': "'", lt: '<', gt: '>' };
 
@@ -73,7 +73,7 @@ function pastedSettings(value: string): Record<string, string> | null {
     const given = code.get(name)?.trim();
     if (given) settings[key] = given;
   }
-  return settings;
+  return settings.repo ? settings : null;
 }
 
 const CLIENT = `const ORIGIN = '${ORIGIN}';
@@ -106,12 +106,16 @@ function keepSession() {
 	history.replaceState(history.state, '', url);
 }
 
-/** Notes the message listeners \`script\` adds to the page as it runs, until the function it returns is called. */
-function noteListeners(script, listeners) {
+/** Notes the message listeners \`script\` adds to the page as it runs, until what it returns is called: each hears only what \`hears\` says. */
+function noteListeners(script, listeners, hears) {
 	const own = Object.getOwnPropertyDescriptor(window, 'addEventListener');
 	const add = window.addEventListener;
 	const noting = function (...args) {
-		if (args[0] === 'message' && document.currentScript === script) listeners.push(args);
+		if (args[0] === 'message' && document.currentScript === script) {
+			const listener = args[1];
+			args[1] = (event) => hears(event) && listener(event);
+			listeners.push(args);
+		}
 		return add.apply(this ?? window, args);
 	};
 	window.addEventListener = noting;
@@ -167,8 +171,10 @@ export function mount(target, context) {
 	for (const [key, value] of Object.entries(data)) if (value) script.dataset[key] = value;
 
 	const paint = () => frame.contentWindow?.postMessage({ giscus: { setConfig: { theme } } }, ORIGIN);
+	/** Whether a message is this thread's own frame's: the page may show another Giscus of its own. */
+	const own = (event) => event.origin === ORIGIN && !!frame && event.source === frame.contentWindow;
 	const heard = (event) => {
-		if (event.origin !== ORIGIN || !frame || event.source !== frame.contentWindow || !event.data?.giscus) return;
+		if (!own(event) || !event.data?.giscus) return;
 		ready = true;
 		if (told === theme) return;
 		told = theme;
@@ -180,7 +186,7 @@ export function mount(target, context) {
 		clearTimeout(timer);
 		unnote();
 		window.removeEventListener('message', heard);
-		for (const [type, listener, options] of listeners) window.removeEventListener(type, listener, options);
+		for (const [type, listener, options] of listeners.splice(0)) window.removeEventListener(type, listener, options);
 		script.onload = script.onerror = null;
 		// A script on its way runs wherever its page is, unless it is in another document by then.
 		document.implementation.createHTMLDocument('').body.append(script);
@@ -194,7 +200,7 @@ export function mount(target, context) {
 		dispose();
 	};
 
-	const unnote = noteListeners(script, listeners);
+	const unnote = noteListeners(script, listeners, own);
 	// A request that never answers ends here too, so the region can offer to try again.
 	const timer = setTimeout(() => fail(new Error('Giscus could not be loaded from ' + CLIENT)), LOAD_WAIT);
 	script.onerror = () => fail(new Error('Giscus could not be loaded from ' + CLIENT));
@@ -216,10 +222,8 @@ export function mount(target, context) {
 			theme = next;
 			// Not run yet: it starts in this one.
 			if (!frame) script.dataset.theme = first = told = next;
-			else if (ready) {
-				told = next;
-				paint();
-			}
+			// Left to be told again once the frame is next heard from: one on its way back from a sign-out may not listen yet.
+			else if (ready) paint();
 		}
 	};
 }

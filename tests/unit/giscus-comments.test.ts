@@ -154,6 +154,8 @@ describe('Giscus’s settings', () => {
       CODE.replace('giscus.app', 'giscus.app.example.com'),
       CODE.replace('client.js', 'other.js'),
       `<!-- ${CODE} -->`,
+      CODE.replace('<script', '<script-preview'),
+      '<script src="https://giscus.app/client.js" async></script>',
       '<script src="https://giscus.app/client.js" data-repo="a/b'
     ]) {
       expect(adapter.fill!(text), text).toBeNull();

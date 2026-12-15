@@ -216,8 +216,13 @@ describe.skipIf(!browserInstalled)('rows of fields and buttons share one height 
     expect(await mapping.inputValue()).toBe('pathname');
     expect(await warning.innerText()).toContain('slug');
     expect(await mapping.getAttribute('aria-describedby')).toContain(await warning.getAttribute('id'));
+    // The menu stays as the warning goes, with focus on it.
+    await mapping.focus();
     await mapping.selectOption('specific');
     expect(await warning.count()).toBe(0);
+    expect(
+      await mapping.evaluate((el) => el === (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement)
+    ).toBe(true);
   });
 
   it('draws a component’s property, choice, option and state buttons as tall as the names beside them', async () => {
