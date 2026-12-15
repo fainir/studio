@@ -115,6 +115,19 @@ const rankAfter = (a: number[], b: number[]) => {
 };
 
 /**
+ * The rival property that beats the edited rule where `trace` was read (Column sizes over the Columns count for All
+ * sizes, on a screen from tablet up), or undefined when nothing but the property itself does. Unsaid where the winner's
+ * layer also has Extra CSS for the same property under All sizes: the stylesheet repeats that after the winner, which
+ * the trace does not follow.
+ */
+export function rivalShown(trace: readonly ProvenanceEntry[], prop: string): string | undefined {
+  const loss = trace.find((e) => e.current)?.loss;
+  if (loss?.kind !== 'beaten' || !cssRivals(prop).includes(loss.by.prop)) return undefined;
+  const repeated = trace.some((e) => e.prop === 'customCss' && e.layer === loss.by.layer && e.scope === 'base' && !e.state);
+  return repeated ? undefined : loss.by.prop;
+}
+
+/**
  * Every stored rule that sets a style property on the element, or competes with it, in cascade order (the strongest
  * first), with the one the element shows marked and why each other takes no part or loses (#4605). The trace is read at
  * the edited size, or at the previewed one under All sizes and in a container width, in the edited state: a rule for
