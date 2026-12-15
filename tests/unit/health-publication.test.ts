@@ -149,7 +149,7 @@ describe('images the published website shows as empty placeholder boxes', () => 
     expect(found.length).toBeGreaterThan(0);
     expect(found.every((d) => d.severity === 'warning')).toBe(true);
     expect(found.map((d) => d.message)).toContain(
-      `${empty.pages[empty.site.homePageId].title}: Split hero shows an image with no picture chosen, so visitors see an empty placeholder box. Choose a picture for it, or remove it.`
+      `${empty.pages[empty.site.homePageId].title}: Split hero shows an image with no picture chosen, so visitors see an empty placeholder box. Choose a picture for it. It is part of the component’s design, so it can’t be removed on its own.`
     );
     // Each leads to its placement on the page.
     const hero = found.find((d) => d.message.includes('Split hero'))!;
@@ -258,10 +258,39 @@ describe('images the published website shows as empty placeholder boxes', () => 
     const found = of(t, 'IMAGE_UNFILLED');
     expect(found).toHaveLength(3);
     expect(found[0].message).toBe(
-      'Home: Team shown shows “Portrait” for “Hannah Wells” with no picture chosen, so visitors see an empty placeholder box. Choose a picture for it, or remove it.'
+      'Home: Team shown shows “Portrait” for “Hannah Wells” with no picture chosen, so visitors see an empty placeholder box. Choose a picture for it, or remove that person from the list.'
     );
     expect(new Set(found.map((d) => d.site)).size).toBe(3);
     void P;
+    // At the fewest the list may hold, no item can go: only a picture fills the box.
+    for (const limit of [{ min: 3 }, { required: true }]) {
+      const least = structuredClone(t);
+      Object.assign(least.components[shown].properties.people, limit);
+      const node = least.pages[home.id].nodes.n_team as InstanceNode;
+      if ('required' in limit) node.props.people = (node.props.people as unknown[]).slice(0, 1);
+      for (const d of of(least, 'IMAGE_UNFILLED'))
+        expect(d.message).toMatch(/Choose a picture for it\. It is part of the component’s design/);
+      expect(of(least, 'IMAGE_UNFILLED').length).toBeGreaterThan(0);
+    }
+  });
+
+  it('offer removing an image only where it is an element of its own (#6359)', () => {
+    const s = createStarterState('blank', 'Studio', true);
+    const owner: OwnerRef = { kind: 'page', id: s.site.homePageId };
+    const t = run(
+      s,
+      { type: 'node.insert', newNodeId: 'n_image', owner, parentId: null, primitive: 'image' },
+      { type: 'node.insert', newNodeId: 'n_hero', owner, parentId: null, componentId: 'hero.split' }
+    );
+    const advice = Object.fromEntries(
+      of(t, 'IMAGE_UNFILLED').map((d) => [d.nodeId, d.message.slice(d.message.indexOf('Choose a picture'))])
+    );
+    expect(advice).toEqual({
+      n_image: 'Choose a picture for it, or remove it.',
+      n_hero: 'Choose a picture for it. It is part of the component’s design, so it can’t be removed on its own.'
+    });
+    // The advice holds: the image of its own can be deleted.
+    expect(of(run(t, { type: 'node.remove', owner, nodeId: 'n_image' }), 'IMAGE_UNFILLED').map((d) => d.nodeId)).toEqual(['n_hero']);
   });
 });
 
