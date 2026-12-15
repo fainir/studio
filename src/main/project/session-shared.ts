@@ -81,10 +81,11 @@ export const PAGE_DOC = new RegExp(`^${DOC_DIR}/pages/([^/]+)\\.json$`);
 
 /**
  * The manifest's fields saved outside History: how the working copy opens for editing (Content mode, #2403), whether
- * its writer updates the live site (#3069), and the project's own name (#4144). A step is told apart from the manifest it left without them, and puts back
+ * its writer updates the live site (#3069), the project's own name (#4144), and the marks of the kit's entries (#6443),
+ * which only gain how an entry a step rewrote reads, for whichever version of the site is restored later. A step is told apart from the manifest it left without them, and puts back
  * a manifest that keeps them as they are now, so turning one on never stops an earlier rename being undone.
  */
-export const OUTSIDE_HISTORY = ['editingMode', 'publishPostsLive', 'workingCopyName'] as const;
+export const OUTSIDE_HISTORY = ['editingMode', 'publishPostsLive', 'workingCopyName', 'starterEntries'] as const;
 
 export const historyManifest = (text: string): Record<string, unknown> => {
   const m = JSON.parse(text) as Record<string, unknown>;
