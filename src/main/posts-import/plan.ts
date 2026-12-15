@@ -65,7 +65,14 @@ import {
   underArchiveFolder,
   type RouteOwner
 } from '@shared/collections';
-import { archivePathTail, archiveRoute, authorArchiveRoute, authorArchiveTail, collectionIndexRoutes } from '@shared/archives';
+import {
+  archivePathTail,
+  archiveRoute,
+  authorArchiveRoute,
+  authorArchiveTail,
+  collectionIndexRoutes,
+  redirectedAuthorSlugs
+} from '@shared/archives';
 import { archiveDatesOf, archiveSortOf } from '@shared/archive-sort';
 import { isScheduledEntry } from '@shared/generation-day';
 import { RECORD_CARD_FACTS, chosenCardFields, hasTerm, publishedEntries } from '@shared/entry-feed';
@@ -1075,6 +1082,7 @@ function plannedProfiles(
     users.set(id, u);
   }
   const taken: Record<string, AuthorProfile> = { ...directory };
+  const redirected = redirectedAuthorSlugs(state);
   const out: PlannedAuthor[] = [];
   for (const [id, u] of [...users].sort(([, a], [, b]) => Number(b.fresh) - Number(a.fresh))) {
     const imported: AuthorImport = { kind: 'wordpress', site, authorId: id };
@@ -1094,7 +1102,7 @@ function plannedProfiles(
         // Kept as written.
       }
       old = old.toLowerCase();
-      const slug = old && !validateSegment(old) && !authorWithSlug(taken, old) ? old : freeAuthorSlug(taken, name);
+      const slug = old && !validateSegment(old) && !authorWithSlug(taken, old) ? old : freeAuthorSlug(taken, name, redirected);
       taken[authorId] = { id: authorId, name, slug, retired: false };
       out.push({ authorId, name, slug, imported, create: true });
     }

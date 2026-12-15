@@ -33,7 +33,7 @@ import {
 } from './collections';
 import { hasTerm } from './entry-feed';
 import { archiveEntries, datedArchiveEntries } from './archive-sort';
-import { validateRoute, validateSegment } from './routes';
+import { addressKey, validateRoute, validateSegment } from './routes';
 import { entryAuthorIds, projectAuthors } from './authors';
 import { collectionLanguage } from './languages';
 import { builtInVisitorText, visitorTextFor, type VisitorText } from './visitor-text';
@@ -120,6 +120,26 @@ export function authorArchiveTail(prefix: string, route: string): { slug: string
   // A later page as the archive numbers one: from 2, written without leading zeros, and a number it can reach.
   const m = /^author\/([^/]+)\/(?:page\/([2-9]|[1-9]\d{1,8})\/)?$/.exec(route.slice(prefix.length).toLowerCase());
   return m && !validateSegment(m[1]) ? { slug: m[1], page: m[2] ? Number(m[2]) : 1 } : null;
+}
+
+/**
+ * The slugs a kept old address still names as an author's archive in one of the site's collections
+ * (`author/ana/`, or a later page of it): a link someone has to whoever had it. A new author given no address is
+ * never given one of these (freeAuthorSlug, #6513); one asked for by name is.
+ */
+export function redirectedAuthorSlugs(state: Pick<ProjectState, 'site' | 'collections'>): Set<string> {
+  const slugs = new Set<string>();
+  const prefixes = Object.values(state.collections).flatMap((c) =>
+    typeof c?.settings.route === 'string' ? [addressKey(c.settings.route)] : []
+  );
+  for (const r of state.site.redirects ?? []) {
+    if (typeof r?.from !== 'string') continue;
+    for (const prefix of prefixes) {
+      const at = authorArchiveTail(prefix, addressKey(r.from));
+      if (at) slugs.add(at.slug);
+    }
+  }
+  return slugs;
 }
 
 /**
