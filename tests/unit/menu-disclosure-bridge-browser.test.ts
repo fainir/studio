@@ -21,7 +21,7 @@ body{margin:0} nav a{display:block;height:24px} .so-header__sub{margin:0}
 </style></head><body>
 <header ${at('header')}><nav ${at('links')}><ul>
   <li class="so-header__group"><a href="/properties" ${at('parent')}>Properties</a>
-    <button type="button" class="so-header__sub-toggle" aria-expanded="false" aria-controls="sub-1" ${at('arrow')}>Show</button>
+    <button type="button" class="so-header__sub-toggle" aria-expanded="false" aria-controls="sub-1" ${at('arrow')}><span class="chevron" ${at('chevron')}>v</span></button>
     <ul id="sub-1" class="so-header__sub" hidden inert><li><a href="/rental-homes" ${at('child')}>Rental homes</a></li></ul>
   </li>
   <li class="so-header__group"><a href="/about" ${at('parent-2')}>About</a>
@@ -32,6 +32,8 @@ body{margin:0} nav a{display:block;height:24px} .so-header__sub{margin:0}
 <button type="button" aria-expanded="false" aria-controls="gone" ${at('orphan')}>Nothing to show</button>
 <button type="button" aria-expanded="false" aria-controls="by-class" ${at('class-arrow')}>Show more</button>
 <div id="by-class" class="so-state-off" style="display:none"><p ${at('in-class')}>More</p></div>
+<button type="button" role="tab" aria-selected="true" aria-expanded="true" aria-controls="specs" ${at('tab')}>Specs</button>
+<section id="specs" role="tabpanel" ${at('specs')}>Dimensions</section>
 <main><p ${at('body')}>Body</p></main>
 <script>
 window.siteRuns = 0;
@@ -112,14 +114,15 @@ describe.skipIf(!browserInstalled)('a header menu arrow in Edit (#6457)', () => 
   it('shows the links under the arrow, so one can be reached, and hides them again', async () => {
     expect(await visible('child')).toBe(false);
     const before = await selects();
-    await press('arrow');
+    // On the arrow's icon, as a press on the theme's chevron lands.
+    await press('chevron');
     await expect.poll(() => visible('child')).toBe(true);
     expect(await expanded('arrow')).toBe('true');
     expect(await list('sub-1')).toEqual({ hidden: false, inert: false });
     expect(await reachable('child')).toBe(true);
     // The press still selects what it landed on, and the site's own handler never heard it.
     await expect.poll(selects).toBe(before + 1);
-    expect(await lastSelected()).toBe('arrow');
+    expect(await lastSelected()).toBe('chevron');
     expect(await siteRuns()).toBe(0);
     // The other group stays as it was.
     expect(await visible('child-2')).toBe(false);
@@ -149,6 +152,32 @@ describe.skipIf(!browserInstalled)('a header menu arrow in Edit (#6457)', () => 
     expect(await expanded('arrow-2')).toBe('false');
     expect(await list('sub-2')).toEqual({ hidden: true, inert: true });
     expect(await siteRuns()).toBe(1);
+    // Back in Preview it stays closed, as the site may have closed it too meanwhile (a press elsewhere).
+    await post('mode', { mode: 'preview' });
+    await expect.poll(() => frame.evaluate(`document.documentElement.hasAttribute('data-so-editing')`)).toBe(false);
+    expect(await visible('child-2')).toBe(false);
+    expect(await expanded('arrow-2')).toBe('false');
+  });
+
+  it('leaves a list the site closed itself during Edit closed in Preview', async () => {
+    await press('arrow');
+    await expect.poll(() => visible('child')).toBe(true);
+    // The site's own code closes it (its handler for a press elsewhere), then the site opens and closes it once more.
+    await frame.evaluate(
+      `(() => { const b = ${q('arrow')}; b.setAttribute('aria-expanded', 'false'); const l = document.getElementById('sub-1'); l.hidden = true; l.inert = true; })()`
+    );
+    await post('mode', { mode: 'preview' });
+    await expect.poll(() => frame.evaluate(`document.documentElement.hasAttribute('data-so-editing')`)).toBe(false);
+    expect(await visible('child')).toBe(false);
+    expect(await expanded('arrow')).toBe('false');
+  });
+
+  it('leaves a tab and its panel as they are', async () => {
+    await press('tab');
+    await expect.poll(lastSelected).toBe('tab');
+    expect(await expanded('tab')).toBe('true');
+    expect(await visible('specs')).toBe(true);
+    expect(await siteRuns()).toBe(0);
   });
 
   it('puts the list back as the site had it in Preview, so the first press there opens it', async () => {
