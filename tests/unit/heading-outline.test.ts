@@ -25,7 +25,7 @@ import { themeUpdates } from '@engine/theme-updates';
 import { definitionHash } from '@shared/definition-hash';
 import { headingOutline, pageHeadings } from '@generator/checks';
 import { generateProject } from '@generator/index';
-import { headingLevelOps, headingTarget, levelField, pageOutline, selectionPlace, warningPreset } from '@shared/outline';
+import { headingLevelOps, headingTarget, headingWords, levelField, pageOutline, selectionPlace, warningPreset } from '@shared/outline';
 import { removeRendered, serverHtml } from './generated-site';
 import { destinationForDiagnostic } from '../../src/renderer/src/lib/destinations';
 import { diagnosticHandoff } from '@shared/seoHandoff';
@@ -2243,6 +2243,110 @@ describe('collection layouts (#2305)', () => {
     expect(outline.rows.map((r) => [r.heading.level, r.heading.field, r.heading.nodeId, !!r.title])).toEqual([[1, 'Title', title, true]]);
     expect(outline.review).toMatchObject({ missingTitle: false, extraTitles: false, skips: [] });
     expect(headingWarnings(s)).toEqual([]);
+  });
+
+  /** The team's entry layout made of placed sections alone, given the entry's fields. */
+  function placed(...sections: Array<{ componentId: string; props: Record<string, unknown> }>) {
+    const { s, layout } = team();
+    layout.rootIds = [];
+    layout.nodes = {};
+    const r = applyOperations(
+      s,
+      sections.map(({ componentId }) => ({ type: 'node.insert' as const, owner: template, componentId, props: {} }))
+    ).state;
+    const { rootIds: ids, nodes } = r.collections.team.settings.template!;
+    sections.forEach((x, i) => Object.assign((nodes[ids[i]] as InstanceNode).props, x.props));
+    return { s: r, ids, nodes };
+  }
+  const TITLE = { $entry: 'title' };
+  const listed = (s: ProjectState) => pageOutline(s, template).rows.map((r) => [r.heading.level, r.heading.text, r.heading.field]);
+
+  it('lists the entry title a placed section shows as its Heading 1, by its field (#6445)', () => {
+    const { s, ids } = placed({ componentId: 'intro.page', props: { heading: TITLE, headingLevel: 'h1' } });
+    const outline = pageOutline(s, template);
+    expect(listed(s)).toEqual([[1, '', 'Title']]);
+    expect(headingWords(outline.rows[0].heading)).toBe('Entry’s title');
+    expect(outline.rows[0].title).toBe(true);
+    expect(outline.review).toMatchObject({ missingTitle: false, extraTitles: false, skips: [] });
+    // Its level is the placement's choice, and selecting it selects the section's heading.
+    expect(outline.rows[0].heading).toMatchObject({ nodeId: ids[0], levelSource: { kind: 'prop', prop: 'headingLevel' } });
+    expect(headingTarget(s, outline.rows[0].heading)).toMatchObject({ owner: template, instancePath: [ids[0]], partId: 'heading' });
+    // An entry fills it in: neither a missing title nor an empty heading.
+    expect(validateState(s).filter((d) => /HEADING/.test(d.code))).toEqual([]);
+    // The issue's gallery, whose pictures the entry gives too.
+    const pictures = { $entry: 'field.pictures' };
+    expect(listed(placed({ componentId: 'media.gallery', props: { heading: TITLE, headingLevel: 'h1', images: pictures } }).s)).toEqual([
+      [1, '', 'Title']
+    ]);
+    // Without any entry to sample, it is listed all the same.
+    s.collections.team.entries = {};
+    expect(listed(s)).toEqual([[1, '', 'Title']]);
+  });
+
+  it('leaves out a placed section’s heading that has no words or is hidden (#6445)', () => {
+    const { s, ids, nodes } = placed({ componentId: 'intro.page', props: { heading: '', headingLevel: 'h1' } });
+    expect(listed(s)).toEqual([]);
+    expect(headingWarnings(s).map((d) => d.code)).toEqual(['HEADING_MISSING_H1']);
+    const intro = nodes[ids[0]] as InstanceNode;
+    intro.props.heading = TITLE as never;
+    expect(listed(s)).toEqual([[1, '', 'Title']]);
+    intro.overrides = { heading: { base: { hidden: true } } };
+    expect(listed(s)).toEqual([]);
+    expect(headingWarnings(s).map((d) => d.code)).toEqual(['HEADING_MISSING_H1']);
+  });
+
+  it('reads the entry’s fields given to a menu or schedule, whose code shows its heading, and one inside another design (#6445)', () => {
+    for (const componentId of ['pricing.menu', 'content.schedule']) {
+      const { s, ids, nodes } = placed({ componentId, props: { heading: { $entry: 'field.role' }, headingLevel: 'h1' } });
+      expect(listed(s)[0]).toEqual([1, '', 'Role']);
+      (nodes[ids[0]] as InstanceNode).overrides = { heading: { base: { hidden: true } } };
+      expect(listed(s).filter(([, , field]) => field)).toEqual([]);
+    }
+
+    const around = placed();
+    const inner = designOf(around.s, INTRO);
+    const outer = projectDef(around.s, 'test.around', { name: P.str('Name', '') }, [
+      { id: 'root', kind: 'element', tag: 'div', children: ['n_in'] } as GraphNode,
+      {
+        id: 'n_in',
+        kind: 'instance',
+        definitionId: inner.id,
+        props: { heading: { $prop: 'name' }, headingLevel: 'h1' }
+      } as unknown as GraphNode
+    ]);
+    around.nodes.n_out = { id: 'n_out', kind: 'instance', definitionId: outer.id, props: { name: TITLE } } as unknown as GraphNode;
+    around.ids.push('n_out');
+    expect(listed(around.s)).toEqual([[1, '', 'Title']]);
+    // Inside a frame that shows only with a picture, which an entry may lack, it is not known to show.
+    outer.properties.photo = P.image('Photo');
+    outer.tree!.nodes.root.when = { $prop: 'photo' };
+    (around.nodes.n_out as InstanceNode).props.photo = { $entry: 'featuredImage' } as never;
+    expect(listed(around.s)).toEqual([]);
+    // Inside one shown only without words the entry may lack, it may show; without the title, which each has, it never does.
+    outer.properties.photo = P.str('Summary', '');
+    delete outer.tree!.nodes.root.when;
+    outer.tree!.nodes.root.unless = { $prop: 'photo' };
+    (around.nodes.n_out as InstanceNode).props.photo = { $entry: 'excerpt' } as never;
+    expect(listed(around.s)).toEqual([[1, '', 'Title']]);
+    (around.nodes.n_out as InstanceNode).props.photo = TITLE as never;
+    expect(listed(around.s)).toEqual([]);
+  });
+
+  it('judges no level across the entry’s own text given to a placed section (#6445)', () => {
+    const { s, ids, nodes } = placed({ componentId: 'intro.page', props: { heading: TITLE, headingLevel: 'h1' } });
+    const text = designOf(s, TEXT);
+    nodes.n_text = {
+      id: 'n_text',
+      kind: 'instance',
+      definitionId: text.id,
+      props: { heading: '', body: { $entry: 'body' } }
+    } as unknown as GraphNode;
+    nodes.n_after = heading('n_after', 'h3', 'More from the team');
+    ids.push('n_text', 'n_after');
+    expect(headingWarnings(s)).toEqual([]);
+    // With words of its own there, the step is judged.
+    (nodes.n_text as InstanceNode).props.body = [{ type: 'p', spans: [{ text: 'Words' }] }] as never;
+    expect(headingWarnings(s).map((d) => [d.code, d.nodeId])).toEqual([['HEADING_LEVEL_SKIP', 'n_after']]);
   });
 
   it('warns when an entry layout has no Heading 1, two of them, or skips a level, and leads to the heading', () => {

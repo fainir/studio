@@ -157,7 +157,7 @@ export function layoutHeadings(state: ProjectState, owner: OwnerRef, tree: NodeT
   // A heading bound to the entry (its title, say) has its words only once an entry fills it in, so it is never empty here.
   const bound = (h: OutlineHeading) => {
     const n = Object.hasOwn(tree.nodes, h.nodeId) ? tree.nodes[h.nodeId] : undefined;
-    return !h.text && n?.kind === 'text' && isBindingRef(n.text);
+    return !h.text && (!!h.field || (n?.kind === 'text' && isBindingRef(n.text)));
   };
   return headingsIn(state, [[owner, tree]]).outline.filter((h) => !bound(h));
 }
@@ -383,6 +383,8 @@ function headingsIn(
       // Every first-party theme's sections that render exactly as a release ships them, through the designs their
       // release's outline makes for their markup, as the Markdown copies read them (#6331). Other code stays unread.
       outline: (def) => bundledOutline(state, def),
+      // A collection's layout shows each entry's values in the sections it places: a heading given the entry's title.
+      entryValues: owner.kind === 'template' || owner.kind === 'archive',
       // In the design read for a shipped section (not a stored definition): a part hidden at every size, by itself, a
       // part around it or its placement's styles for those parts, and a tab's panel other than the one open at first.
       prune: (n, scope, _reportId, def) => {
@@ -449,7 +451,6 @@ function headingsIn(
         const known = !inDef || (!!where.direct && !!def && plainPath(def, n.id));
         if (n.rich) {
           const v = evaluate(n.text, scope);
-          if (isEntryBinding(n.text) && !Array.isArray(v) && typeof v !== 'string') breaks.push(out.length);
           // A section's code is handed its rich text as paragraphs unless the field asks for blocks: no subheading renders.
           const b = n.text;
           const flat =
@@ -465,6 +466,8 @@ function headingsIn(
                 : undefined
             );
           if (flat) return;
+          // An entry's own text, shown here or given to the section showing it.
+          if (isEntryBinding(v) || (isEntryBinding(n.text) && !Array.isArray(v) && typeof v !== 'string')) breaks.push(out.length);
           const blocks = Array.isArray(v) || typeof v === 'string' ? toRichText(v) : [];
           const store = richTextStore(state, tree, n, scope, reportId, inDef, blocks);
           blocks.forEach((block, i) => {
@@ -497,7 +500,9 @@ function headingsIn(
         const heading: OutlineHeading = { level, text: headingText(n, scope), ...where };
         // Its section placed here: the section's Heading level, in the Inspector, is what changes it.
         if (where.direct && itemHeadingTag(n, scope.props)) heading.levelFromSection = true;
-        if (!heading.text && isEntryBinding(n.text)) heading.field = n.text.$entry;
+        // An entry's field, shown here or given to the section showing it.
+        const from = isEntryBinding(n.text) ? n.text : evaluate(n.text, scope);
+        if (!heading.text && isEntryBinding(from)) heading.field = from.$entry;
         if (!inDef) {
           if (!isBinding(n.tag)) Object.assign(heading, { levelSource: { kind: 'node' }, levels: [1, 2, 3, 4, 5, 6] });
         } else {
@@ -539,15 +544,27 @@ function headingsIn(
         };
         if (!which && !isMenuSection(def) && !isScheduleSection(def)) unread();
         const heading = (text: unknown, level: number, extra: Partial<OutlineHeading> = {}) => {
-          if (!level || typeof text !== 'string' || !text.trim()) return;
+          const field = isEntryBinding(text) ? text.$entry : undefined;
+          const words = typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : '';
+          if (!level || (!words && !field)) return;
           // Placed on the page, its heading part as the placement shows it, also where the outline selects the placement.
           const part = extra.partId ?? (!inDef && def.parts && Object.hasOwn(def.parts, 'heading') ? 'heading' : undefined);
           add(
-            { level, text: text.replace(/\s+/g, ' ').trim(), owner, nodeId: reportId, ...(inDef ? { direct: false } : {}), ...extra },
+            {
+              level,
+              text: words,
+              owner,
+              nodeId: reportId,
+              ...(inDef ? { direct: false } : {}),
+              ...(field ? { field } : {}),
+              ...extra
+            },
             scope,
             inDef || !part ? undefined : [part]
           );
         };
+        // The Menu's and the Schedule's own heading: the entry's field it is given, or its words.
+        const given = (text: string) => (isEntryBinding(props.heading) && !codePartsHidden(def, n, ['heading']) ? props.heading : text);
         // The footer's column headings: each column of links that has some, then the contact details', each shown with
         // its words. Its one-row layout hides them all at every size.
         if (which === 'shell.footer') {
@@ -563,7 +580,7 @@ function headingsIn(
           const menu = menuSection(def, props, n);
           const at = (partId: string) => (inDef ? {} : { direct: true, partId });
           heading(
-            menu.heading,
+            given(menu.heading),
             levelOf(props.headingLevel),
             inDef ? {} : { ...at('heading'), levelSource: { kind: 'prop', prop: 'headingLevel' }, levels: [1, 2, 3, 4, 5, 6] }
           );
@@ -577,7 +594,7 @@ function headingsIn(
           const schedule = scheduleSection(def, props, n);
           const at = (partId: string) => (inDef ? {} : { direct: true, partId });
           heading(
-            schedule.heading,
+            given(schedule.heading),
             levelOf(props.headingLevel),
             inDef ? {} : { ...at('heading'), levelSource: { kind: 'prop', prop: 'headingLevel' }, levels: [1, 2, 3, 4, 5, 6] }
           );

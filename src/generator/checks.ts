@@ -342,6 +342,12 @@ export interface Visit {
    * list whose link fails it are left out where the list is filled, before any design hands the list on.
    */
   listed?: (link: unknown) => boolean;
+  /**
+   * Walk a collection's layout as filled in by an entry: words a placement binds to an entry's field are that binding,
+   * which shows as any words do, so the text given them renders and names its field. Without it they are empty, and
+   * what shows only with them is left out.
+   */
+  entryValues?: boolean;
 }
 
 /** Where the walk is: the tree being read and, inside a component, the placement that put it there. */
@@ -491,6 +497,12 @@ export function effectiveProps(
  * report against the page node (the outermost instance for anything inside a component).
  */
 
+/**
+ * Whether a property holds words, plain or rich, which an entry's field fills in. Any other (a picture, a list, a
+ * yes/no choice) may have nothing in some entries, and what shows only with one is not known to show.
+ */
+const holdsWords = (schema: PropSchema | undefined) => schema?.type === 'string' || schema?.type === 'richtext';
+
 /** Whether a property is a computed list (a list of posts). */
 const isFeed = (schema: PropSchema | undefined) => schema?.type === 'list' && !!schema.feed;
 
@@ -510,6 +522,11 @@ function lets(c: Condition, negate: boolean, scope: Scope, state: ProjectState):
     const only = isComparison(c) ? (!negate && 'eq' in c ? c.eq : negate && 'ne' in c ? c.ne : undefined) : undefined;
     const gate = only === undefined ? undefined : scope.gates?.get(ref.$state)?.find((g) => g.value === only)?.gate;
     return !gate || holds(gate, scope, state);
+  }
+  // What shows only without an entry's field (Visit.entryValues) may show: an entry may leave any but its title empty.
+  if (negate && !isComparison(c)) {
+    const v = evaluate(ref, scope);
+    if (isEntryBinding(v) && v.$entry !== 'title') return true;
   }
   return holds(c, scope, state) !== negate;
 }
@@ -726,6 +743,9 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
         if (!def || frame.defs.has(def.id)) break;
         // Designs placed from a page get that page's rows handed down (`so_pages`), as the generator writes them.
         const props = effectiveProps(state, def, n, frame.scope, entry, visit.listed, archive, frame.def ? undefined : frame.tree);
+        if (visit.entryValues && !frame.def)
+          for (const [k, v] of Object.entries(n.props))
+            if (isEntryBinding(v) && Object.hasOwn(props, k) && props[k] === undefined && holdsWords(def.properties[k])) props[k] = v;
         if (def.kind === 'managed' && def.tree) {
           const trail = `${frame.scope.trail ?? ''}/${n.id}${frame.scope.item ? `[${String(frame.scope.item.id ?? '')}]` : ''}`;
           // A component inside a design reads the placement's own fields only through the bindings it is given.
