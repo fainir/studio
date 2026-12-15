@@ -264,21 +264,21 @@ function apacheRule(mount: string, r: Rule): string | null {
  * own (#6496): mod_alias can only add the visitor's query after the section, where the browser drops it, so its rule
  * gives an empty one instead and the referral is lost. mod_rewrite answers first and puts the visitor's query ahead of
  * the section, as the redirect page and the Node.js server do; the `RedirectMatch` stays for a server without it. The
- * old address is matched as `RedirectMatch` matches it (REQUEST_URI is the decoded path), and where it leads is written
- * escaped and kept so (NE, which also keeps the # from becoming %23), with `%`, `$` and `\` escaped since mod_rewrite
- * reads them in its substitution. A visitor's query holding an escaped ? (%3F) is left to the `RedirectMatch`, since
- * Apache 2.4.60 to 2.4.62 refuse such a request with HTTP 403 when a rewrite gives a query; the old address itself can't
- * hold one (apachePath). Null for every other rule, for one Apache can't have (apacheRule), and for a section ending
- * in `&`, which mod_rewrite would drop as the end of the query.
+ * old address is matched as `RedirectMatch` matches it (REQUEST_URI is the decoded path), and where it leads is kept as
+ * written (NE, which also keeps the # from becoming %23), with `$` and `\` escaped since mod_rewrite reads them in its
+ * substitution. A destination holding an escape (a non-ASCII path, say) is left to the `RedirectMatch`, since
+ * OpenLiteSpeed decodes one there and would send it unescaped. So is a request holding an escaped ? (%3F) anywhere,
+ * which Apache 2.4.60 to 2.4.62 refuse with HTTP 403 when a rewrite gives a query. Null for every other rule, for one
+ * Apache can't have (apacheRule), and for a section ending in `&`, which mod_rewrite would drop as the end of the query.
  */
 function apacheSectionRewrite(mount: string, r: Rule): string[] | null {
   if (isExternalRedirect(r.to) || apacheRule(mount, r) === null) return null;
   const url = new URL(destinationOf(mount, r), 'https://site.invalid');
-  if (url.search || !url.hash || url.hash.endsWith('&')) return null;
-  const literal = (text: string) => text.replace(/[\\%$]/g, '\\$&');
+  if (url.search || !url.hash || url.hash.endsWith('&') || (url.pathname + url.hash).includes('%')) return null;
+  const literal = (text: string) => text.replace(/[\\$]/g, '\\$&');
   return [
     `RewriteCond %{REQUEST_URI} "${apacheSource(mount, r)}"`,
-    'RewriteCond %{QUERY_STRING} "!%3f" [NC]',
+    'RewriteCond %{THE_REQUEST} "!%3f" [NC]',
     `RewriteRule ^ "${literal(url.pathname)}?%{QUERY_STRING}${literal(url.hash)}" [R=${r.status},NE,L]`
   ];
 }

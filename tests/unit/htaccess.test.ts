@@ -200,7 +200,9 @@ describe('.htaccess for Apache and LiteSpeed', () => {
         { from: '/catalogue/', to: 'https://shop.example.com/#print' },
         { from: '/team/', to: '/about/' },
         // mod_rewrite would drop a section's final & as the end of the query.
-        { from: '/ampersand/', to: '/contact/#a&' }
+        { from: '/ampersand/', to: '/contact/#a&' },
+        // OpenLiteSpeed would send an escape in the destination decoded.
+        { from: '/news/', to: '/contact/#a%20b' }
       ]),
       { type: 'site.update', baseUrl: 'https://example.com/studio.v2' }
     );
@@ -210,22 +212,19 @@ describe('.htaccess for Apache and LiteSpeed', () => {
       [
         '<IfModule mod_rewrite.c>',
         '  RewriteCond %{REQUEST_URI} "^/studio[.]v2/guide/?$"',
-        '  RewriteCond %{QUERY_STRING} "!%3f" [NC]',
+        '  RewriteCond %{THE_REQUEST} "!%3f" [NC]',
         '  RewriteRule ^ "/studio.v2/contact/?%{QUERY_STRING}#visits" [R=301,NE,L]',
         '  RewriteCond %{REQUEST_URI} "^/studio[.]v2/rates[.]pdf$"',
-        '  RewriteCond %{QUERY_STRING} "!%3f" [NC]',
+        '  RewriteCond %{THE_REQUEST} "!%3f" [NC]',
         '  RewriteRule ^ "/studio.v2/about/?%{QUERY_STRING}#visits" [R=302,NE,L]',
-        // Written escaped and kept so (NE), with what mod_rewrite reads in its substitution escaped.
-        '  RewriteCond %{REQUEST_URI} "^/studio[.]v2/kiln/?$"',
-        '  RewriteCond %{QUERY_STRING} "!%3f" [NC]',
-        '  RewriteRule ^ "/studio.v2/\\%E3\\%81\\%8A\\%E7\\%9F\\%A5\\%E3\\%82\\%89\\%E3\\%81\\%9B/?%{QUERY_STRING}#a\\%20x\\%25" [R=301,NE,L]',
         '</IfModule>'
       ].join('\n')
     );
     // Ahead of the RedirectMatch rules, which mod_alias answers only when mod_rewrite hasn't: on a server without it.
     expect(text.indexOf('RewriteCond')).toBeLessThan(text.indexOf('RedirectMatch'));
     expect(text).toContain('  RedirectMatch 301 "^/studio[.]v2/guide/?$" "/studio.v2/contact/?#visits"\n');
-    expect(text.match(/RewriteRule \^ .*/g)).toHaveLength(3);
+    expect(text.match(/RewriteRule \^ .*/g)).toHaveLength(2);
+    expect(text).toContain('  RedirectMatch 301 "^/studio[.]v2/kiln/?$" "/studio.v2/お知らせ/?#a%20x%25"\n');
     // A site that keeps no such redirect gets no such block.
     expect(generateHtaccess(site())).not.toContain('RewriteCond');
   });
