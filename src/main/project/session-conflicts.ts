@@ -1590,8 +1590,10 @@ export async function recoverJournal(
   // of the AI run it belongs to (if any), durably: rolling the run back then reports the deletion rather than
   // bringing the definition back, however many times recovery is interrupted.
   const deletedOutside: string[] = [];
+  // Only a save that deletes a code file too has anything to record, so only then is a definition's version read.
+  const deletesSource = journal.deletes.some((x) => CUSTOM_SOURCE_RE.test(x.path));
   for (const d of journal.deletes) {
-    if (!COMPONENT_DOC_RE.test(d.path) || (await onDisk(d.path)) !== null) continue;
+    if (!deletesSource || !COMPONENT_DOC_RE.test(d.path) || (await onDisk(d.path)) !== null) continue;
     const source = await session
       .sourcePathOf(d.before)
       .catch((e: unknown) => Promise.reject(strict ? e : new Error(SAVE_UNREAD, { cause: e })));
@@ -1967,12 +1969,12 @@ export async function recoverInterruptedRun(
     // holding for the user is not evidence of that: the save that held it may have removed the definition.
     // An interrupted save of the run that went on to delete the source records what it found in the marker.
     // Named by the version from before the run, already read: a source that is there but cannot be read just now is
-    // there all the same, so the definition is never brought back beside it (#6409).
+    // there all the same, so the definition is never brought back beside it (#6409). A Retry stops for it instead.
     const source = h === null && COMPONENT_DOC_RE.test(path) ? sourcePathIn(before) : null;
     const there = (p: string) =>
       session.diskPresent(p).then(
         (t) => t !== null,
-        (e: NodeJS.ErrnoException) => !isMissing(e) && e?.code !== 'EISDIR'
+        (e: NodeJS.ErrnoException) => (isMissing(e) || e?.code === 'EISDIR' ? false : strict ? Promise.reject(e) : true)
       );
     const deletedOutside =
       (Array.isArray(run.deletedOutside) && run.deletedOutside.includes(path)) ||

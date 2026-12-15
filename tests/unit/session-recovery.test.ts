@@ -615,9 +615,20 @@ describe('an interrupted creation whose file cannot be read as the project opens
     // A save deleting a code component, whose definition is already gone: what its stored version names decides
     // whether the deletion was made outside the app.
     const defPath = 'siteorigin/components/cmp_gone/component.json';
-    const def = toJson({ id: 'cmp_gone', kind: 'code', sourcePath: 'src/lib/siteorigin/custom/Gone.svelte' });
+    const sourcePath = 'src/lib/siteorigin/custom/Gone.svelte';
+    const def = toJson({ id: 'cmp_gone', kind: 'code', sourcePath });
+    const source = '<p>Gone</p>\n';
     writeFileSync(join(dir, '.siteorigin/history/blobs', `${sha(def)}.json`), def);
-    const journal = JSON.stringify({ schemaVersion: SCHEMA_VERSION, writes: [], deletes: [{ path: defPath, before: sha(def) }] });
+    mkdirSync(join(dir, 'src/lib/siteorigin/custom'), { recursive: true });
+    writeFileSync(join(dir, sourcePath), source);
+    const journal = JSON.stringify({
+      schemaVersion: SCHEMA_VERSION,
+      writes: [],
+      deletes: [
+        { path: sourcePath, before: sha(source) },
+        { path: defPath, before: sha(def) }
+      ]
+    });
     writeFileSync(join(dir, '.siteorigin/journal.json'), journal);
     const failed = failReadOnce(dir, `.siteorigin/history/blobs/${sha(def)}.json`, 'EIO');
     await expect(reopen(dir)).rejects.toThrow(/could not be read just now/);
