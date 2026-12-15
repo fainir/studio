@@ -2051,6 +2051,55 @@ export function chromeCodeText(
 }
 
 /**
+ * The marked text a press of the pointer on the page landed on as it selected the code placement (or part) around it
+ * (#6360): a click on a later card's words that selects the whole section has Edit text begin on those words, as a
+ * double-click there would, and not on the section's heading. Held, with the selection the press made, until the
+ * selection changes or the next press on the page: a section selected any other way (Layers, say) still begins on its
+ * heading (#4948).
+ */
+let textHit: { key: string; desc: BridgeDesc & { bind: string }; release: () => void } | null = null;
+
+/**
+ * Hold `desc`, the marked text a press on the page landed on, for the selection it made (see textHit); null, or text
+ * no code placement marked, lets go. Let go of too when the same section is picked again elsewhere (in Layers, say),
+ * which shows it with a selection of its own: showing the one there is again (at another width) keeps it.
+ */
+export function holdTextHit(desc: BridgeDesc | null): void {
+  textHit?.release();
+  textHit = null;
+  const sel = getState().selection;
+  if (!desc || typeof desc.bind !== 'string' || !desc.bind || !sel) return;
+  const key = refKey(sel);
+  const held = {
+    key,
+    desc: { ctx: desc.ctx, node: desc.node, items: desc.items, bind: desc.bind },
+    release: () => unsubscribe()
+  };
+  const unsubscribe = useStore.subscribe((s, prev) => {
+    const again = s.showSelection !== prev.showSelection && s.selection !== prev.selection;
+    if (textHit === held && (again || !s.selection || refKey(s.selection) !== key)) {
+      unsubscribe();
+      textHit = null;
+    }
+  });
+  textHit = held;
+}
+
+/**
+ * The marked text a press on the page landed on as it selected `ref` (see textHit), while `ref` is still the selection
+ * and those words can be typed over on the canvas now: what Edit text begins on, before the selection's first text.
+ */
+export function heldCodeText(ref: ElementRef | null): { desc: BridgeDesc; code: CodeTextTarget } | null {
+  const s = getState();
+  if (!textHit || !ref || !s.snapshot || s.definitionMode || !s.selection) return null;
+  if (refKey(ref) !== textHit.key || refKey(s.selection) !== textHit.key) return null;
+  const code = codeTextTarget(s.snapshot.state, textHit.desc);
+  // Words of another placement, in a slot of the one selected, are not the selection's own.
+  if (!canInlineEditCode(code) || code.nodeId !== (ref.instancePath[0] ?? ref.nodeId)) return null;
+  return { desc: textHit.desc, code };
+}
+
+/**
  * Text and button labels can be edited on the canvas when they are the page's own, or a placement's content. A live
  * session's copy editor edits only the words of a page's own text elements there (#1318), and none while editing is
  * paused.

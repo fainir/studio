@@ -219,6 +219,7 @@ import {
   canInlineEditCode,
   canvasTextMultiline,
   chromeCodeText,
+  heldCodeText,
   dropAsset,
   dropAssetAt,
   insertHere,
@@ -2096,14 +2097,23 @@ export function Canvas() {
       const marked = chromeTextFor(ref, selTextsAt.current);
       if (!marked || !desc) return;
       frameRef.current?.focus();
-      beginTextEdit(ref, marked.desc, undefined, marked.code, desc);
+      // Words pressed that the page cannot type over where they show (an SVG's, say) leave the selection's first text.
+      const first = () => {
+        const next = sameRef(getState().selection, ref) ? chromeTextFor(ref, selTextsAt.current, false) : null;
+        if (next) beginTextEdit(ref, next.desc, undefined, next.code, desc);
+      };
+      beginTextEdit(ref, marked.desc, undefined, marked.code, desc, undefined, marked.held ? { fallback: first } : undefined);
     }, 60);
   }
   /** The marked text Edit text begins on for `ref` (see chromeCodeText), from the page's report `at` for the selection
    *  it measured: none from a report measured for anything else. */
-  function chromeTextFor(ref: ElementRef | null, at = selTexts) {
+  function chromeTextFor(ref: ElementRef | null, at = selTexts, pressed = true) {
+    // The words a press on the page landed on as it made this selection come first (#6360).
+    const held = pressed ? heldCodeText(ref) : null;
+    if (held) return { ...held, held: true };
     if (!ref || !at.texts.length || JSON.stringify(descFor(ref) ?? null) !== at.desc) return null;
-    return chromeCodeText(at.texts);
+    const first = chromeCodeText(at.texts);
+    return first && { ...first, held: false };
   }
   /** Whether Edit text, from the chip or the menu, has text to begin on for `ref`. */
   const canEditTextFromChrome = (ref: ElementRef) => (canInlineEdit(ref) && !!descFor(ref)) || !!chromeTextFor(ref);

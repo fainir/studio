@@ -321,6 +321,35 @@ describe.skipIf(!browserInstalled)('marked text of a code component in the previ
       );
     }
   });
+  it('begins Edit text on a later item a press selected its section from, which the selection does not report (#6360)', async () => {
+    await frame.evaluate(
+      `['a', 'b'].forEach((id, i) => document.getElementById('t' + (i + 1)).setAttribute('data-so-text', 'features.title#' + id))`
+    );
+    const section = { ctx: 'page:p', node: 'svc', items: '' };
+    try {
+      await post('track', { selected: section, hovered: null });
+      // The section reports its heading and the list's first item only.
+      const binds = async () => ((await lastOf('rects'))?.selectedTexts as { bind: string }[] | undefined)?.map((t) => t.bind) ?? [];
+      await expect.poll(binds).toContain('features.title#a');
+      expect(await binds()).not.toContain('features.title#b');
+      // Edit text on the item pressed: that item's words, not the heading's or the first item's.
+      await post('beginTextEdit', { desc: desc('features.title#b'), editId: 'i1', rich: false, within: section });
+      await expect.poll(() => editable('t2')).toBe('plaintext-only');
+      expect(await editable('t1')).toBeNull();
+      expect(await editable('h')).toBeNull();
+      await page.keyboard.press('Escape');
+      await expect.poll(() => editable('t2')).toBeNull();
+      // Hidden at this width, it begins no edit out of sight: the editor is told, and begins on the section's first text.
+      await frame.evaluate(`document.getElementById('t2').style.display = 'none'`);
+      await post('beginTextEdit', { desc: desc('features.title#b'), editId: 'i2', rich: false, within: section });
+      await expect.poll(async () => (await lastOf('textCancel'))?.editId).toBe('i2');
+      expect(await editable('t2')).toBeNull();
+    } finally {
+      await frame.evaluate(`document.getElementById('t2').style.removeProperty('display')`);
+      await post('track', { selected: null, hovered: null });
+    }
+  });
+
   it('names a point asked about as a pick as a click there names it, with which copy it is and the word under it (#5506)', async () => {
     const b = await boxOf('dup2');
     const x = b.x + 4;
