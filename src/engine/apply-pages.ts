@@ -532,11 +532,16 @@ export function shellLocalize(state: ProjectState, op: Op<'shell.localize'>, ids
   if (shellLanguages(tree).includes(language)) fail(`The ${what} already has a version of its own for ${name}. Edit that one.`);
   const shown = shownShellRoots(tree, language, siteLanguage(state.site));
   if (!shown.length) fail(`The ${what} has nothing for ${name} pages to show yet.`);
+  const named = op.newNodeIds;
+  if (named && (named.length !== shown.length || new Set(named).size !== named.length))
+    fail(`The ${what}’s copy for ${name} takes ${shown.length} different node IDs, one for each part of it.`);
+  const taken = named?.find((id) => Object.hasOwn(tree.nodes, id));
+  if (taken) fail(`Node "${taken}" already exists.`);
   const groups = new Map<string, string>();
   // Each node copied, by the ID it was copied from: the editor selects the copy of what was selected.
   const copies = new Map<string, string>();
-  const nodeIds = shown.map((id) => {
-    const copy = copySubtree(tree, tree, id, state, groups, true, copies);
+  const nodeIds = shown.map((id, i) => {
+    const copy = copySubtree(tree, tree, id, state, groups, true, copies, named?.[i]);
     tree.nodes[copy].language = language;
     return copy;
   });

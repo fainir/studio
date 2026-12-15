@@ -176,20 +176,33 @@ export interface PostImportPreviewPage {
 /**
  * What a WordPress menu would make of the shared header's or footer's menu (#3706): how many links it puts there, how
  * many of them a menu that holds fewer levels shows a level up (`flattened`), how many labels are shortened to fit,
- * and for the header whether it stops following the Pages order (`ownOrder`); or why it can't go there.
+ * and for the header whether it stops following the Pages order (`ownOrder`); or why it can't go there. `creates`: the
+ * language has no version of the part yet, so the import makes one, a copy of the one its pages show, with these links
+ * (#6312).
  */
-export type PostImportMenuPart = { links: number; flattened?: number; shortened?: number; ownOrder?: true } | { refused: string };
+export type PostImportMenuPart =
+  { links: number; flattened?: number; shortened?: number; ownOrder?: true; creates?: true } | { refused: string };
+
+/** What putting a WordPress menu in one language's own header or footer does (#6312), shown on its pages alone. */
+export interface PostImportMenuLanguage {
+  language: string;
+  header: PostImportMenuPart;
+  footer: PostImportMenuPart;
+}
 
 /**
  * A WordPress navigation menu an import can bring (#3706): its name, the theme locations it filled (a database dump
  * says; an export never does), the part of the site those suggest, its links in order with their depth in it, and each
- * left out with why. `header` and `footer` say what replacing that menu with it does.
+ * left out with why. `header` and `footer` say what replacing that menu with it does, in every language without its own
+ * version of that part; `languages`, in each other language the site has after the import (#6312).
  */
 export interface PostImportMenu {
   id: string;
   name: string;
   locations: string[];
   suggested?: 'header' | 'footer';
+  /** The one of `languages` most of the posts and pages it links to are in (#6312): the one to offer it for first. */
+  language?: string;
   /**
    * Each link, with `to` where one that stays goes on the website (#6220): a page's or entry's route, or its address.
    * `absentType`: one left out because it went to an item of that post type, which the export has none of (#6203).
@@ -197,6 +210,7 @@ export interface PostImportMenu {
   items: Array<{ label: string; depth: number; newTab?: true; left?: string; to?: string; absentType?: string }>;
   header: PostImportMenuPart;
   footer: PostImportMenuPart;
+  languages?: PostImportMenuLanguage[];
   /**
    * Its links to pages of the old site's WooCommerce shop (#6177), which are left out unless the author keeps them going
    * to the shop (PostImportChoices.menus.store): each one's label and address there, and the menu as it is with them kept.
@@ -206,6 +220,7 @@ export interface PostImportMenu {
     items: PostImportMenu['items'];
     header: PostImportMenuPart;
     footer: PostImportMenuPart;
+    languages?: PostImportMenuLanguage[];
   };
 }
 
@@ -740,8 +755,16 @@ export type PostImportExisting = 'skip' | 'update';
 export interface PostImportChoices {
   settings?: PostImportSettingKey[];
   content?: boolean;
-  /** The menus chosen for the header and footer, and those whose links to the old site's shop are kept going there (#6177). */
-  menus?: { header?: string; footer?: string; store?: string[] };
+  /**
+   * The menus chosen for the header and footer, those chosen for one language's own (`languages`, #6312), and those whose
+   * links to the old site's shop are kept going there (#6177).
+   */
+  menus?: {
+    header?: string;
+    footer?: string;
+    languages?: Array<{ language: string; header?: string; footer?: string }>;
+    store?: string[];
+  };
   /** Whether a plain website's declared colors and fonts (PostImportPreview.brandTokens) are applied to the site's styles with the import (#5513). */
   brandTokens?: boolean;
   /**
@@ -932,8 +955,8 @@ export interface PostImportResult {
   readerComments?: PostImportThread[];
   /** How many old addresses the import kept working as redirects in Site settings (#3779). */
   redirects?: number;
-  /** The WordPress menus put in place of the header's and footer's own links (#3706), by name. */
-  menus?: PostImportChoices['menus'];
+  /** The WordPress menus put in place of the header's and footer's own links (#3706), each language's own too (#6312), by name. */
+  menus?: Omit<NonNullable<PostImportChoices['menus']>, 'store'>;
   /** Whether the new blog's link joined the header menu; absent when none was asked for. */
   addedToNavigation?: boolean;
   /** Whether it joined the footer's links (#1882); absent when none was asked for. */

@@ -215,7 +215,14 @@ const noteDraft = shape({
 const postImportChoices = shape({
   settings: opt(strings),
   content: opt(bool),
-  menus: opt(shape({ header: opt(str), footer: opt(str), store: opt(strings) })),
+  menus: opt(
+    shape({
+      header: opt(str),
+      footer: opt(str),
+      languages: opt(arrayOf(shape({ language: str, header: opt(str), footer: opt(str) }))),
+      store: opt(strings)
+    })
+  ),
   brandTokens: opt(bool),
   translations: opt(bool),
   keepPosts: opt(strings),

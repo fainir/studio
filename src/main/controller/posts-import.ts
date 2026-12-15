@@ -73,7 +73,8 @@ import {
   type PostImportPlan
 } from '../posts-import/plan';
 import type { FieldKindChoice } from '../posts-import/custom-fields';
-import { menuOperations, type MenuOffer } from '../posts-import/menus';
+import { shellMenu } from '@engine/tree';
+import { menuOperations, type MenuOffer, type MenuPart, type MenuRows } from '../posts-import/menus';
 import { oldAddressesOf, redirectionOffers, redirectionRows, type RedirectionOffer } from '../posts-import/redirections';
 import { starterContent, starterContentAfter, type StarterContent, type StarterContentOptions } from '../posts-import/starter-content';
 import { offeredDownloads, pageDifferences, postImportPreview, updateSummary } from '../posts-import/preview';
@@ -2073,21 +2074,31 @@ export class PostsImport {
       if (plan.problems.length) return { ok: false, message: plan.problems[0] };
     }
     // The menus chosen for the header and footer, as the review offered them for this way of importing: one menu for
-    // each part, and only where it could go.
-    const chosen: Partial<Record<'header' | 'footer', { nodeId: string; links: Array<Record<string, unknown>> }>> = {};
-    const chosenNames: MenuChoice = {};
-    for (const part of ['header', 'footer'] as const) {
-      const id = menuChoice[part];
-      if (id === undefined) continue;
-      const offer = offers.find((m) => m.preview.id === id);
-      // Its links to the old site's shop kept going there (#6177), when the author chose so and it has any.
-      const rows = (offer?.storeRows && menuChoice.store?.includes(id) ? offer.storeRows : offer?.rows)?.[part];
-      if (!offer || !rows)
-        return { ok: false, message: `That menu can’t go in the ${part}, so nothing was imported. Choose Import… again.` };
-      chosen[part] = rows;
-      chosenNames[part] = offer.preview.name;
+    // each part, and one for each language's own (#6312), and only where it could go.
+    const chosen: Array<{ part: MenuPart; rows: MenuRows }> = [];
+    const chosenNames: NonNullable<PostImportResult['menus']> = {};
+    const languageMenus = menuChoice.languages ?? [];
+    if (new Set(languageMenus.map((l) => l.language)).size !== languageMenus.length)
+      return { ok: false, message: 'A language can have one menu in each part, so nothing was imported. Choose Import… again.' };
+    for (const { language, ...parts } of [{ ...menuChoice, language: undefined }, ...languageMenus]) {
+      const names: { header?: string; footer?: string } = {};
+      for (const part of ['header', 'footer'] as const) {
+        const id = parts[part];
+        if (id === undefined) continue;
+        const offer = offers.find((m) => m.preview.id === id);
+        // Its links to the old site's shop kept going there (#6177), when the author chose so and it has any.
+        const set = offer?.storeRows && menuChoice.store?.includes(id) ? offer.storeRows : offer?.rows;
+        const own = set?.languages ?? {};
+        const rows = language === undefined ? set?.[part] : Object.hasOwn(own, language) ? own[language][part] : undefined;
+        if (!offer || !rows)
+          return { ok: false, message: `That menu can’t go in the ${part}, so nothing was imported. Choose Import… again.` };
+        chosen.push({ part, rows });
+        names[part] = offer.preview.name;
+      }
+      if (language === undefined) Object.assign(chosenNames, names);
+      else if (names.header !== undefined || names.footer !== undefined) (chosenNames.languages ??= []).push({ language, ...names });
     }
-    const withMenus = !!(chosen.header || chosen.footer);
+    const withMenus = chosen.length > 0;
     // The old site's Redirection rules the author confirmed (#6157), each as the review offered it for this way of importing.
     const confirmedRules = new Set(confirmed);
     const redirectionOps = redirectionOffered.flatMap((r) => (r.op && confirmedRules.has(r.preview.id) ? [r.op] : []));
@@ -2337,7 +2348,7 @@ export class PostsImport {
         const fieldsAlone =
           fieldChanges > 0 && !brings && !updates && !plan.homePosts && !settingsUpdate(plan, assetIds, s.state.site) && !added.length;
         if (menusAlone && !withMenus && !withTokens && !withRedirections) return { ...none(), ...(notes.length ? { notes } : {}) };
-        const menuWords = chosen.header && chosen.footer ? 'the WordPress menus' : 'the WordPress menu';
+        const menuWords = chosen.length > 1 ? 'the WordPress menus' : 'the WordPress menu';
         const label =
           !brings && !updates
             ? menusAlone
@@ -2364,19 +2375,18 @@ export class PostsImport {
                 : newPages || updatedPages
                   ? `Import ${brings}, and update ${updates}`
                   : `Import ${brings} and update ${updated}`;
-        // The chosen menus go in last, in place of each part's links: a Blog link added to a part one replaces is
+        // The chosen menus go in after it, in place of each part's links: a Blog link added to a part one replaces is
         // superseded by it.
-        const operations = [
-          ...planOperations(plan, assetIds, added, { addToNavigation, site: s.state.site, shownFields }),
-          ...menuOperations(s.state, chosen),
-          ...(withTokens ? [{ type: 'token.applyPreset', styles: plan.brandTokens!.styles } as EditOperation] : []),
-          // After every old address of the posts, pages and archives, which they were checked against.
-          ...redirectionOps
-        ];
-        // The starter's sample content the author chose to let go of (#6130) goes after them, in the same change.
+        const operations = [...planOperations(plan, assetIds, added, { addToNavigation, site: s.state.site, shownFields })];
+        // The starter's sample content the author chose to let go of (#6130) goes after what the import brings, and before
+        // the menus, so a language's own copy of the header or footer (#6312) is made without it.
         const samples = removeStarterContent ? pending.starterContent[existing] : null;
         const importing = operations.length;
         if (samples) operations.push(...structuredClone(samples.offer.operations));
+        operations.push(...menuOperations(s.state, chosen));
+        if (withTokens) operations.push({ type: 'token.applyPreset', styles: plan.brandTokens!.styles } as EditOperation);
+        // After every old address of the posts, pages and archives, which they were checked against (#6157).
+        operations.push(...redirectionOps);
         // What a WordPress import found and kept goes into the project's migration record (#5770), last, in the same
         // step: undoing the import takes it away, and redoing it brings it back as it was.
         const batch = migrationBatch({
@@ -2395,7 +2405,7 @@ export class PostsImport {
         const hadRedirects = new Set(redirectRecords(s.state).map((x) => x.oldUrl ?? x.from));
         let r = await s.apply({ operations, expectedRevision: pending.revision }, { label, source: 'user' });
         // Worked out from the project as the review checked the import, the sample content's removal may be refused after
-        // what this one brings (a WordPress menu chosen for the header, say): worked out again from that, it never refuses
+        // what this one brings: worked out again from that, it never refuses
         // it. Only the engine's refusal of the batch, not of one of the import's own operations, nor the project's of a save.
         const refusedAt = Number(/^Operation (\d+) /.exec(r.error?.message ?? '')?.[1] ?? 0) - 1;
         const engine = r.error?.code === 'INVALID_ARGUMENT' || r.error?.code === 'VALIDATION_FAILED';
@@ -2418,8 +2428,10 @@ export class PostsImport {
         this.peers.lifecycle.wordpressStartImported();
         // Whether the blog's link joined the header menu, when one was asked for.
         const made = r.results?.[operations.findIndex((o) => o.type === 'collection.create')];
-        const joined = chosen.header ? undefined : made?.addedToNavigation;
-        const footer = chosen.footer ? undefined : made?.addedToFooter;
+        // It joins the menu of the site's own language, which is the one to ask whether a WordPress menu replaced (#6312).
+        const replaced = (part: MenuPart) => chosen.some((c) => c.part === part && c.rows.nodeId === shellMenu(s.state, part)?.node.id);
+        const joined = replaced('header') ? undefined : made?.addedToNavigation;
+        const footer = replaced('footer') ? undefined : made?.addedToFooter;
         const first = plan.posts.find((p) => !p.existing) ?? plan.posts[0];
         // The redirects this import added to Site settings (#3779): some start working only once their post is published.
         // One set aside for another Public URL (#5961) is none yet.

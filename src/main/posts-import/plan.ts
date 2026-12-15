@@ -4629,6 +4629,12 @@ export function planPostImport(
   }
   // The menus' links, to the posts, pages and terms as the import makes them (#3706). A menu's link to a term never adds one.
   let earlier: Record<string, string> | undefined;
+  // The language each post and page was in on the old site (#6312), which says which language a menu of them is in.
+  const sourceLanguages = new Map(
+    source.menus?.length
+      ? [...source.posts, ...(source.pages ?? [])].flatMap((p) => (p.language ? [[p.key, p.language] as const] : []))
+      : []
+  );
   const menus = source.menus?.length
     ? planMenus(source.menus, {
         collectionId,
@@ -4656,6 +4662,7 @@ export function planPostImport(
         pages: readerPages(state),
         ...(menuArchiveLink ? { archiveLink: menuArchiveLink } : {}),
         store: (key) => storePages.get(key),
+        languageOf: (key) => sourceLanguages.get(key),
         earlierEntry: (postId) => {
           if (!source.siteKey) return undefined;
           earlier ??= knownPosts(state, collectionId).ids[source.siteKey] ?? {};

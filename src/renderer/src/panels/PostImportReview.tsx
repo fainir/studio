@@ -49,7 +49,23 @@ import {
   threadLine,
   type CommentedItem
 } from '@shared/post-import-comments';
+import { languageKey } from '@shared/languages';
 import { languageName } from '../lib/language-name';
+import {
+  chooseMenuPlace,
+  languagePlaceName,
+  menuChoices,
+  menuFits,
+  menuLanguagesFor,
+  menuPartAt,
+  menusImportedSaid,
+  placeMenus,
+  siteShellMark,
+  startLanguage,
+  type MenuPart,
+  type MenuPlace,
+  type MenuPlaces
+} from '../lib/import-menus';
 
 /** The post types a review brings, in the order it lists them (#2132). */
 const chosenTypes = (p: PostImportPreview) => (p.postTypes ?? []).filter((t) => t.chosen).map((t) => t.type);
@@ -165,15 +181,22 @@ const needsCheck = (p: PostImportPreviewPost) => !!(p.draftReason || p.wantedSlu
 /** The old addresses a post keeps: the one the old site gave it, or those its settings give. */
 const oldOf = (p: PostImportPreviewPost) => [...(p.redirectFrom ? [p.redirectFrom] : []), ...(p.addressRedirects ?? [])];
 
-type MenuPart = 'header' | 'footer';
-
-/** What putting a WordPress menu in a part of the site does (#3706), or leaving it out, said before it is chosen. */
-function menuNote(m: PostImportMenu, part: MenuPart | 'none'): string {
-  if (part === 'none') return 'The site’s own menu stays as it is.';
-  const offer = m[part];
+/**
+ * What putting a WordPress menu in a part of the site does (#3706), in every language without its own version of it or on
+ * one language's pages alone (#6312), or leaving it out, said before it is chosen.
+ */
+function menuNote(m: PostImportMenu, at: MenuPlace | 'none'): string {
+  if (at === 'none') return 'The site’s own menu stays as it is.';
+  const offer = menuPartAt(m, at);
   if ('refused' in offer) return offer.refused;
+  const { part, language } = at;
   const where = part === 'header' ? 'header menu’s' : 'footer’s';
-  const said = [`Its ${plural(offer.links, 'link replaces', 'links replace')} the ${where} links.`];
+  const name = language && languageName(language);
+  const said = [
+    offer.creates
+      ? `${name} pages get a ${part} of their own, a copy of the one they would show, with this menu’s ${plural(offer.links, 'link', 'links')} in it.`
+      : `Its ${plural(offer.links, 'link replaces', 'links replace')} the ${name ? `${name} ` : ''}${where} links.`
+  ];
   if (offer.flattened)
     said.push(
       part === 'header'
@@ -183,18 +206,6 @@ function menuNote(m: PostImportMenu, part: MenuPart | 'none'): string {
   if (offer.shortened) said.push(`${plural(offer.shortened, 'label is', 'labels are')} shortened to fit.`);
   if (offer.ownOrder) said.push('The header menus then keep their own order, in every language, rather than following Pages.');
   return said.join(' ');
-}
-
-/** What became of the WordPress menus chosen (#3706): "The header menu is now “Main menu”." Empty when none was. */
-function wpMenusSaid(r: Pick<PostImportResult, 'menus'>): string {
-  const { header, footer } = r.menus ?? {};
-  const said = [
-    header !== undefined && `the header menu is now “${header}”`,
-    footer !== undefined && `the footer links are now “${footer}”`
-  ]
-    .filter(Boolean)
-    .join(', and ');
-  return said ? `${said.charAt(0).toUpperCase()}${said.slice(1)}.` : '';
 }
 
 function PostMeta({ p, language }: { p: PostImportPreviewPost; language?: string }) {
@@ -1146,6 +1157,9 @@ export function PostImportReviewModal({
   // is: ticked, while either has room at its top level, where the link goes (#1882, #1931).
   const toHeader = useStore((s) => !!s.snapshot && indexMenuOffer(s.snapshot.state).header);
   const toFooter = useStore((s) => !!s.snapshot && indexMenuOffer(s.snapshot.state).footer);
+  const comingLanguage = preview.settings?.find((x) => x.key === 'language' && x.chosen)?.value;
+  const headerMark = useStore((s) => (s.snapshot ? siteShellMark(s.snapshot.state, 'header', comingLanguage) : ''));
+  const footerMark = useStore((s) => (s.snapshot ? siteShellMark(s.snapshot.state, 'footer', comingLanguage) : ''));
   const [toMenu, setToMenu] = useState(true);
   // The colors and fonts a website's stylesheets declare (#5513): offered, and applied only when ticked. A tick is for the
   // rows it was made on: a review read again with others offers them unticked, and Content mode leaves the design alone.
@@ -1167,8 +1181,9 @@ export function PostImportReviewModal({
   // to it as its version in that language, unless unticked, which reads the review again. Never in Content mode.
   const offersEditions = !!preview.editions?.collections.length && !inContentMode;
   // The old site's menus (#3706), each put in place of the header's or footer's links, or left out: the part its theme
-  // location suggests until the author chooses, while it can go there. One menu goes in each part.
-  const [menuChoice, setMenuChoice] = useState<Record<string, MenuPart | 'none'>>({});
+  // location suggests until the author chooses, while it can go there. One menu goes in each part, and one in each
+  // language's own version of it (#6312).
+  const [menuChoice, setMenuChoice] = useState<MenuPlaces>({});
   // The starter's sample content a project just made from this WordPress site can let go of with the import (#6130):
   // it goes unless the author keeps it.
   const [keepSamples, setKeepSamples] = useState(false);
@@ -1372,38 +1387,34 @@ export function PostImportReviewModal({
   const toRedirect = keepable(chosen.redirections).filter((r) => !redirectsLeft.has(r.id));
   // Each menu as it comes: with its links to the old site's shop kept going there when ticked (#6177).
   const menus = (chosen.menus ?? []).map((m) =>
-    m.store && storeKept[m.id] ? { ...m, items: m.store.items, header: m.store.header, footer: m.store.footer } : m
+    m.store && storeKept[m.id]
+      ? { ...m, items: m.store.items, header: m.store.header, footer: m.store.footer, languages: m.store.languages }
+      : m
   );
-  const canGo = (m: PostImportMenu, part: MenuPart) => !('refused' in m[part]);
-  // Each part holds one menu: the one chosen for it, else the one its theme location suggests, if that part can take it.
-  const placed = new Map<string, MenuPart>();
-  const taken = new Set<MenuPart>();
-  for (const explicit of [true, false])
-    for (const m of menus) {
-      const want = explicit ? menuChoice[m.id] : menuChoice[m.id] === undefined ? m.suggested : undefined;
-      if (!want || want === 'none' || placed.has(m.id) || taken.has(want) || !canGo(m, want)) continue;
-      placed.set(m.id, want);
-      taken.add(want);
-    }
-  const menuPart = (m: PostImportMenu): MenuPart | 'none' => placed.get(m.id) ?? 'none';
+  // Each part holds one menu, and each language's own version of it one: the one chosen for it, else the one its theme
+  // location suggests, if it can go there.
+  const placed = placeMenus(menus, menuChoice);
+  const anyMenu = placed.size > 0;
+  const menuIn = (part: MenuPart, language = '') =>
+    menus.find((m) => {
+      const at = placed.get(m.id);
+      return at?.part === part && at.language === language;
+    });
+  // The languages a menu can be shown for alone (#6312): the same for every menu.
+  const menuLanguages = (menus[0]?.languages ?? []).map((l) => l.language);
   // The menus' links to post types the export has none of (#6203), by type.
   const absent = absentTypes(menus.flatMap((m) => m.items.map((it) => it.absentType)));
-  const headerMenu = menus.find((m) => menuPart(m) === 'header');
-  const footerMenu = menus.find((m) => menuPart(m) === 'footer');
+  // The menus shown in every language without its own.
+  const headerMenu = menuIn('header');
+  const footerMenu = menuIn('footer');
   // The chosen menus whose links to the old site's shop go there (#6177).
-  const storeLinksKept = [headerMenu, footerMenu].flatMap((m) => (m?.store && storeKept[m.id] ? [m.id] : []));
-  // A menu chosen for a part takes the place of the one there before, which is then left out.
-  const chooseMenu = (m: PostImportMenu, part: MenuPart | 'none') =>
-    setMenuChoice((was) => {
-      // Every other menu placed there, or chosen for it before (on the other way of importing, say), is left out.
-      const others =
-        part === 'none'
-          ? []
-          : [...menus.filter((o) => menuPart(o) === part).map((o) => o.id), ...Object.keys(was).filter((id) => was[id] === part)];
-      return { ...was, ...Object.fromEntries(others.filter((id) => id !== m.id).map((id) => [id, 'none'])), [m.id]: part };
-    });
+  const storeLinksKept = menus.flatMap((m) => (placed.has(m.id) && m.store && storeKept[m.id] ? [m.id] : []));
+  // A menu chosen for a place takes the place of the one there before, which is then left out.
+  const chooseMenu = (m: PostImportMenu, at: MenuPlace | 'none') => setMenuChoice((was) => chooseMenuPlace(was, placed, m.id, at));
   // The new blog's link goes only in a part no menu replaces: a chosen menu supersedes it there.
-  const offer = { header: toHeader && !headerMenu, footer: toFooter && !footerMenu };
+  // It joins the menu the site's own language shows, which may be one of that language alone (#6312).
+  const ownMenu = (part: MenuPart, mark: string) => menuIn(part, mark && menuLanguages.find((l) => languageKey(l) === languageKey(mark)));
+  const offer = { header: toHeader && !ownMenu('header', headerMark), footer: toFooter && !ownMenu('footer', footerMark) };
   const offersMenu = preview.collection.create && (offer.header || offer.footer);
   // The new posts' old addresses no one has confirmed (#6154): their custom types' bases are not known.
   const unverified = preview.redirectsUnverified ?? 0;
@@ -1455,21 +1466,11 @@ export function PostImportReviewModal({
   const relabels = (preview.customFields ?? []).filter((f) => f.chosen && f.relabel).length;
   const fieldChanges = convertedFields(preview).length + relabels;
   // Only the fields change: nothing else comes.
-  const fieldsOnly =
-    !n && !updates && !pageUpdates && !newPages.length && !settingsOnly && !headerMenu && !footerMenu && !toStyles && fieldChanges > 0;
+  const fieldsOnly = !n && !updates && !pageUpdates && !newPages.length && !settingsOnly && !anyMenu && !toStyles && fieldChanges > 0;
   // Every post and page is already here, and the posts are skipped, with no setting, menu or field change to bring
   // (#3706): importing would do nothing.
   const bringsNone =
-    !blocked &&
-    !n &&
-    !updates &&
-    !pageUpdates &&
-    !newPages.length &&
-    !settingsOnly &&
-    !headerMenu &&
-    !footerMenu &&
-    !toStyles &&
-    !fieldChanges;
+    !blocked && !n && !updates && !pageUpdates && !newPages.length && !settingsOnly && !anyMenu && !toStyles && !fieldChanges;
   // Only the old site's redirects ticked come (#6157): the posts and pages they lead to are here from an import before.
   const redirectsOnly = bringsNone && toRedirect.length > 0;
   const nothing = bringsNone && !redirectsOnly;
@@ -1484,9 +1485,9 @@ export function PostImportReviewModal({
           : `Change ${fieldChanges} fields`
         : redirectsOnly
           ? `Keep ${plural(toRedirect.length, 'redirect', 'redirects')}`
-          : toStyles && !headerMenu && !footerMenu
+          : toStyles && !anyMenu
             ? 'Apply the site’s colors and fonts'
-            : headerMenu && footerMenu && headerMenu !== footerMenu
+            : placed.size > 1
               ? 'Import the WordPress menus'
               : 'Import the WordPress menu');
   // Only what is already here is updated: Import says it updates.
@@ -1750,18 +1751,10 @@ export function PostImportReviewModal({
       const withStyles = toStyles;
       const withSamples = !!samples && !keepSamples;
       const withMenus =
-        headerMenu || footerMenu || withStyles || withSamples
+        anyMenu || withStyles || withSamples
           ? [
               {
-                ...(headerMenu || footerMenu
-                  ? {
-                      menus: {
-                        ...(headerMenu ? { header: headerMenu.id } : {}),
-                        ...(footerMenu ? { footer: footerMenu.id } : {}),
-                        ...(storeLinksKept.length ? { store: storeLinksKept } : {})
-                      }
-                    }
-                  : {}),
+                ...(anyMenu ? { menus: { ...menuChoices(placed), ...(storeLinksKept.length ? { store: storeLinksKept } : {}) } } : {}),
                 ...(withStyles ? { brandTokens: true } : {}),
                 ...(withSamples ? { removeStarterContent: true } : {})
               }
@@ -1849,7 +1842,7 @@ export function PostImportReviewModal({
             : '';
     if (!stays)
       toast(
-        [said, leftOut, wpMenusSaid(r), indexMenuSaid(r, offer, menuName(preview))].filter(Boolean).join(' '),
+        [said, leftOut, menusImportedSaid(r), indexMenuSaid(r, offer, menuName(preview))].filter(Boolean).join(' '),
         'info',
         r.entryId && r.revision !== undefined ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: opening }) : undefined
       );
@@ -1945,7 +1938,7 @@ export function PostImportReviewModal({
       : '';
     const itsHome = withPagesDone ? 'its post or page' : 'its post';
     const menuSaid = [
-      wpMenusSaid(done),
+      menusImportedSaid(done),
       done.addedToNavigation !== undefined || done.addedToFooter !== undefined ? indexMenuSaid(done, offer, menuName(preview)) : ''
     ]
       .filter(Boolean)
@@ -3071,7 +3064,7 @@ export function PostImportReviewModal({
             'Its posts and pages',
             preview.content !== false
               ? 'They come in with the settings chosen.'
-              : `Only the settings${headerMenu || footerMenu ? ' and menus' : ''} chosen come in.`,
+              : `Only the settings${anyMenu ? ' and menus' : ''} chosen come in.`,
             `post-import-setting-${preview.id}-content`
           )}
         </span>
@@ -3706,12 +3699,6 @@ export function PostImportReviewModal({
             {preview.translations.posts === 1 ? 'Its notes say' : 'Their notes say'} which.
           </p>
         )}
-        {!blocked && menus.length > 0 && preview.translations.languages.length > 1 && (
-          <p className="post-import-choice-note">
-            WordPress menus aren’t matched to languages: the menu chosen for a part shows in every language that doesn’t have its own
-            version of that part.
-          </p>
-        )}
         {offersTranslations && (
           <p className="post-import-choice-note">
             Linked, Page settings shows each page’s versions as its translations, and once the site has a Public URL, the published versions
@@ -3782,9 +3769,23 @@ export function PostImportReviewModal({
             <p>{absentTypesAdvice(absent)}</p>
           </div>
         )}
+        {menuLanguages.length > 0 && (
+          <p className="post-import-choice-note">
+            Each language can have its own menu. One chosen for a language shows on its pages alone. Every language without its own, the
+            site’s included, shows the shared one.
+          </p>
+        )}
         {menus.map((m, i) => {
           const id = `post-import-wpmenu-${preview.id}-${i}`;
-          const at = menuPart(m);
+          const here = placed.get(m.id);
+          const at = here?.part ?? 'none';
+          const goes = (part: MenuPart | 'none'): MenuPlace | 'none' =>
+            part === 'none' ? 'none' : here?.part === part ? here : { part, language: startLanguage(m, part, placed) };
+          // A header or footer made for a language replaces nothing, so it is no warning.
+          const offer = here && menuPartAt(m, here);
+          const creates = !!offer && !('refused' in offer) && !!offer.creates;
+          // Why some language can't have this menu in the part it is in, each once.
+          const refusedFor = here ? menuLanguages.filter((language) => !menuFits(m, { part: here.part, language })) : [];
           return (
             <div key={m.id} className="post-import-wpmenu" data-testid="post-import-menu">
               <span className="post-import-wpmenu-name" id={`${id}-title`}>
@@ -3801,16 +3802,50 @@ export function PostImportReviewModal({
                         type="radio"
                         name={id}
                         checked={at === part}
-                        disabled={busy || reading || (part !== 'none' && !canGo(m, part))}
-                        onChange={() => chooseMenu(m, part)}
-                        onKeyDown={enterChooses(() => at !== part && chooseMenu(m, part))}
+                        disabled={busy || reading || (part !== 'none' && !menuLanguagesFor(m, part).length)}
+                        onChange={() => chooseMenu(m, goes(part))}
+                        onKeyDown={enterChooses(() => at !== part && chooseMenu(m, goes(part)))}
                         aria-describedby={`${id}-${part}`}
                         data-testid={`post-import-menu-${part}`}
                       />,
                       part === 'header' ? 'Header menu' : part === 'footer' ? 'Footer links' : 'Leave it out',
-                      menuNote(m, part),
+                      menuNote(m, goes(part)),
                       `${id}-${part}`,
-                      part !== 'none' && at === part
+                      !!here && at === part && !creates
+                    )}
+                    {here && at === part && menuLanguages.length > 0 && (
+                      // The pages that show it (#6312): those in the language its links are in, until the author says otherwise.
+                      <span className="post-import-wpmenu-language">
+                        <label htmlFor={`${id}-language`}>Shown in</label>
+                        <select
+                          id={`${id}-language`}
+                          className="select"
+                          value={here.language}
+                          disabled={busy || reading}
+                          onChange={(e) => chooseMenu(m, { part: here.part, language: e.target.value })}
+                          aria-describedby={`${id}-title${refusedFor.length ? ` ${id}-refused` : ''}`}
+                          data-testid="post-import-menu-language"
+                        >
+                          <option value="" disabled={!menuFits(m, { part: here.part, language: '' })}>
+                            Every language without its own
+                          </option>
+                          {menuLanguages.map((l) => (
+                            <option key={l} value={l} disabled={refusedFor.includes(l)}>
+                              {languagePlaceName(l, menuLanguages)}
+                            </option>
+                          ))}
+                        </select>
+                        {refusedFor.length > 0 && (
+                          <span className="post-import-wpmenu-refused" id={`${id}-refused`}>
+                            {refusedFor
+                              .map((language) => {
+                                const offer = menuPartAt(m, { part: here.part, language });
+                                return `Not in ${languageName(language)} alone: ${'refused' in offer ? offer.refused : ''}`;
+                              })
+                              .join(' ')}
+                          </span>
+                        )}
+                      </span>
                     )}
                   </Fragment>
                 ))}
@@ -4061,11 +4096,18 @@ export function PostImportReviewModal({
       // says itself, above (#5953).
       !blocked &&
         !nothing &&
-        (headerMenu || footerMenu) && [
+        anyMenu && [
           'Site menus',
           [
             headerMenu && `Replaces the header menu with “${headerMenu.name}”`,
             footerMenu && `Replaces the footer links with “${footerMenu.name}”`,
+            ...menuLanguages.flatMap((l) => {
+              const [header, footer] = [menuIn('header', l), menuIn('footer', l)];
+              return [
+                header && `${languageName(l)} pages show “${header.name}” in the header`,
+                footer && `${languageName(l)} pages show “${footer.name}” in the footer`
+              ];
+            }),
             offersMenu && toMenu && indexMenuLabel(offer, menuName(preview)).replace(/^Add /, 'Adds ')
           ]
             .filter(Boolean)
