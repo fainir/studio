@@ -165,7 +165,7 @@ export function WordpressMigration({
       );
       // Refused, or the author has moved on while it saved: focus stays where it is.
       const now = document.activeElement;
-      if (!ok || (now && now !== pressed && now !== document.body && !now.closest('.health-summary, .health-row'))) settling(null);
+      if (!ok || (now && now !== pressed && now !== document.body && !now.closest('.health-summary'))) settling(null);
     } finally {
       setBusy(false);
     }

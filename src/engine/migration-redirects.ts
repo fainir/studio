@@ -72,12 +72,14 @@ function contestedAddresses(state: ProjectState, mount: string): Set<string> {
     })
   );
   const latest = new Map<string, number>();
-  named.forEach((urls, i) => urls.forEach(({ key }) => latest.set(key, i)));
+  // Told apart by its query too: only what a later import found for the same address takes its place.
+  const whole = (url: WordpressMigrationUrl, key: string) => key + (oldSiteAddress(mount, url.from)?.query ?? '');
+  named.forEach((urls, i) => urls.forEach(({ url, key }) => latest.set(whole(url, key), i)));
   const claims = new Map<string, string>();
   const contested = new Set<string>();
   named.forEach((urls, i) => {
     for (const { url, key } of urls) {
-      if (!url.contested && i < latest.get(key)! && gone(url)) continue;
+      if (!url.contested && i < latest.get(whole(url, key))! && gone(url)) continue;
       const { target } = url;
       // An entry is the same one whichever collection it was in then.
       const claim = target?.kind === 'entry' ? `entry ${target.entryId}` : JSON.stringify(target ?? null);

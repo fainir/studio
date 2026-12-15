@@ -463,7 +463,7 @@ export function RedirectsFields({
     if (
       draft &&
       (draft.from !== null ||
-        draft.typed.trim() ||
+        draft.typed.trim() !== (draft.given ?? '') ||
         draft.pageId ||
         draft.entryId ||
         draft.to.trim() ||
@@ -517,7 +517,9 @@ export function RedirectsFields({
     if (locked) return;
     // A new redirect the author was in the middle of is kept, for Resume new redirect, but not one only given its address.
     const own = (d: Draft | null | undefined) =>
-      d?.from === null && (d.typed.trim() !== (d.given ?? '') || d.pageId || d.entryId || d.to.trim() || d.temporary) ? d : undefined;
+      d?.from === null && (d.typed.trim() !== (d.given ?? '') || d.kind !== 'page' || d.pageId || d.entryId || d.to.trim() || d.temporary)
+        ? d
+        : undefined;
     const mine = own(draft) ?? own(kept.current.get(NEW));
     // Asked for the one it already is: it is picked up where it was.
     const same = !!mine && normalizeOldAddress(mine.typed) === normalizeOldAddress(typed);

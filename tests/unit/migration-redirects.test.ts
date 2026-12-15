@@ -121,6 +121,9 @@ describe('migrationRedirects', () => {
     // A redirect at a path sends on its queries too: never another item's.
     expect(offered(imported(site(), page('/news/'), post('/news/?p=42')))).toEqual([]);
     expect(offered(imported(site(), page('/news/'), page('/news/?p=42')))).toEqual(['/news/']);
+    // Nor once that item has gone, when only a later import found the path alone.
+    const query = imported(imported(site(), page('/news/?p=42', 'pg_places001')), page('/news/'));
+    expect(offered(run(query, { type: 'page.remove', pageId: 'pg_places001' }))).toEqual([]);
     // The same item found twice is one claim.
     expect(offered(imported(imported(site(), page('/shared/')), page('/shared/')))).toEqual(['/shared/']);
   });
