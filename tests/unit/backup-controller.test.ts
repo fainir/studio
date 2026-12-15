@@ -208,7 +208,7 @@ describe('automatic backups of the open project', () => {
     const zips = readdirSync(folder);
     expect(zips).toHaveLength(1);
     expect(zips[0]).toMatch(/^storefront-backup-.*\.zip$/);
-    expect(status.automatic!.lastFile).toBe(zips[0]);
+    expect(status.automatic!.newestFile).toBe(zips[0]);
 
     const read = await readProjectZip(join(folder, zips[0]!));
     expect(read.kind).toBe('project');
