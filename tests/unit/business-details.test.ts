@@ -8,6 +8,7 @@ import type { InstanceNode, ListItem, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
+import { generateLayout, generatePage } from '@generator/routes';
 import {
   clearedHoursIn,
   clearedHoursNote,
@@ -1012,6 +1013,42 @@ describe('the site’s business details on its pages', () => {
         .map((i) => i.value)
         .slice(0, 3)
     ).toEqual(['orders@fernfield.co.za', '+1 555 0134', SAMPLE_CONTACT.address]);
+  });
+});
+
+describe('the links a visitor gets from each way of giving an email address (#6362)', () => {
+  it('changes one contact method alone, or every sample through Site details, which leaves that method its own', () => {
+    const start = business();
+    const section = contactSection(start);
+    const method = rows(section, 'items').find((i) => i.value === SAMPLE_CONTACT.email)!;
+    /** Where the selected method, the section's button and the footer's email row each send a visitor. */
+    const visitor = (s: ProjectState) => {
+      const sent = (source: string, prop: string) => JSON.parse(new RegExp(`\\b${prop}=\\{(.*)\\}$`, 'm').exec(source)![1]);
+      const page = generatePage(s, contactPage(s), {});
+      const inFooter = sent(generateLayout(s, {}), 'contact') as { link?: { href: string } }[];
+      return {
+        method: (sent(page, 'items') as { id: string; link: { href: string } }[]).find((i) => i.id === method.id)!.link.href,
+        button: sent(page, 'actionLink').href as string,
+        footer: inFooter.find((i) => i.link?.href.startsWith('mailto:'))!.link!.href
+      };
+    };
+    // The Value alone, as typed: its link follows it.
+    const local = apply(start, {
+      type: 'instance.setProp',
+      owner: { kind: 'page', id: contactPage(start).id },
+      nodeId: section.id,
+      prop: 'items',
+      itemId: method.id,
+      field: 'value',
+      value: 'visits@kloof.test'
+    });
+    const sample = `mailto:${SAMPLE_CONTACT.email}`;
+    expect(visitor(local)).toEqual({ method: 'mailto:visits@kloof.test', button: sample, footer: sample });
+
+    const wide = 'mailto:hello@kloof.test';
+    const given = identity({ email: 'hello@kloof.test' });
+    expect(visitor(apply(start, given))).toEqual({ method: wide, button: wide, footer: wide });
+    expect(visitor(apply(local, given))).toEqual({ method: 'mailto:visits@kloof.test', button: wide, footer: wide });
   });
 });
 

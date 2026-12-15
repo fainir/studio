@@ -85,7 +85,8 @@ import { themeOriginLabel } from '../../lib/theme-source';
 import { refTo, fieldLabel, styleLabel, subjectWords, forLabel, editLabel } from '../../lib/edit-label';
 import { getState, commitOps, toast, undoAction, useStore, setState, type PendingEdit, applyWith, applyOps } from '../../store';
 import { Tooltip } from '../../components/Tooltip';
-import { FormServiceText, SiteDetailsNote } from '../../components/LinkedText';
+import { FormServiceText } from '../../components/LinkedText';
+import { detailNote, rowDetailPlace } from './detail-note';
 import { openSection, FieldHome, Field, InfoTip, DraftInput } from '../../components/ui';
 import { VariantField } from './variant-field';
 import { FooterNewsletterSection } from './footer-newsletter';
@@ -146,7 +147,7 @@ import { footerCopyPlan } from '../../lib/page-navigation';
 import { followsPageOrder } from '@engine/header-order';
 import { inheritsDefault } from '@engine/install';
 import { contentModeRefusal } from '@pipeline/content-mode';
-import { detailPlaces, placeNote, publishesLocalBusiness, type BusinessDetail } from '@engine/business-details';
+import { detailPlaces } from '@engine/business-details';
 import { FOLLOWING_MOVE_NOTE } from '../../lib/header-menu-order';
 import { menuLinkSummary } from '../../lib/menu-links';
 import { HeaderMenuOrderSelect } from '../../components/HeaderMenuOrder';
@@ -254,17 +255,6 @@ function turnstileHint({ setup, problem }: NonNullable<FormServiceSetup['turnsti
     </>
   );
 }
-
-/**
- * Where Site details keeps each business detail a note names it for (#4052): opening hours, shown only for a local
- * business, else Published by, which a note without them says to set.
- */
-const DETAIL_CONTROLS: Record<BusinessDetail, string | readonly string[]> = {
-  address: '#site-identity-address',
-  telephone: '#site-identity-telephone',
-  email: '#site-identity-email',
-  openingHours: ['#site-identity-hours', '#site-identity-kind']
-};
 
 /** A property choosing a heading's level (Heading 1 to 6): it sets the page outline, not the look. */
 const HEADING_LEVEL_HINT = 'Sets the page outline screen readers use, not the look. Use Heading 1 for the page title only.';
@@ -773,10 +763,9 @@ export function InstanceInspector({
   const formNotes = (key: string) => (key === 'fields' && namesFormFields(def) ? formKeyNotes(def, node.props.fields) : undefined);
   // Where this placement shows the site's business details, or their samples, which Site details changes (#1368).
   const detailShown = detailPlaces(state, { owner, node });
-  const noteOptions = { localBusiness: publishesLocalBusiness(state.site) };
   const detailHint = (key: string) => {
     const place = detailShown.find((d) => d.prop === key && d.itemId === undefined && d.field === undefined);
-    return place ? <SiteDetailsNote text={placeNote(place, noteOptions)} control={DETAIL_CONTROLS[place.detail]} /> : undefined;
+    return place ? detailNote(state.site, place) : undefined;
   };
   // What a row's content says, one note per row: a form field's key, a button link that goes nowhere, a business detail.
   const contentNotes = (key: string) => {
@@ -793,11 +782,8 @@ export function InstanceInspector({
         form?.(item, i) ??
         (b?.link?.field ? { field: b.link.field, error: unlinkedNote({ hide: own?.hide }), action: hideAction(own) } : undefined);
       if (note) return note;
-      // A row's text that shows a detail says so; a row whose words are a label of its own, its link.
-      const place = details.find((d) => d.itemId === item.id && d.kind === 'text') ?? details.find((d) => d.itemId === item.id);
-      return place?.field
-        ? { field: place.field, hint: <SiteDetailsNote text={placeNote(place, noteOptions)} control={DETAIL_CONTROLS[place.detail]} /> }
-        : undefined;
+      const place = rowDetailPlace(details.filter((d) => d.itemId === item.id));
+      return place?.field ? { field: place.field, hint: detailNote(state.site, place) } : undefined;
     };
   };
   // A list whose rows each show a picture one part crops (a Gallery's images, a Team's portraits): a row's picture goes
