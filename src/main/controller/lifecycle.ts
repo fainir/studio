@@ -245,6 +245,7 @@ import { NEITHER_ZIP, wordpressStart } from '../wordpress-start';
 import { websiteStart } from '../website-start';
 import { identifyImport } from '../import-kind';
 import { nativeText as t } from '../i18n';
+import { isShopView, offersVisitorShop, type ShopView } from '@shared/shop-view';
 
 /**
  * Openings whose saved workspace state could not be read, and so stands in as none: their unsent messages' screenshots
@@ -4325,6 +4326,8 @@ export class ProjectLifecycle {
         session.dir
       );
     this.context.dev = dev;
+    // A server started again for the same session shows the shop as its editor chose (setPreviewShopView).
+    dev.setShopView(this.visitorShop === session ? 'visitors' : 'samples');
     // A new preview server has published nothing yet.
     this.publishedRevision = null;
     this.noticeTicket = 0;
@@ -4658,6 +4661,44 @@ export class ProjectLifecycle {
   warmPreviewRoute(route: string): void {
     if (!route.startsWith('/') || route.startsWith('//') || route.length > 2048) return;
     this.context.dev?.warmRoute(route);
+  }
+
+  /** The project session whose preview is to show the shop as visitors see it (setPreviewShopView); another, samples. */
+  private visitorShop: ProjectSession | null = null;
+  /** The session whose preview shows it so now, published (what the snapshot says): a page loaded from it shows it. */
+  private visitorShopShown: ProjectSession | null = null;
+
+  /** How the open project's preview shows its shop (shared/shop-view.ts, #6474): what the editor's snapshot says. */
+  get shopView(): ShopView {
+    const session = this.context.session;
+    return !!session && this.visitorShopShown === session && offersVisitorShop(session.state) ? 'visitors' : 'samples';
+  }
+
+  /**
+   * Show the open project's shop as `view` in its preview (#6474): the editor's samples, or what visitors see while the
+   * site has a shop and no store to read. Kept for this session's later preview servers, and said in its snapshot once
+   * a page loaded from the preview shows it: after a save being published (a hold lasts at most a minute), never before.
+   * Resolves with the view, or null when it cannot be shown: no project or preview, a live session's guest, or a site
+   * with no visitors' view (a store connected, no shop components).
+   */
+  async setPreviewShopView(view: unknown): Promise<ShopView | null> {
+    const session = this.context.session;
+    const dev = this.context.dev;
+    if (!isShopView(view) || !session || !dev || this.context.remote.active) return null;
+    if (view === 'visitors' && !offersVisitorShop(session.state)) return null;
+    this.visitorShop = view === 'visitors' ? session : null;
+    dev.setShopView(view);
+    if (dev.status.state === 'ready') {
+      // The revision the preview already serves, told again so its publication says the connection module went with it.
+      const revision = this.publishedRevision ?? (this.stage ? Math.max(0, this.stagedRevision) : session.revision);
+      this.notifyPreview(revision);
+      await this.previewPublished(revision, 65_000);
+    }
+    if (this.context.session !== session) return null;
+    // The latest asked for: a switch made meanwhile is said by its own publication, or this one.
+    this.visitorShopShown = this.visitorShop;
+    this.peers.snapshots.broadcast();
+    return view;
   }
 
   /** Tell the running preview server of a revision, numbered so its publication can be told apart (previewPublished). */

@@ -102,6 +102,15 @@ export function installEditMode() {
         send('openShopifySettings', {});
         return;
       }
+      // Its way to what visitors see without a store (#6474): the editor shows the shop that way, and selects nothing.
+      const shopView = e.target.closest && e.target.closest('[data-so-shop-view]');
+      if (shopView) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (bridge.editing) commitEdit();
+        send('shopView', { view: shopView.getAttribute('data-so-shop-view') });
+        return;
+      }
       if (bridge.mode !== 'edit') {
         const a = e.target.closest && e.target.closest('a[href]');
         if (a && a.origin !== location.origin) {
@@ -202,7 +211,7 @@ export function installEditMode() {
       // In Comment pin mode each click has dropped its pin: nothing is edited (#4547).
       if (bridge.comment) return;
       // The shop section's way to its store is a button, with no text to edit: each of its clicks has answered.
-      if (e.target.closest && e.target.closest('[data-so-shopify-settings]')) return;
+      if (e.target.closest && e.target.closest('[data-so-shopify-settings], [data-so-shop-view]')) return;
       // The embedded frame under the pointer, as a click picks it: its chain, and no text of what is behind it.
       const target = eventTarget(e);
       bridge.pendingHit = { id: String(++hitCount), target: new WeakRef(target), at: textAt(e.clientX, e.clientY) };
@@ -304,7 +313,7 @@ export function installEditMode() {
         }
         // A tap on a shop section's way to its store is let through to the click it makes (#4224): a cancelled touch
         // makes none.
-        if (t === 'touchstart' && e.target.closest && e.target.closest('[data-so-shopify-settings]')) return;
+        if (t === 'touchstart' && e.target.closest && e.target.closest('[data-so-shopify-settings], [data-so-shop-view]')) return;
         if (bridge.mode === 'edit' && !(bridge.editing && bridge.editing.el.contains(e.target))) e.preventDefault();
       },
       { capture: true, passive: false }

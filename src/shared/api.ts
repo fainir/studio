@@ -1,3 +1,4 @@
+import type { ShopView } from './shop-view';
 import type { DraftLinkNotes } from './kept-page-notes';
 import type { BackupStatus } from './backup';
 import type { AppDownload, DownloadProgress, DownloadResult, SavedFont, SavedPreviews } from './downloads';
@@ -1135,6 +1136,8 @@ export interface CanvasBranch {
 
 export interface ProjectSnapshot {
   dir: string;
+  /** The running preview shows the shop as visitors see it without a store (#6474, shared/shop-view.ts); else samples. */
+  shopView?: 'visitors';
   state: ProjectState;
   revision: number;
   history: HistoryInfo;
@@ -5375,6 +5378,11 @@ export interface BuilderApi {
      * Pages): nothing of the page runs. Nothing happens while no preview is ready.
      */
     warmPreviewRoute(route: string): Promise<void>;
+    /**
+     * Show the shop in the running preview as `view` (#6474): the editor's sample products, or what visitors see while
+     * the site has no store. Resolves with the view once a page loaded from the preview shows it, else null.
+     */
+    setPreviewShopView(view: ShopView): Promise<ShopView | null>;
     /** The canvas's frame shows `frame`, settled, in `opening`: pictured for the project's next opening (#1766). */
     keepPage(opening: string, frame: KeptFrame): Promise<void>;
     /** The page `frame` shows (as it is pictured) has `place` as its remembered element now, as the next opening selects it again (#1766). */

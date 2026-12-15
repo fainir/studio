@@ -2899,6 +2899,7 @@ function registerIpc() {
     typeof route === 'string' && typeof revision === 'number' ? controller.previewRouteReady(route, revision) : false
   );
   handle('project:warmPreviewRoute', (route) => (typeof route === 'string' ? controller.warmPreviewRoute(route) : undefined));
+  handle('project:setPreviewShopView', (view) => controller.setPreviewShopView(view));
   // One node, or several siblings copied together (the session checks they are siblings on that page).
   const nodeIds = (v: unknown): v is string | string[] =>
     typeof v === 'string' || (Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === 'string'));

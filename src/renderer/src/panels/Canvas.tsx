@@ -5,6 +5,7 @@ import { computedValues, provideComputedStyle } from '../lib/computed-style';
 import { commentModeOn, shownPins, trackedPins } from '../lib/comment-pins';
 import { CommentPinBar, CommentPinLayer } from '../components/CommentPins';
 import { PersonalizeCard } from './PersonalizeCard';
+import { ShopViewNotice } from './canvas/ShopViewNotice';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { handlesTarget } from '../lib/spacing-drag';
 import { handleRowsMeasure, handlesMeasure, selectedHandles } from '../lib/variable-split';
@@ -1825,6 +1826,22 @@ export function Canvas() {
     remoteReloadOwed.current = false;
     reloadFrame();
   };
+  // The shop shown another way (#6474, lib/shop-view.ts): the preview serves it so now, and the page is loaded again to
+  // show it. In Preview the page reloads itself, at the visitor's own address with its Back and Forward as they were.
+  const shopView = useStore((s) => s.snapshot?.shopView ?? 'samples');
+  const seenShopView = useRef({ key: workspaceKey, view: shopView });
+  useEffect(() => {
+    const seen = seenShopView.current;
+    seenShopView.current = { key: workspaceKey, view: shopView };
+    if (seen.key !== workspaceKey || seen.view === shopView) return;
+    const s = getState();
+    if (s.mode === 'preview' && frameRef.current && s.frameReady && s.runtime.state === 'ready') {
+      reloadingFrame(scrollMemory.current, session);
+      post('reload');
+      return;
+    }
+    reloadFrame();
+  }, [shopView, workspaceKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // The first frame already loads the current preview, including any reload sent before this view opened.
   const seenReload = useRef(remoteReloadSeq);
   useEffect(() => {
@@ -6749,6 +6766,8 @@ export function Canvas() {
             </button>
           </div>
         )}
+        {/* The shop shown as visitors see it without a store (#6474), with the way back to the samples. */}
+        {!studioView && <ShopViewNotice dir={editorDir} />}
         {/* The whole of an address too long for its slot, while a keyboard user is on it: a row of the foot just above
             the bar, so it lifts the bars over it rather than covering them, and the page and the notices keep clear of
             it as of any bar. Escape puts it away with focus left on the address. */}

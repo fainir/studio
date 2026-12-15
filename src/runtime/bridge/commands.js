@@ -103,6 +103,13 @@ export function installCommands() {
             send('placeAtTop', { key: String(m.payload.key ?? ''), fits });
             break;
           }
+          case 'reload': {
+            // The page as the preview now serves it (#6474: the shop shown another way), at its own address, with the
+            // visitor's Back and Forward kept as they are. Asked for again (a page a form posted to is never posted to
+            // again), without its fragment, which would only scroll.
+            location.replace(location.href.split('#')[0]);
+            break;
+          }
           case 'mode': {
             const next = m.payload.mode === 'preview' ? 'preview' : 'edit';
             // Another mode shows the element as that mode does: a replay stops, and a jump through a rise on its way lets

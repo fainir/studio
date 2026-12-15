@@ -145,6 +145,7 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
       'previewServerUrl',
       'previewRouteReady',
       'warmPreviewRoute',
+      'setPreviewShopView',
       'windowClosed',
       'windowOpened',
       'settlePreview',

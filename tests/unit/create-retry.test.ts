@@ -120,6 +120,7 @@ vi.mock('../../src/main/runtime/manager', async () => {
       onStatus() {}
       onPublished() {}
       onGone() {}
+      setShopView() { return true; }
       notifyRevision() {}
       async start() {
         const { readFileSync } = await import('node:fs');
