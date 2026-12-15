@@ -37,7 +37,7 @@ import { describedImage, pictureImage, renderedContent, type ContentSource, type
 import { applyOperations } from '@pipeline/apply';
 import { BUSINESS_DETAILS, DETAIL_NAMES, detailTexts, says } from '@engine/business-details';
 import { normalizeImage, normalizeLink } from '@engine/values';
-import { childLists, displayName, itemLinkPairs } from '@engine/tree';
+import { childLists, displayName, itemLinkPairs, propLinkPairs } from '@engine/tree';
 import { partIdFor } from '@shared/model';
 import { labelKeyFor } from '@shared/component-props';
 import { fold, foldedRanges } from '@shared/fold';
@@ -45,7 +45,16 @@ import { columnTitle, readTable, rowTitle } from '@shared/table-editor';
 import { isShellPart, pageShowing, pagesShowing, shellCollections } from '@shared/page-shell';
 import { shellLanguages } from '@shared/shell-languages';
 import { SAMPLE_CONTACT, SAMPLE_CONTACT_VALUES, SAMPLE_PATTERNS, type SampleContactKind } from '@shared/sample-contact';
-import { contactInLink, dialString, followText, numbersInText, sameContact, type Contact, type NumberSpan } from '@shared/contact-links';
+import {
+  contactInLink,
+  contactKey,
+  dialString,
+  followText,
+  numbersInText,
+  sameContact,
+  type Contact,
+  type NumberSpan
+} from '@shared/contact-links';
 import { publishedState } from '@engine/published-state';
 import {
   collectionHasBody,
@@ -2585,6 +2594,14 @@ interface ReplacedNumber {
 
 const plainDashes = (t: string) => t.replace(/[\u2012\u2013\uff0d]/g, '-');
 
+/** A short number (116117), which contactInText leaves as words: five or six digits, the same one only when dialled the same. */
+const shortNumber = (t: string): Contact | null => {
+  const digits = dialString(t);
+  return /^\d{5,6}$/.test(digits) ? { kind: 'tel', digits } : null;
+};
+const numberOf = (n: NumberSpan): Contact | null => n.contact ?? shortNumber(n.text);
+const dialled = (link: LinkValue): Contact | null => contactInLink(link) ?? shortNumber(link.target);
+
 /** The phone numbers in words that the batch changes. */
 function replacedNumbers(state: ProjectState, chosen: ContentMatch[], replacement: string): ReplacedNumber[] {
   const runs = new Map<string, ContentMatch[]>();
@@ -2599,17 +2616,19 @@ function replacedNumbers(state: ProjectState, chosen: ContentMatch[], replacemen
   for (const ms of runs.values()) {
     const { field, part } = ms[0];
     const text = partsOf(state, field).find((p) => p.path === part)?.text ?? '';
-    for (const n of numbersInText(text)) {
+    const next = spliceText(text, ms, replacement);
+    // Read in the whole of the new words, as digits beside the match may now be part of its number; short ones only alone.
+    const all = numbersInText(next, 5);
+    for (const n of numbersInText(text, 5)) {
+      const contact = numberOf(n);
       const over = ms.filter((m) => m.start < n.end && m.end > n.start);
-      if (!n.contact || !over.length) continue;
-      const start = Math.min(n.start, ...over.map((m) => m.start));
-      const end = Math.max(n.end, ...over.map((m) => m.end));
-      const next = spliceText(
-        text.slice(start, end),
-        over.map((m) => ({ start: m.start - start, end: m.end - start })),
-        replacement
-      );
-      out.push({ field, part, start: n.start, end: n.end, was: plainDashes(n.text), contact: n.contact, now: numbersInText(next) });
+      if (!contact || !over.length) continue;
+      const moved = (at: number) => ms.filter((m) => m.end <= at).reduce((d, m) => d + replacement.length - (m.end - m.start), at);
+      const start = moved(Math.min(n.start, ...over.map((m) => m.start)));
+      const end = moved(Math.max(n.end, ...over.map((m) => m.end)));
+      const here = all.filter((x) => x.start < end && x.end > start);
+      const whole = here.filter((x) => x.contact);
+      out.push({ field, part, start: n.start, end: n.end, was: plainDashes(n.text), contact, now: whole.length ? whole : here });
     }
   }
   return out;
@@ -2627,24 +2646,38 @@ function labelledWith(f: ContentField): string {
 
 /**
  * The words that label a destination: in rich text the linked ones (`run`, in their paragraph or list item), a
- * placement's link the label named for it (labelKeyFor), and any other the words beside it, `beside`.
+ * placement's link the words its design shows on it, or the label named for it (labelKeyFor). `its` is false where
+ * neither says, and the words are only those beside it, `beside`.
  */
 function labelsOf(
+  state: ProjectState,
   f: ContentField,
   part: Part,
   beside: Array<{ field: ContentField; part: Part }>
-): { labels: Array<{ key: string; path: string; text: string }>; run?: { start: number; end: number } } {
+): { labels: Array<{ key: string; path: string; text: string }>; its: boolean; run?: { start: number; end: number } } {
   if (part.spans && part.span !== undefined) {
     const at = (i: number) => part.spans!.slice(0, i).reduce((n, sp) => n + sp.text.length, 0);
     return {
       labels: [{ key: f.key, path: part.path.split('@')[0], text: part.spans.map((sp) => sp.text).join('') }],
+      its: true,
       run: { start: at(part.span), end: at(part.spanEnd ?? part.span + 1) }
     };
   }
+  const words = (list: typeof beside) => list.map((w) => ({ key: w.field.key, path: w.part.path, text: w.part.text }));
   const s = f.source;
-  const label = s?.kind === 'prop' && s.field === undefined ? labelKeyFor(s.prop) : undefined;
-  const named = beside.filter((w) => w.field.source?.kind === 'prop' && w.field.source.prop === label);
-  return { labels: (named.length ? named : beside).map((w) => ({ key: w.field.key, path: w.part.path, text: w.part.text })) };
+  if (s?.kind !== 'prop') return { labels: words(beside), its: s?.kind === 'node' };
+  const node = f.owner.kind === 'entry' || f.owner.kind === 'site' ? undefined : treeOf(state, f.owner)?.nodes[f.nodeId];
+  const def = node?.kind === 'instance' ? own(state.components, node.definitionId) : undefined;
+  const name = s.field ?? s.prop;
+  const pairs = !def
+    ? []
+    : s.itemId
+      ? itemLinkPairs(def, s.prop, true)
+      : propLinkPairs(def, { ...(s.field !== undefined ? { object: s.prop } : {}), every: true });
+  const names = new Set(pairs.filter((p) => p.link === name).map((p) => p.text));
+  if (!names.size) names.add(labelKeyFor(name));
+  const named = beside.filter((w) => w.field.source?.kind === 'prop' && names.has(w.field.source.field ?? w.field.source.prop));
+  return { labels: words(named.length ? named : beside), its: named.length > 0 };
 }
 
 /**
@@ -2653,8 +2686,8 @@ function labelsOf(
  * `to`, the number it would dial instead, when the new words show one. Planned with the chosen matches, it changes too.
  *
  * Links in `found` (by partKey) are left out: the search lists those itself. So is a link whose own label keeps the old
- * number, as the author left that label as it is, and a number that only may be the one replaced: one written without
- * its area code can match links that dial different numbers, and then only a link the changed words label counts.
+ * number, as the author left that label as it is, and one whose number only may be the one replaced: a number written
+ * without its area code ends many others, so it counts only for what its own labels' links dial.
  */
 export function callLinksLeft(
   state: ProjectState,
@@ -2685,7 +2718,7 @@ export function callLinksLeft(
         continue;
       }
       const link = part.span !== undefined ? part.spans?.[part.span]?.link : field.value;
-      const opens = isLink(link) && link.type === 'tel' ? contactInLink(link) : null;
+      const opens = isLink(link) && link.type === 'tel' ? dialled(link) : null;
       const from = opens ? replaced.filter((r) => sameContact(r.contact, opens)) : [];
       if (opens && from.length) links.push({ field, part, link: link as LinkValue, opens, from, own: [] });
     }
@@ -2693,16 +2726,24 @@ export function callLinksLeft(
   if (!links.length) return [];
   const after = new Map(contentFields(applyOperations(state, plan.operations).state).map((f) => [f.key, f]));
   const left = links.filter((l) => {
-    const { labels, run } = labelsOf(l.field, l.part, words.get(labelledWith(l.field)) ?? []);
+    const { labels, its, run } = labelsOf(state, l.field, l.part, words.get(labelledWith(l.field)) ?? []);
     const inRun = (n: { start: number; end: number }) => !run || (n.start < run.end && n.end > run.start);
-    l.own = l.from.filter((r) => inRun(r) && labels.some((w) => w.key === r.field.key && w.path === r.part));
-    const keeps = labels.some((w) => numbersInText(w.text).some((n) => inRun(n) && !!n.contact && sameContact(n.contact, l.opens)));
-    return l.own.length > 0 || !keeps;
+    const changed = l.from.filter((r) => inRun(r) && labels.some((w) => w.key === r.field.key && w.path === r.part));
+    const keeps = labels.some((w) =>
+      numbersInText(w.text, 5).some((n) => {
+        const c = inRun(n) ? numberOf(n) : null;
+        return !!c && sameContact(c, l.opens) && !changed.some((r) => r.field.key === w.key && r.part === w.path && r.start === n.start);
+      })
+    );
+    if (its) l.own = changed;
+    return !keeps || (!its && changed.length > 0);
   });
-  const certain = (l: (typeof links)[number]) =>
-    l.own.length > 0 ||
-    links.every((o) => sameContact(o.opens, l.opens) || !o.from.some((r) => l.from.includes(r))) ||
-    left.some((o) => o.own.length > 0 && sameContact(o.opens, l.opens));
+  // Whether a replaced number is the one a link dials, and not one that only ends the same way.
+  const sure = (l: (typeof links)[number], r: ReplacedNumber) =>
+    l.own.includes(r) ||
+    contactKey(r.contact) === contactKey(l.opens) ||
+    links.some((o) => o.own.includes(r) && sameContact(o.opens, l.opens)) ||
+    (/^[+0]|\d{10}/.test(r.contact.digits) && links.every((o) => !o.from.includes(r) || sameContact(o.opens, l.opens)));
   // Asked of the field as the batch leaves it: rich text may have tidied its spans, so any link of the field counts.
   const dials = (f: ContentField, target: string) =>
     partsOf(state, f).some((p) => {
@@ -2713,13 +2754,22 @@ export function callLinksLeft(
   return left.flatMap((l): ContentMatch[] => {
     const m = matchAt(l.field, l.part, 0, l.part.text.length);
     const now = after.get(l.field.key);
-    if (found.has(partKey(m)) || taken.has(partKey(m)) || !certain(l) || !now || !dials(now, l.link.target)) return [];
+    if (found.has(partKey(m)) || taken.has(partKey(m)) || !now || !dials(now, l.link.target)) return [];
+    const from = l.own.length ? l.own : l.from.filter((r) => sure(l, r));
+    if (!from.length) return [];
     const targets = new Set<string | undefined>();
-    for (const r of l.own.length ? l.own : l.from) {
+    for (const r of from) {
       // The new words still show the number it dials: written another way, or beside others.
-      if (r.now.some((n) => n.contact && sameContact(n.contact, l.opens))) return [];
-      if (r.now.length !== 1 || !r.now[0].contact) {
+      const numbers = r.now.map(numberOf);
+      if (numbers.some((c) => c && sameContact(c, l.opens))) return [];
+      const [to] = numbers;
+      if (numbers.length !== 1 || !to) {
         targets.add(undefined);
+        continue;
+      }
+      // followText reads no short number: one is dialled as written.
+      if (shortNumber(r.was) || shortNumber(r.now[0].text)) {
+        targets.add(to.kind === 'tel' ? to.digits : undefined);
         continue;
       }
       const next = followText(r.was, plainDashes(r.now[0].text), l.link);

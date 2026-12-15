@@ -3,8 +3,9 @@
  * which destinations still dial the old number, and takes the ones chosen with it. Nothing else of the site's is listed.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { GraphNode, InstanceNode, LinkValue, ListItem, ProjectState, RichText } from '@shared/types';
+import type { GraphNode, InstanceNode, LinkValue, ListItem, ProjectState, PropSchema, RichText } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
+import { childLists } from '@engine/tree';
 import { applyOperations } from '@pipeline/apply';
 import { callLinksLeft, contentFields, findContent, partKey, planReplace, type ContentMatch } from '@shared/find-content';
 import type { QueryContext } from '../../src/renderer/src/lib/project-worker/protocol';
@@ -78,7 +79,10 @@ describe('the call links a replaced number leaves behind', () => {
     expect(calls.map((m) => [m.field.label, m.match, m.to])).toEqual([[expect.stringContaining('Destination'), DIAL, '+12025550138']]);
     const after = applyOperations(s, planReplace(s, [...chosen, ...calls], NEW).operations).state;
     const items = (after.site.shell.footer.nodes[footer.id] as InstanceNode).props.contact as ListItem[];
-    expect(items.map((i) => (i.link as LinkValue).target)).toEqual(['+12025550138', '+442079460018']);
+    expect(items.map((i) => [i.label, (i.link as LinkValue).target])).toEqual([
+      [NEW, '+12025550138'],
+      ['+44 20 7946 0018', '+442079460018']
+    ]);
   });
 
   it('lists a link with other words, and leaves out other numbers and a link whose own label was not chosen', () => {
@@ -157,6 +161,59 @@ describe('the call links a replaced number leaves behind', () => {
     expect(planReplace(s, [...chosen, ...held], NEW).operations).toEqual(planReplace(s, chosen, NEW).operations);
   });
 
+  it('never takes a number without its area code for one that only ends the same way', () => {
+    const text = (id: string, words: string) => rich(id, [{ type: 'p', spans: [{ text: words }] }]);
+    // Nothing says the plain words mean Boston's number.
+    const boston = site([text('n_text', 'Ring 555-0142'), button('n_boston', 'Call Boston', '+16175550142')]);
+    expect(left(boston, words(boston, '555-0142'), '555-0138')).toEqual([]);
+    // Beside a number written whole, only that one's link is listed.
+    const both = site([
+      text('n_whole', '+1 202 555-0142'),
+      text('n_short', '555-0142'),
+      button('n_dc', 'Call Washington', '+12025550142'),
+      button('n_boston', 'Call Boston', '+16175550142')
+    ]);
+    expect(rows(left(both, words(both, '-0142'), '-0138'))).toEqual([['n_dc', '+12025550142', '+12025550138']]);
+  });
+
+  it('pairs each button of a list item with its own label', () => {
+    const s = site();
+    const footer = s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
+    // A second button in each contact detail, with a label and a destination of its own.
+    const def = (s.components[footer.definitionId] = structuredClone(s.components[footer.definitionId]));
+    const list = def.properties.contact as Extract<PropSchema, { type: 'list' }>;
+    Object.assign(list.fields, { label2: list.fields.label, link2: list.fields.link });
+    const nodes = def.tree!.nodes;
+    const first = Object.values(nodes).find(
+      (n) => n.kind === 'link' && JSON.stringify(n.label) === '{"$item":"label"}' && n.name === 'Contact detail'
+    )!;
+    nodes.second = { ...structuredClone(first), id: 'second', label: { $item: 'label2' }, link: { $item: 'link2' } } as GraphNode;
+    const repeat = Object.values(nodes).find((n) => childLists(n).some((c) => c.ids.includes(first.id)))!;
+    childLists(repeat)
+      .find((c) => c.ids.includes(first.id))!
+      .ids.push('second');
+    footer.props.contact = [
+      { id: 'i_one', label: '555-0142', link: tel('+12025550142'), label2: 'Call Boston', link2: tel('+16175550142') }
+    ] as ListItem[];
+    const calls = left(s, words(s, '555-0142'), '555-0138');
+    expect(calls.map((m) => [m.match, m.to])).toEqual([['+12025550142', '+12025550138']]);
+  });
+
+  it('leaves out a link whose label still shows the old number beside the new one', () => {
+    const s = site([button('n_call', `Call ${DIAL} or text ${DIAL}`, DIAL)]);
+    expect(left(s, words(s, `text ${DIAL}`), 'text +12025550138')).toEqual([]);
+  });
+
+  it('reads the new number in the whole label, with digits beside the words replaced', () => {
+    const s = site([button('n_uk', 'UK callers: +44 then 7946-0018', '+442079460018')]);
+    expect(left(s, words(s, 'then 7946'), '20 7947').map((m) => m.to)).toEqual(['+442079470018']);
+  });
+
+  it('lists a short number’s link, and no longer number that ends with it', () => {
+    const s = site([button('n_short', 'Call 116117', '116117'), button('n_long', 'Call us', '+4930116117')]);
+    expect(rows(left(s, words(s, 'Call 116117'), 'Call 116123'))).toEqual([['n_short', '116117', '116123']]);
+  });
+
   it('follows each linked run of rich text on its own', () => {
     const s = site([
       rich('n_rich', [
@@ -199,7 +256,7 @@ describe('reviewing them in the project worker', () => {
     const s = site([button('n_call', OLD, DIAL)]);
     const before = review(s, {});
     expect(JSON.stringify(before.plan.operations)).not.toContain('12025550138');
-    const after = review(s, { calls: before.calls.map(callKey) });
+    const after = review(s, { calls: before.calls.map((m) => callKey(s, m)) });
     expect(after.calls).toEqual(before.calls);
     expect(linkOf(applyOperations(s, after.plan.operations).state, 'n_call')).toEqual(tel('+12025550138'));
   });
@@ -209,7 +266,7 @@ describe('reviewing them in the project worker', () => {
     const grant = { props: {}, paused: false } as unknown as ReplaceAsk['grant'];
     const held = review(s, { role: 'copy-editor', grant });
     expect(held.calls.map((m) => [m.blocked, m.hostOnly])).toEqual([[HOST_ONLY, true]]);
-    const asked = review(s, { role: 'copy-editor', grant, calls: held.calls.map(callKey) });
+    const asked = review(s, { role: 'copy-editor', grant, calls: held.calls.map((m) => callKey(s, m)) });
     expect(asked.plan).toEqual(held.plan);
   });
 });

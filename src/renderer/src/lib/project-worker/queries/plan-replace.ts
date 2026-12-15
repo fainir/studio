@@ -1,6 +1,8 @@
 import type { CopyOnlyGrant } from '@shared/api';
 import type { ContentMatch, ReplacePlan } from '@shared/find-content';
 import type { GuestRole } from '@shared/live/limits';
+import { pagesShowing } from '@shared/page-shell';
+import type { ProjectState } from '@shared/types';
 import { projectQuery } from '../protocol';
 
 /** A replacement Find and replace reviews (panels/FindReplace.tsx), as the dialog asks the project worker for its plan (#4299). */
@@ -32,7 +34,8 @@ export interface ReplaceReview {
 }
 
 /** A call link as the author chose it: one whose number, or the pages that show it, change since has to be chosen again. */
-export const callKey = (m: ContentMatch): string => JSON.stringify([m.id, m.match, m.field.sharedPages ?? null]);
+export const callKey = (state: ProjectState, m: ContentMatch): string =>
+  JSON.stringify([m.id, m.match, m.field.owner.kind === 'shell' ? pagesShowing(state, m.field.owner.id).map((p) => p.id) : null]);
 
 /** The edits a replacement makes and what is in its way, dry-run away from the editor's thread. */
 export const reviewReplace = projectQuery<ReplaceAsk, ReplaceReview>('plan-replace');

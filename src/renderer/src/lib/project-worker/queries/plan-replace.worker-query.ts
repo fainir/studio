@@ -8,7 +8,7 @@ export default answers(reviewReplace, function* ({ chosen, replacement, listed, 
   yield;
   // Worked out from the chosen words alone, so the list stays the same as its links are chosen.
   const calls = guestMatches(state, callLinksLeft(state, chosen, replacement, plan, new Set(listed)), role, grant);
-  const also = calls.filter((m) => !m.blocked && m.to !== undefined && wanted.includes(callKey(m)));
+  const also = calls.filter((m) => !m.blocked && m.to !== undefined && wanted.includes(callKey(state, m)));
   if (also.length) {
     yield;
     plan = planReplace(state, [...chosen, ...also], replacement);

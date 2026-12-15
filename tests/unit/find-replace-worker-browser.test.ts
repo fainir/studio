@@ -245,7 +245,10 @@ describe.skipIf(!browserInstalled)('Find and replace searching in the project wo
     });
     await replaceButton().click();
     const [{ batch }] = await expect.poll(applied).toHaveLength(1).then(applied);
-    expect(JSON.stringify(batch).match(/\+12025550138/g)).toHaveLength(1);
+    const sent = applyOperations(base, (batch as { operations: Parameters<typeof applyOperations>[1] }).operations).state;
+    expect(['n_call_one', 'n_call_two'].map((id) => (sent.pages[home.id].nodes[id] as { link?: { target: string } }).link?.target)).toEqual(
+      ['+12025550138', '+15550100142']
+    );
     const still = page.getByTestId('find-result-calls');
     await expect.poll(() => page.locator('.find-result').innerText()).toContain('1 call link still dials the old number.');
     await still.getByRole('button', { name: 'Find +15550100142' }).click();

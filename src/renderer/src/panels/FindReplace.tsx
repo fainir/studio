@@ -816,7 +816,8 @@ export function FindReplaceModal({
       ? reviewAnswer
       : null);
   const calls = preview ? (callsFrom?.value?.calls ?? []) : [];
-  const callOn = (m: ContentMatch) => !m.blocked && m.to !== undefined && wantedCalls.includes(callKey(m));
+  const keyOfCall = (m: ContentMatch) => (state ? callKey(state, m) : m.id);
+  const callOn = (m: ContentMatch) => !m.blocked && m.to !== undefined && wantedCalls.includes(keyOfCall(m));
   const callsFree = calls.filter((m) => !m.blocked && m.to !== undefined);
   const callsOn = calls.filter(callOn);
   const refused = useMemo(() => new Set(onShow?.value?.refused ?? []), [onShow]);
@@ -1043,8 +1044,8 @@ export function FindReplaceModal({
   const setCalls = (list: ContentMatch[], on: boolean) => {
     const ids = new Set(wantedCalls);
     for (const m of list)
-      if (on) ids.add(callKey(m));
-      else ids.delete(callKey(m));
+      if (on) ids.add(keyOfCall(m));
+      else ids.delete(keyOfCall(m));
     setPickedCalls({ search, ids });
     setFinished((f) => (f?.phase === 'undone' ? null : f));
     setApplyFailed(false);
@@ -1765,7 +1766,7 @@ export function FindReplaceModal({
                     const same = calls.filter((c) => callName(c) === name);
                     return (
                       <CallRow
-                        key={callKey(m)}
+                        key={keyOfCall(m)}
                         m={m}
                         id={`${summaryId}-call-${i}`}
                         name={name}
