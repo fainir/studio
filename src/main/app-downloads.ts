@@ -19,10 +19,11 @@ interface Options {
   tools: (signal: AbortSignal) => Promise<void>;
   progress: (p: DownloadProgress) => void;
   quitting: () => boolean;
+  listWaitMs?: number;
 }
 
-/** How long the panel waits for the list of one theme's previews. */
-const LIST_WAIT_MS = 20_000;
+/** How long the panel waits for the lists of its themes' previews. */
+const LIST_WAIT_MS = 10_000;
 
 export function createAppDownloads(options: Options) {
   const jobs = new Map<string, { stop: AbortController; done: Promise<DownloadResult> }>();
@@ -77,7 +78,7 @@ export function createAppDownloads(options: Options) {
           const theme = options.themes().find((t) => t.digest === item.digest && !t.devOnly);
           const offers = theme && listedOffers(theme, view);
           if (!offers) return false;
-          if (offers.previews) return offers.previews.sha256 === files[0].sha256;
+          if (offers.previews) return offers.previews.sha256 === files[0].sha256 && offers.previews.size === files[0].size;
           const current = previewFiles(theme, offers);
           return current.length === files.length && current.every((f, i) => f.sha256 === files[i].sha256 && f.size === files[i].size);
         });
@@ -90,11 +91,15 @@ export function createAppDownloads(options: Options) {
     async previews() {
       const view = await options.view();
       const plans = new Map<string, readonly CatalogueFile[] | null>();
+      // One list slow to come is reported as unread, rather than holding up what is known of every other theme. It is
+      // still fetched and kept, so asking again finds it.
+      const late = new Promise<{ reason: string }>((done) => {
+        setTimeout(() => done({ reason: 'Still loading.' }), options.listWaitMs ?? LIST_WAIT_MS).unref();
+      });
       await Promise.all(
         options.themes().map(async (theme) => {
           if (!theme.digest || theme.devOnly) return;
-          // One list slow to come is reported as unread, rather than holding up what is known of every other theme.
-          const plan = await planFor(theme, view, AbortSignal.timeout(LIST_WAIT_MS));
+          const plan = await Promise.race([planFor(theme, view), late]);
           plans.set(theme.digest, 'files' in plan ? plan.files : null);
         })
       );

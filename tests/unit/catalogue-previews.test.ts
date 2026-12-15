@@ -589,4 +589,38 @@ describe('previews saved for working offline', () => {
     expect(await away.downloads.previews()).toEqual([{ digest: whole.digest, bytes: 0, saved: false, complete: false, total: null }]);
     expect(await away.downloads.run(item)).toMatchObject({ ok: false });
   });
+
+  it('report a theme whose list is slow to come as unread, with the others known, and find it when asked again', async () => {
+    const shape = { kits: 1, pages: 2, styles: 1 };
+    const whole = [release('aurora', shape), release('borealis', shape)];
+    const site = await published({ aurora: whole[0], borealis: whole[1] });
+    const { catalogue, images } = site.launch();
+    await catalogue.check();
+    const view = await catalogue.view();
+    const slow = site.path(previewsUrl(namedBy(view, 'aurora')));
+    let arrive = () => undefined as void;
+    const held = new Promise<void>((go) => (arrive = go));
+    site.setHold((path) => (path === slow ? held : Promise.resolve()));
+    const downloads = createAppDownloads({
+      fonts: tempDir(),
+      fetch: () => Promise.reject(new Error('no fonts')),
+      images: () => images,
+      themes: () =>
+        whole.map(
+          (r, i) =>
+            ({ id: ['aurora', 'borealis'][i], digest: r.digest, siteKits: r.offers.siteKits, styleVariations: [] }) as unknown as ThemePack
+        ),
+      view: () => catalogue.view(),
+      tools: async () => undefined,
+      progress: () => undefined,
+      quitting: () => false,
+      listWaitMs: 1000
+    });
+    const totals = async () => Object.fromEntries((await downloads.previews()).map((p) => [p.digest, p.total]));
+    expect(await totals()).toEqual({ [whole[0].digest]: null, [whole[1].digest]: expect.any(Number) });
+    // Still on its way, not given up on: one fetch, however often it is asked for.
+    arrive();
+    await expect.poll(totals).toEqual({ [whole[0].digest]: expect.any(Number), [whole[1].digest]: expect.any(Number) });
+    expect(site.asked('previews').filter((path) => path === slow)).toHaveLength(1);
+  });
 });
