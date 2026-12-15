@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 
 const controller = fileURLToPath(new URL('../../src/main/controller/', import.meta.url));
 const modules = readdirSync(controller)
-  .filter((f) => /^hosting(?:-[a-z]+)*\.ts$/.test(f))
+  .filter((f) => /^hosting(?:-[a-z0-9]+)*\.ts$/.test(f))
   .map((f) => f.replace(/\.ts$/, ''));
 const sources = new Map(
   modules.map((name) => [
