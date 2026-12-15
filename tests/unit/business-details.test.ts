@@ -427,7 +427,7 @@ describe('the site’s business details on its pages', () => {
       // Undone, nothing is left behind.
       expect(clearedHoursNote(s0, cleared)).toBeUndefined();
       expect(clearedHoursNote(s, cleared)).toBe(
-        `“Contact” still says “${NOTE}” and no longer follows Site details. Undo to bring the hours back, or enter the new ones here and change that text to match them, and it follows again.`
+        `“Contact” still says “${NOTE}” and no longer follows Site details. Enter the new hours here and change that text to match them, and it follows again.`
       );
 
       s = apply(s, identity({ openingHours: ['Mo-Fr 09:00-17:00'] }));
@@ -447,6 +447,13 @@ describe('the site’s business details on its pages', () => {
       const s = apply(both, identity({ hoursNote: null }));
       expect(hoursRow(s)).toBe(WEEKDAYS);
       expect(clearedHoursIn(both, s)).toBeNull();
+      expect(clearedHoursIn(both, apply(both, identity({ openingHours: [] })))).toBeNull();
+    });
+
+    it('warns of a schedule with no note the same way', () => {
+      expect(clearingHoursNote(apply(business(), identity(FLORIST)), 'openingHours')).toBe(
+        `“Contact” will go on saying “${FLORIST_HOURS}” and stop following Site details. To change it too, press Escape to keep these hours, then type the new ones over them or add an hours note before clearing them.`
+      );
     });
 
     it('leaves out a text of the page’s own, and the sample, which the next hours replace', () => {

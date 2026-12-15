@@ -1056,7 +1056,7 @@ export function clearedHoursNote(state: ProjectState, { hours, places: followed 
   const still = `${capitalized(whereList(places, Infinity))} still ${one ? 'says' : 'say'} “${hours}” and no longer ${one ? 'follows' : 'follow'} Site details.`;
   if (now) return `${still} Change that text to “${now}” there, and ${again}.`;
   return publishesLocalBusiness(state.site)
-    ? `${still} Undo to bring the hours back, or enter the new ones here and change that text to match them, and ${again}.`
+    ? `${still} Enter the new hours here and change that text to match them, and ${again}.`
     : `${still} Edit the text there if it is out of date.`;
 }
 
