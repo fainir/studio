@@ -1434,6 +1434,41 @@
     line-height: 20px;
     color: var(--text);
   }
+  /* The old site's redirects (#6157): each box beside its addresses, which wrap under themselves. */
+  .post-import-redirections {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .post-import-redirections > .import-review-heading {
+    margin-bottom: -2px;
+  }
+  .post-import-redirections .import-names {
+    margin-top: 6px;
+    padding-inline-start: 0;
+  }
+  .post-import-redirections-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--text);
+  }
+  .post-import-redirections-list label {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 8px;
+    overflow-wrap: anywhere;
+  }
+  .post-import-redirections-list input {
+    flex: none;
+    margin-top: 3px;
+  }
   /* A post the same as the source's, kept as it is all the same: its box first on its line. */
   .post-import-line-keep {
     display: inline-flex;

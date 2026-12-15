@@ -222,7 +222,8 @@ const postImportChoices = shape({
   keepPages: opt(strings),
   postsPage: opt(nullable(str)),
   convertFields: opt(strings),
-  removeStarterContent: opt(bool)
+  removeStarterContent: opt(bool),
+  redirections: opt(strings)
 });
 /** What owns an element: a page, the shell, a component, a template or an archive (OwnerRef). */
 const ownerRef = shape({ kind: oneOf('page', 'shell', 'component', 'template', 'archive'), id: str });

@@ -11,6 +11,7 @@ import type { SoSection } from './siteorigin';
 import type { StorePage } from './store-pages';
 import type { SourceFields } from './wordpress-fields';
 import type { WordpressSeoPlugin, WordpressSeoSources } from '@shared/wordpress-migration';
+import type { SourceRedirection } from './wordpress-redirections';
 
 export type SourceKind = 'wordpress' | 'markdown' | 'static-site' | 'web-page';
 
@@ -690,6 +691,8 @@ export interface ParsedSource {
   readNote?: string;
   /** The site's own settings, when the source knows them: a database's (#3705), or the two an export of the whole site gives (#5966). */
   settings?: SourceSettings;
+  /** The Redirection plugin's enabled rules (#6157), in the order it asks them: only a WordPress database holds them. */
+  redirections?: SourceRedirection[];
   /**
    * A plain website's own files that no page shows (#4562): its stylesheets, kept in Assets in one ZIP file, and the
    * fonts and pictures they use, added to Assets on their own.

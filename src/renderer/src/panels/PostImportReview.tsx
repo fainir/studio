@@ -35,6 +35,7 @@ import { detailsSwitchLabel, heldDraftsSentence, namesTerms } from '../lib/post-
 import { enterToggles, ReviewDisclosure, ReviewHeading, ReviewJump, ReviewSummary, summaryGroups } from './ImportReview';
 import { openImport } from './ImportDialog';
 import { CustomFieldList, CustomFieldSampleTable } from './PostImportFields';
+import { keepable, PostImportRedirections } from './PostImportRedirections';
 import './ImportReview.css';
 import { absentTypes, absentTypesAdvice, absentTypesSaid, isFeaturedLeftNote, isPicturesNotFoundNote } from '@shared/post-import-notes';
 import { lostFiles, lostFilesAdvice } from '@shared/post-import-files';
@@ -893,6 +894,8 @@ export function PostImportReviewModal({
   const [kept, setKept] = useState<ReadonlySet<string>>(() => new Set());
   // And the pages already here kept as they are, by their IDs (#6213).
   const [keptPages, setKeptPages] = useState<ReadonlySet<string>>(() => new Set());
+  // The old site's redirects left out (#6157), by their rules' IDs: every other the review can keep is confirmed by Import.
+  const [redirectsLeft, setRedirectsLeft] = useState<ReadonlySet<string>>(() => new Set());
   // With pages (#6213) or posts (#6316) kept as they are, what the texts linking to them say of their becoming drafts,
   // as importing says.
   const preview = useMemo(() => {
@@ -1365,6 +1368,8 @@ export function PostImportReviewModal({
   // What the chosen way of importing brings: the new posts, and the posts already here when they are updated.
   const chosen = updating ?? preview;
   const samples = chosen.starterContent ?? null;
+  // The old site's redirects ticked (#6157), as this way of importing offers them.
+  const toRedirect = keepable(chosen.redirections).filter((r) => !redirectsLeft.has(r.id));
   // Each menu as it comes: with its links to the old site's shop kept going there when ticked (#6177).
   const menus = (chosen.menus ?? []).map((m) =>
     m.store && storeKept[m.id] ? { ...m, items: m.store.items, header: m.store.header, footer: m.store.footer } : m
@@ -1454,7 +1459,7 @@ export function PostImportReviewModal({
     !n && !updates && !pageUpdates && !newPages.length && !settingsOnly && !headerMenu && !footerMenu && !toStyles && fieldChanges > 0;
   // Every post and page is already here, and the posts are skipped, with no setting, menu or field change to bring
   // (#3706): importing would do nothing.
-  const nothing =
+  const bringsNone =
     !blocked &&
     !n &&
     !updates &&
@@ -1465,6 +1470,9 @@ export function PostImportReviewModal({
     !footerMenu &&
     !toStyles &&
     !fieldChanges;
+  // Only the old site's redirects ticked come (#6157): the posts and pages they lead to are here from an import before.
+  const redirectsOnly = bringsNone && toRedirect.length > 0;
+  const nothing = bringsNone && !redirectsOnly;
   // With nothing else to bring, Import brings the settings, or else the menus chosen, or else changes the fields.
   const confirmLabel =
     importLabel(n, updates, newPages.length, pageUpdates) ||
@@ -1474,11 +1482,13 @@ export function PostImportReviewModal({
         ? fieldChanges === 1
           ? 'Change the field'
           : `Change ${fieldChanges} fields`
-        : toStyles && !headerMenu && !footerMenu
-          ? 'Apply the site’s colors and fonts'
-          : headerMenu && footerMenu && headerMenu !== footerMenu
-            ? 'Import the WordPress menus'
-            : 'Import the WordPress menu');
+        : redirectsOnly
+          ? `Keep ${plural(toRedirect.length, 'redirect', 'redirects')}`
+          : toStyles && !headerMenu && !footerMenu
+            ? 'Apply the site’s colors and fonts'
+            : headerMenu && footerMenu && headerMenu !== footerMenu
+              ? 'Import the WordPress menus'
+              : 'Import the WordPress menu');
   // Only what is already here is updated: Import says it updates.
   const updatesOnly = !n && !newPages.length && !settingsOnly && !!(updates || pageUpdates);
   // A few missing pictures are listed open, since each is a loss to check; many fold behind their count.
@@ -1764,8 +1774,11 @@ export function PostImportReviewModal({
       // Into a collection of records, the fields the import adds that its pages show (#6142).
       const showing = shownFields(preview, showFields);
       const showChoice = showing.length ? { shownFields: showing } : {};
+      const redirectChoice = toRedirect.length ? { redirections: toRedirect.map((r) => r.id) } : {};
       const choices = [
-        ...(withMenus.length || keeping || showing.length ? [{ ...(withMenus[0] ?? {}), ...keepChoice, ...showChoice }] : [])
+        ...(withMenus.length || keeping || showing.length || toRedirect.length
+          ? [{ ...(withMenus[0] ?? {}), ...keepChoice, ...showChoice, ...redirectChoice }]
+          : [])
       ];
       r = await api.project.commitPostImport(preview.id, opening, offersMenu && toMenu, existing, ...choices);
     } catch {
@@ -1912,7 +1925,7 @@ export function PostImportReviewModal({
     // Said of posts, or of posts and pages, as the import brought them.
     const withPagesDone = (done.importedPages ?? newPages.length) + (done.updatedPages ?? pageUpdates) > 0;
     // Only updated, nothing new: it is an update, undone as one.
-    const noun = !(done.imported ?? n) && !(done.importedPages ?? newPages.length) ? 'update' : 'import';
+    const noun = !redirectsOnly && !(done.imported ?? n) && !(done.importedPages ?? newPages.length) ? 'update' : 'import';
     // Pictures not where the import's pictures are are missing; the rest the review left out for a reason it gave (#2243).
     const allMissing = missing.every((m) => m.notFound);
     // The posts and pages the pictures belong in, each counted once, and named as what they are: posts, pages or both.
@@ -1973,6 +1986,8 @@ export function PostImportReviewModal({
       .filter((c) => c.notes.length);
     const redirectCount = done.redirects ?? 0;
     const threads = done.readerComments ?? [];
+    // With none of the posts' and pages' own to speak of, the redirects added say it alone (#6157).
+    const addressesDone = oldAddresses ? addressesSaid : '';
     // A website's own files that came into Assets or could not, and what its import left out (#4562).
     const siteAdded = done.siteFiles?.added ?? [];
     const siteFailed = done.siteFiles?.failed ?? [];
@@ -2124,14 +2139,18 @@ export function PostImportReviewModal({
         );
     return (
       <Modal
-        title={importedLabel(
-          done.imported ?? n,
-          done.updated ?? 0,
-          done.importedPages ?? newPages.length,
-          done.updatedPages ?? pageUpdates,
-          done.kept ?? 0,
-          done.keptPages ?? 0
-        ).slice(0, -1)}
+        title={
+          redirectsOnly
+            ? `Added ${plural(redirectCount, 'redirect', 'redirects')} from the old site`
+            : importedLabel(
+                done.imported ?? n,
+                done.updated ?? 0,
+                done.importedPages ?? newPages.length,
+                done.updatedPages ?? pageUpdates,
+                done.kept ?? 0,
+                done.keptPages ?? 0
+              ).slice(0, -1)
+        }
         icon={pictureLoss ? <TriangleAlert className="import-review-warn" /> : <CircleCheck className="import-result-done" />}
         onClose={close}
         wide
@@ -2376,7 +2395,7 @@ export function PostImportReviewModal({
                   was needs none, so the two counts differ. */}
               <span data-testid="post-import-addresses-done">
                 {[
-                  addressesSaid,
+                  addressesDone,
                   toStarter
                     ? `${toStarter.toLocaleString()} ${toStarter === 1 ? 'opens the starter’s page' : 'open the starter’s pages'}`
                     : '',
@@ -2389,9 +2408,11 @@ export function PostImportReviewModal({
                   .filter(Boolean)
                   .join(', ')
                   .replace(/^./, (c) => c.toUpperCase())}
-                {addressesSaid || toStarter || cannot || unverified || guessedCount ? '. ' : ''}
+                {addressesDone || toStarter || cannot || unverified || guessedCount ? '. ' : ''}
                 {redirectCount > 0
-                  ? `Added ${plural(redirectCount, 'redirect', 'redirects')} for those that moved${guessedCount ? ' and those unverified' : ''}.`
+                  ? redirectsOnly
+                    ? `Visitors to each go on to where it leads here${toRedirect.some((r) => r.pending) ? ', or will once that is published' : ''}.`
+                    : `Added ${plural(redirectCount, 'redirect', 'redirects')} for those that moved${guessedCount ? ' and those unverified' : ''}${toRedirect.length ? `, with the old site’s own` : ''}.`
                   : ''}
               </span>
               {redirectCount > 0 && (
@@ -4003,6 +4024,11 @@ export function PostImportReviewModal({
         ))}
     </section>
   );
+  // The old site's redirects (#6157): what can be kept, what the website keeps already, and the rest.
+  const redirections = blocked ? [] : (chosen.redirections ?? []);
+  const canRedirect = keepable(redirections).length;
+  const redirectsHere = redirections.filter((r) => r.kept).length;
+  const redirectsManual = redirections.length - canRedirect - redirectsHere;
   // What the import does that asks nothing of the author (#5953): kept, folded, below what does.
   const detailRows = summaryGroups(
     [
@@ -4464,6 +4490,23 @@ export function PostImportReviewModal({
                 )}
               </span>
             ],
+            // The old site's own redirects (#6157), each in the list below.
+            redirections.length > 0 && [
+              'Old redirects',
+              jump(
+                'post-import-redirections',
+                [
+                  toRedirect.length || canRedirect
+                    ? `${toRedirect.length.toLocaleString()} of ${canRedirect.toLocaleString()} ticked to keep`
+                    : '',
+                  redirectsHere ? `${redirectsHere.toLocaleString()} already here` : '',
+                  redirectsManual ? `${redirectsManual.toLocaleString()} to check by hand` : ''
+                ]
+                  .filter(Boolean)
+                  .join(', '),
+                'go to the list'
+              )
+            ],
             // Each reason as the reader gave it: one may cover several items, so they are listed rather than counted.
             preview.skipped.length > 0 && [
               'Not imported',
@@ -4529,6 +4572,14 @@ export function PostImportReviewModal({
             </section>
           );
         })()}
+      {redirections.length > 0 && (
+        <PostImportRedirections
+          rules={redirections}
+          left={redirectsLeft}
+          setLeft={setRedirectsLeft}
+          disabled={busy || reading || counting}
+        />
+      )}
       {differGroup}
       {pageDifferGroup}
       {picturesSection}

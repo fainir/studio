@@ -139,6 +139,11 @@ describe('the IPC contract', () => {
     expect(() => checkIpcArgs('project:commitPostImport', ['r1', 'w1', false, 'skip', { removeStarterContent: 'yes' }])).toThrow(
       IpcPayloadError
     );
+    // The old site's redirects confirmed (#6157): a list of their rules' IDs, and nothing else.
+    expect(checkIpcArgs('project:commitPostImport', ['r1', 'w1', false, 'skip', { redirections: ['4'] }])[4]).toEqual({
+      redirections: ['4']
+    });
+    expect(() => checkIpcArgs('project:commitPostImport', ['r1', 'w1', false, 'skip', { redirections: [4] }])).toThrow(IpcPayloadError);
     expect(checkIpcArgs('app:setSettings', [{ ai: { models: { local: undefined }, local: { contextWindow: null } } }])).toHaveLength(1);
     expect(checkIpcArgs('app:setSettings', [{ ai: { local: { contextWindow: 32_768 } } }])).toHaveLength(1);
     expect(

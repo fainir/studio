@@ -1188,6 +1188,65 @@ describe('importing a WordPress database dump (#3701)', { timeout: 60_000 }, () 
     }
   );
 
+  it('brings the Redirection rules confirmed in the review, and no other (#6157)', async () => {
+    const c = await open();
+    const key = () => c.snapshot()!.workspaceKey;
+    const dir = await exportFolder();
+    const before = brings(await reviewed(c, join(dir, 'export.xml')));
+    const file = join(dir, 'rules.sql');
+    const [page] = before.pages;
+    writeFileSync(
+      file,
+      dumpOfExport(join(dir, 'export.xml'), {
+        redirections: [
+          { url: '/old-one/', to: page.oldPath },
+          { url: '/old-two/', to: page.oldPath },
+          { url: '/old-three/', to: page.oldPath, status: 'disabled' },
+          { url: '/gone/', action: 'error', code: 410 }
+        ]
+      })
+    );
+    const first = await reviewed(c, file);
+    const offered = [
+      { id: '1', from: '/old-one/', target: page.oldPath, to: page.route, title: page.title },
+      { id: '2', from: '/old-two/', target: page.oldPath, to: page.route, title: page.title },
+      { id: '4', from: '/gone/', reason: 'It answers with an error (410).' }
+    ];
+    expect(first.redirections).toEqual(offered);
+    // A choice reads the review again from the site it kept: the rules are there still.
+    const again = await c.refreshPostImport(first.id, key(), ['post']);
+    if (!again.ok) throw new Error(again.message ?? 'no review');
+    expect(again.preview.redirections).toEqual(offered);
+    const done = await c.commitPostImport(again.preview.id, key(), false, 'skip', { redirections: ['2'] });
+    expect(done).toMatchObject({ ok: true, imported: 3, importedPages: 1 });
+    const kept = () => (c.snapshot()!.state.site.redirects ?? []).map((r) => r.from);
+    expect(kept()).toContain('/old-two/');
+    expect(kept()).not.toContain('/old-one/');
+
+    // Everything is here already: the rule left out comes on its own, as one change.
+    const later = await reviewed(c, file);
+    expect(later.redirections!.map((r) => [r.from, !!r.kept])).toEqual([
+      ['/old-one/', false],
+      ['/old-two/', true],
+      ['/gone/', false]
+    ]);
+    const alone = await c.commitPostImport(later.id, key(), false, 'skip', { redirections: ['1'] });
+    expect(alone).toMatchObject({ ok: true, imported: 0, importedPages: 0, redirects: 1 });
+    expect(kept()).toContain('/old-one/');
+    expect(c.snapshot()!.history.undoLabel).toBe('Import a redirect');
+
+    // One the review never offered stops the import, with nothing changed.
+    const revision = c.snapshot()!.revision;
+    for (const id of ['4', '99']) {
+      const last = await reviewed(c, file);
+      expect(await c.commitPostImport(last.id, key(), false, 'skip', { redirections: [id] })).toMatchObject({
+        ok: false,
+        message: 'Those redirects can’t all be kept, so nothing was imported. Choose Import… again.'
+      });
+    }
+    expect(c.snapshot()!.revision).toBe(revision);
+  });
+
   it('says when a dump is not of a WordPress site, or holds more than one', async () => {
     const c = await open();
     const dir = temp('dumps');

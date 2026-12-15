@@ -3966,6 +3966,8 @@ export interface PostImportPreview {
    * working, of those how many start working once a post filed under their term is published, and each that can't, with why.
    */
   archiveRedirects: PostImportArchiveRedirects;
+  /** The rules of the old site's Redirection plugin (#6157), in the order it asks them. Absent for none. */
+  redirections?: PostImportRedirection[];
   /**
    * The site's author profiles the posts are credited to (#4339): the names of those the import makes, and how many it
    * finds already made by an earlier import of the same site, whose names and slugs stay as they are. Absent for none.
@@ -4048,6 +4050,7 @@ export interface PostImportPreview {
     newTerms: PostImportNewTerms;
     oldSiteLinks: PostImportPreview['oldSiteLinks'];
     archiveRedirects: PostImportArchiveRedirects;
+    redirections?: PostImportRedirection[];
     authors?: PostImportAuthors;
     menus?: PostImportMenu[];
     starterContent?: PostImportStarterContent;
@@ -4070,6 +4073,25 @@ export interface PostImportStarterContent {
   /** The footer's copyright line, as the site shows it, while it adds the kit's sample words to the holder, and the plain line it becomes (#6243). */
   copyright?: { line: string; plain: string };
   kept: Array<{ title: string; route: string; reason: string }>;
+}
+
+/**
+ * An enabled rule of the old site's Redirection plugin (#6157): the old address it answers (`from`; a pattern, or what
+ * else the rule holds in its place) and where it led there (`target`, as the rule has it). One the import can keep names
+ * what it leads to on this website, `to` with its `title`, whose redirect the import adds once the author confirms it
+ * (PostImportChoices.redirections): `pending` while that is a draft. One the website keeps already needs no confirming
+ * (`kept`), and every other says why it is the author's to look at (`reason`, a sentence).
+ */
+export interface PostImportRedirection {
+  id: string;
+  from: string;
+  target?: string;
+  to?: string;
+  title?: string;
+  temporary?: true;
+  pending?: true;
+  kept?: true;
+  reason?: string;
 }
 
 /** The author profiles an import makes, by name, and how many it credits that the site's directory has already (#4339). */
@@ -4250,6 +4272,11 @@ export interface PostImportChoices {
   archiveFolders?: Record<string, string>;
   /** Whether the starter's sample content the review names (PostImportPreview.starterContent) goes with the import (#6130). */
   removeStarterContent?: boolean;
+  /**
+   * The old site's Redirection rules the author confirmed (PostImportPreview.redirections, #6157), by their IDs: each
+   * becomes a redirect. Only those the review offers; left out, none is added.
+   */
+  redirections?: string[];
   /**
    * A custom post type of a WordPress review (PostImportPreview.postTypes) whose posts go into a new collection of records
    * made for it (#6142), named for the type and at its old addresses, rather than into the collection the review was
