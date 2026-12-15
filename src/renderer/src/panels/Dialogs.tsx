@@ -3069,17 +3069,13 @@ export function DraftPageModal({ pageId, label, opening }: { pageId: string; lab
           text: (
             <>
               <span id="draft-page-links">
-                {one ? '1 link' : `${links.length} links`} to it will stop the website export until {one ? 'it is' : 'they are'} changed
-                or the page is published again. {one ? 'The link stays as it is.' : 'The links stay as they are.'}
+                {one ? '1 link' : `${links.length} links`} to it will stop the website export until {one ? 'it is' : 'they are'} changed or
+                the page is published again. {one ? 'The link stays as it is.' : 'The links stay as they are.'}
               </span>
               <ScrollList className="page-dialog-list" labelledBy="draft-page-links">
                 {links.map((l, i) => (
                   <li key={i}>
-                    {l.owner.kind === 'template' || l.owner.kind === 'archive' ? (
-                      <LayoutTemplate />
-                    ) : (
-                      holderIcon(l.owner as LinkHolder)
-                    )}
+                    {l.owner.kind === 'template' || l.owner.kind === 'archive' ? <LayoutTemplate /> : holderIcon(l.owner as LinkHolder)}
                     <span className="page-dialog-where">{draftLinkPlace(st, l)}</span>
                     <span className="page-dialog-label">{l.label ? `“${l.label}”` : l.inText ? 'A link in the text' : 'A link'}</span>
                   </li>

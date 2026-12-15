@@ -14,8 +14,7 @@ function linkedPage() {
   return { s, id };
 }
 
-const drafted = (s: ReturnType<typeof fresh>, pageId: string) =>
-  applyOperations(s, [{ type: 'page.update', pageId, draft: true }]).state;
+const drafted = (s: ReturnType<typeof fresh>, pageId: string) => applyOperations(s, [{ type: 'page.update', pageId, draft: true }]).state;
 
 describe('links that would stop the export once a page is a draft (#6500)', () => {
   it('are exactly what the export reports after the change, and the project is left as it was', () => {
