@@ -13,6 +13,7 @@ import { publicUrl } from '@shared/public-url';
 import type { EndpointFile } from '@shared/endpoints';
 import { isBinding } from '@shared/types';
 import { BUTTONDOWN } from '@shared/newsletter-providers/buttondown';
+import { KIT } from '@shared/newsletter-providers/kit';
 
 /**
  * The theme's forms: the Contact form, a page section, and the Signup form, a block. They share one source, the same
@@ -431,7 +432,7 @@ export function newsletterRegistry(providers: readonly NewsletterProvider[]): Ne
  * (formConnectionProblem), and no live-session guest or collection entry may change where it sends
  * (FORM_DESTINATIONS, engine/form-destinations.ts).
  */
-export const NEWSLETTER_PROVIDERS: NewsletterRegistry = newsletterRegistry([BUTTONDOWN]);
+export const NEWSLETTER_PROVIDERS: NewsletterRegistry = newsletterRegistry([BUTTONDOWN, KIT]);
 
 /**
  * The website's newsletter runtime (#5775, generator/newsletter.ts): a module of plain data that a Signup form looks its
