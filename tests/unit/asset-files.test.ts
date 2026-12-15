@@ -11,8 +11,9 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
+  promises,
   readFileSync,
+  readdirSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -712,6 +713,36 @@ describe('bringing missing files back', () => {
     expect(kept).toMatchObject({ same: false, stored: { hash: sha(other), originalName: 'reading-nook.jpg' } });
     expect(!kept.same && kept.stored.file).toBe(`static/assets/reading-nook-${sha(other).slice(0, 8)}.jpg`);
     expect(readFileSync(at).equals(other)).toBe(true);
+  });
+
+  it('leaves a file another program saves while the original is being written back, and takes the right one (#6386)', async () => {
+    const { dir, record, source } = await photoProject();
+    const at = join(dir, record.file);
+    const whole = readFileSync(at);
+    const other = await picture('jpeg', 1200, 800, { r: 0, g: 0, b: 0 });
+    const open = promises.open;
+    // Saved once the temporary file is being made: after its place was looked at, before it is taken.
+    const during = async (bytes: Buffer) => {
+      let saved = false;
+      const spy = vi.spyOn(promises, 'open').mockImplementation((path, ...rest) => {
+        if (!saved && String(path).endsWith('.tmp')) (writeFileSync(at, bytes), (saved = true));
+        return open(path, ...rest);
+      });
+      try {
+        return await locateAssetFile(dir, record, source);
+      } finally {
+        spy.mockRestore();
+        expect(saved).toBe(true);
+      }
+    };
+    for (const start of [() => writeFileSync(at, whole.subarray(0, 11)), () => unlinkSync(at)]) {
+      start();
+      await expect(during(other)).rejects.toThrow(/so it was left as it is/);
+      expect(readFileSync(at).equals(other)).toBe(true);
+      start();
+      expect(await during(whole)).toEqual({ same: true, written: [], failed: [] });
+      expect(readFileSync(at).equals(whole)).toBe(true);
+    }
   });
 
   it('makes no copies from an original that is no longer the recorded picture', async () => {
@@ -1414,6 +1445,9 @@ describe('exporting with missing image files', () => {
       `Reading nook has a damaged original file (${name(used.file)}) in the project folder, so the exported project has that file as it is. Fix it in Assets and export again.`,
       `Spare has a changed original file (${name(spare.file)}) in the project folder, so the exported project has that file as it is. Fix it in Assets and export again.`
     ]);
+    // Named with more after it, as code may take off: its file ships (pruneWebsiteAssets), so it stops the export.
+    writeFileSync(join(dir, 'src/routes/+page.svelte'), `<script>const at = '/assets/${name(used.file)}.thumbnail';</script>`);
+    expect((await missingWebsiteAssets(dir, state)).map((m) => m.used)).toEqual([true, false]);
     // No page names any of its files: the export goes on without it.
     writeFileSync(join(dir, 'src/routes/+page.svelte'), '<p>No pictures</p>');
     expect((await missingWebsiteAssets(dir, state)).some((m) => m.used)).toBe(false);

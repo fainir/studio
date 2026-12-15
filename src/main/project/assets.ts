@@ -1059,7 +1059,7 @@ async function writeFiles(projectDir: string, files: PendingFile[], onlyMissing 
     const at = safeJoin(projectDir, f.rel);
     // Asked again once the new file is ready: what another program saved there meanwhile is left.
     const free = async () => !onlyMissing || !(await isFile(at)) || !!(await f.replace?.(at));
-    if (!(await free()) || !(await atomicWrite(at, f.data, f.replace ? { beforeReplace: free, retryCheck: free } : {}))) continue;
+    if (!(await free()) || !(await atomicWrite(at, f.data, onlyMissing ? { beforeReplace: free, retryCheck: free } : {}))) continue;
     written.push(f.rel);
   }
   return written;
@@ -1764,7 +1764,8 @@ export async function restoreAssetFiles(
   if (files.length && !(await fence(async () => void (out.written = await writeFiles(projectDir, files, true)))))
     throw new Error(`${name} was not restored because ${NOT_WRITTEN}.`);
   // Another file took its place while the copies were being made: it is left there, as one found at first is.
-  if (complete && !out.written.includes(record.file)) throw inPlace();
+  if ((complete || !onDisk) && !out.written.includes(record.file) && sha(await fs.readFile(at)) !== record.hash)
+    throw document ? mismatch() : inPlace();
   return out;
 }
 

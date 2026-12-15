@@ -298,7 +298,18 @@ describe('a backup ZIP file', () => {
         .png()
         .toBuffer()
     );
-    expect((await writeBackup({ folder, name: 'storefront-backup-c.zip', capture: capture(project), scratch })).lacking).toEqual([file]);
+    const changed = await writeBackup({ folder, name: 'storefront-backup-c.zip', capture: capture(project), scratch });
+    expect(changed.lacking).toEqual([file]);
+    expect(changed.held).not.toContain(file);
+    // Used by no document, only by its address in a page of the author's own code, it is used all the same.
+    writeFileSync(siteFile, JSON.stringify({ ...JSON.parse(readFileSync(siteFile, 'utf8')), socialImage: undefined }));
+    const unused = await writeBackup({ folder, name: 'storefront-backup-d.zip', capture: capture(project), scratch });
+    expect(unused).not.toHaveProperty('lacking');
+    mkdirSync(join(project, 'src', 'routes', 'visit'), { recursive: true });
+    writeFileSync(join(project, 'src', 'routes', 'visit', '+page.svelte'), '<img src="/assets/kitchen-854c5a0c.png" alt="">');
+    const named = await writeBackup({ folder, name: 'storefront-backup-e.zip', capture: capture(project), scratch });
+    expect(named.lacking).toEqual([file]);
+    expect((await pruneBackups(folder, [whole, named], 1)).files.map((f) => f.name)).toEqual([whole.name, named.name]);
   });
 
   it('counts a project code component whose file is gone, deleted outside the app (#6419)', async () => {

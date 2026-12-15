@@ -577,6 +577,8 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
       ok: false,
       message: expect.stringMatching(/^Kiln has a changed original file \(kiln-33333333\.svg\) in the project folder/)
     });
+    writeFileSync(join(dir, KILN_FILE), '');
+    expect(await c.preparePublication()).toMatchObject({ ok: false, message: expect.stringMatching(/^Kiln has a damaged original file/) });
     writeFileSync(join(dir, KILN_FILE), KILN_SVG);
     expect(await c.preparePublication()).toMatchObject({ ok: true, changed: true });
   });

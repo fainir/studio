@@ -1258,7 +1258,7 @@ export interface MissingInExport {
  * fallback typeface, so the export stops first and names it.
  */
 export async function missingWebsiteAssets(project: string, state: ProjectState): Promise<MissingInExport[]> {
-  const missing = await findMissingAssetFiles(project, state.assets.assets);
+  const missing = (await findMissingAssetFiles(project, state.assets.assets)).filter((m) => state.assets.assets[m.assetId]);
   if (!missing.length) return [];
   // A missing file the site names would fail the build. A missing original matters too when the site names only a
   // JPEG or PNG copy of it, since that copy's credits come from the original (a WebP or AVIF copy carries its own); a
@@ -1289,7 +1289,8 @@ export async function missingWebsiteAssets(project: string, state: ProjectState)
   const photos = publishedGalleryFiles(state);
   return missing.map((m) => {
     const { direct, copies } = asked(m);
-    const named = (f: string) => found.whole(basename(f));
+    // What is there but wrong is looked for as pruneWebsiteAssets looks for what ships.
+    const named = (f: string) => (m.originalProblem ? found.file(basename(f)) : found.whole(basename(f)));
     return {
       asset: state.assets.assets[m.assetId],
       missing: m,

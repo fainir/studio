@@ -396,7 +396,8 @@ export function ImageBrowser({
                   )}
                   {hurt && (
                     <span className="insp-pick-gone" aria-hidden="true">
-                      <TriangleAlert /> {hurt.original ? 'Missing' : `Copy ${copiesWrong(hurt)}`}
+                      <TriangleAlert />{' '}
+                      {hurt.original ? 'Missing' : hurt.originalProblem ? `Original ${hurt.originalProblem}` : `Copy ${copiesWrong(hurt)}`}
                     </span>
                   )}
                 </button>
