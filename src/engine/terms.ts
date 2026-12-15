@@ -44,7 +44,7 @@ import { allTrees, displayName, fail } from './tree';
 import { normalizeScalar } from './values';
 import { defFile } from '@shared/component-paths';
 import { queryTermSlots } from './collection-sources';
-import { MAX_TAXONOMIES, MAX_TERMS, getCollection, keepTermArchiveAddresses } from './collections';
+import { MAX_FORMER_TERM_IDS, MAX_TAXONOMIES, MAX_TERMS, getCollection, keepTermArchiveAddresses } from './collections';
 import { defaultLayout, installLayoutComponents, isDefaultLayout } from './collection-layouts';
 import { collectionLinkUses, settleTermLinks } from './page-links';
 
@@ -505,8 +505,15 @@ export function termRename(state: ProjectState, op: Op<'collection.renameTerm'>)
     slot,
     was: termNamed(c, op.taxonomyId, slot.value.trim())
   }));
-  // The term keeps its place among the others, which is the order they are offered in.
-  t.terms = Object.fromEntries(Object.entries(t.terms).map(([id, x]) => (id === op.termId ? [termId, { ...x, label }] : [id, x])));
+  // The term keeps its place among the others, which is the order they are offered in. A new ID keeps the old one
+  // among its former IDs (#6418), so a visitor's shared view that names it still selects the term; renamed back, the
+  // ID it has again is no former one.
+  const renamed = (x: CollectionTerm): CollectionTerm => {
+    if (termId === op.termId) return { ...x, label };
+    const formerIds = [...(x.formerIds ?? []).filter((f) => f !== op.termId && f !== termId), op.termId].slice(-MAX_FORMER_TERM_IDS);
+    return { ...x, label, formerIds };
+  };
+  t.terms = Object.fromEntries(Object.entries(t.terms).map(([id, x]) => (id === op.termId ? [termId, renamed(x)] : [id, x])));
   if (termId !== op.termId) {
     // Text linking to its archive follows it to its new address.
     settleTermLinks(state, c.settings.id, { taxonomy: op.taxonomyId, from: op.termId, to: termId });

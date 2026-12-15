@@ -72,7 +72,14 @@ export function browseAddress() {
 
 /** One control as the page gives it to the browse component: what it reads, what kind it is, and what it is called. */
 export type BrowseFilter =
-  | { key: string; kind: 'choice'; label: string; options: Array<{ value: string; label: string }> }
+  | {
+      key: string;
+      kind: 'choice';
+      label: string;
+      options: Array<{ value: string; label: string }>;
+      /** A grouping's offered terms by the IDs their renames left behind (#6418), when any has one. */
+      renamed?: Record<string, string>;
+    }
   | { key: string; kind: Exclude<BrowseFilterKind, 'choice'>; label: string };
 /** One sort: what it reads, how it compares, and its name (none for the title and date, which the site's wording names). */
 export interface BrowseSort {
@@ -271,6 +278,32 @@ function choiceOptions(state: ProjectState, collectionId: string, key: string): 
 }
 
 /**
+ * The terms of grouping `taxonomy` among `offered` by each ID their renames left behind (#6418), so a visitor's shared
+ * view that names one selects the term it names now: never an ID a term has now, offered or not, nor one two terms left
+ * behind, which names neither. Undefined when there is none.
+ */
+function formerTermIds(
+  settings: Collection['settings'],
+  taxonomy: string,
+  offered: ReadonlyArray<{ value: string }>
+): Record<string, string> | undefined {
+  const terms = own(settings.taxonomies, taxonomy)?.terms ?? {};
+  const owners = new Map<string, Set<string>>();
+  for (const [id, term] of Object.entries(terms)) {
+    for (const was of Array.isArray(term?.formerIds) ? term.formerIds : []) {
+      if (typeof was !== 'string' || Object.hasOwn(terms, was)) continue;
+      owners.set(was, (owners.get(was) ?? new Set()).add(id));
+    }
+  }
+  const shown = new Set(offered.map((o) => o.value));
+  const pairs = [...owners].flatMap(([was, ids]) => {
+    const [id] = ids;
+    return ids.size === 1 && shown.has(id) ? [[was, id] as const] : [];
+  });
+  return pairs.length ? Object.fromEntries(pairs) : undefined;
+}
+
+/**
  * The controls a collection's index shows, from its browse setting and the published entries its index lists (those its
  * archive dates keep, #4227), or, for a listing, the entries it shows: a choice offers only the options an entry has,
  * and a filter no entry has anything for (a choice with no option left, a range with no number) is left out, so no
@@ -291,7 +324,8 @@ export function browseControls(state: ProjectState, collectionId: string, shown?
     if (kind === 'choice') {
       const held = new Set(values.flatMap((v) => (Array.isArray(v) ? v : [])));
       const options = choiceOptions(state, collectionId, key).filter((o) => held.has(o.value));
-      if (options.length) filters.push({ key, kind, label, options });
+      const renamed = key.startsWith('terms.') ? formerTermIds(settings, key.slice(6), options) : undefined;
+      if (options.length) filters.push({ key, kind, label, options, ...(renamed ? { renamed } : {}) });
     } else if (kind === 'range') {
       if (values.some((v) => typeof v === 'number')) filters.push({ key, kind, label });
     } else filters.push({ key, kind, label });
@@ -488,24 +522,48 @@ const SHARED = '${BROWSE_PREFIX}';
 const offersSort = (controls, sort) => controls.sorts.some((s) => sort === s.key + ':asc' || sort === s.key + ':desc');
 
 /**
- * The view an address shares (#1895): its search, filters and sort, as far as the controls offer them. Whatever else
- * it names (a filter or option not offered, a number that is not one, a sort not offered) is left out.
+ * The view an address shares (#1895): its search, filters and sort, as far as the controls offer them. An option a
+ * term had before it was renamed is that term (#6418). Whatever else it names (a filter or option not offered, a number
+ * that is not one, a sort not offered) is left out.
  */
 export function sharedCriteria(controls, search) {
+	return readShared(controls, search).criteria;
+}
+
+/**
+ * Whether an address names any of a view the controls no longer offer (#6418): an option, a filter, the search or a
+ * sort, so a visitor knows it lists more than the view it was shared with. A number that is not one, or a yes/no that
+ * is neither, is no view of anything, as the controls would never have written it.
+ */
+export function sharedUnavailable(controls, search) {
+	return readShared(controls, search).unavailable;
+}
+
+function readShared(controls, search) {
 	const params = new URLSearchParams(search);
 	const get = (name) => params.get(SHARED + name);
 	const criteria = { query: '', choices: {}, yesno: {}, min: {}, max: {}, sort: '' };
+	// Each name of the view the controls can read: anything else it names with something in it is no longer offered.
+	const offered = new Set(controls.search ? ['q'] : []);
+	let unavailable = false;
 	// On one line, as the search box shows it.
 	if (controls.search) criteria.query = String(get('q') ?? '').replace(/[\\r\\n]+/g, ' ').trim();
 	for (const f of controls.filters) {
 		if (f.kind === 'choice') {
-			const picked = params.getAll(SHARED + f.key);
+			offered.add(f.key);
+			const has = (v) => f.options.some((o) => o.value === v);
+			const now = (v) => (has(v) ? v : f.renamed && Object.prototype.hasOwnProperty.call(f.renamed, v) && has(f.renamed[v]) ? f.renamed[v] : null);
+			const picked = params.getAll(SHARED + f.key).map(now);
+			if (picked.includes(null)) unavailable = true;
 			const values = f.options.map((o) => o.value).filter((v) => picked.includes(v));
 			if (values.length) criteria.choices[f.key] = values;
 		} else if (f.kind === 'yesno') {
+			offered.add(f.key);
 			const want = get(f.key);
 			if (want === 'yes' || want === 'no') criteria.yesno[f.key] = want;
 		} else {
+			offered.add(f.key + '.min');
+			offered.add(f.key + '.max');
 			// As a number field shows it: one written another way (0x10) it would show as nothing.
 			const lo = bound(get(f.key + '.min'));
 			const hi = bound(get(f.key + '.max'));
@@ -515,7 +573,12 @@ export function sharedCriteria(controls, search) {
 	}
 	const sort = get('sort');
 	if (offersSort(controls, sort)) criteria.sort = sort;
-	return criteria;
+	else if (String(sort ?? '').trim()) unavailable = true;
+	offered.add('sort');
+	for (const [name, value] of params) {
+		if (name.startsWith(SHARED) && !offered.has(name.slice(SHARED.length)) && value.trim()) unavailable = true;
+	}
+	return { criteria, unavailable };
 }
 
 /**
@@ -654,7 +717,7 @@ export const BROWSE_SVELTE = String.raw`<script>
 	 * language of the page; the fields' names are the author's.
 	 */
 	import { tick, untrack } from 'svelte';
-	import { bound, browse, isActive, shareSearch, sharedCriteria, sortChoices } from './collection-browse.js';
+	import { bound, browse, isActive, shareSearch, sharedCriteria, sharedUnavailable, sortChoices } from './collection-browse.js';
 	import { rememberSearch } from './search-history.js';
 	import { fill, visitorText, visitorTextLang } from './visitor-text.js';
 
@@ -674,6 +737,8 @@ export const BROWSE_SVELTE = String.raw`<script>
 	let soon;
 	let back;
 	let sort = $state('');
+	// Whether the address names some of a view the controls no longer offer (#6418): said until the address changes.
+	let unavailable = $state(false);
 	// How many pages of matches show beyond the first.
 	let more_pages = $state(0);
 	let entries = $state(null);
@@ -740,6 +805,7 @@ export const BROWSE_SVELTE = String.raw`<script>
 
 	/** The view the page's address names, in place of the controls' own when it differs. */
 	function arrive() {
+		unavailable = sharedUnavailable(controls, location.search);
 		const named = sharedCriteria(controls, location.search);
 		if (shareSearch(controls, named, '') === shareSearch(controls, $state.snapshot(criteria), '')) return;
 		clearTimeout(soon);
@@ -776,6 +842,8 @@ export const BROWSE_SVELTE = String.raw`<script>
 		const url = new URL(location.href);
 		url.search = shareSearch(controls, $state.snapshot(criteria), url.search);
 		if (url.href === location.href) return;
+		// The address names the view the controls show now, and nothing they don't offer.
+		unavailable = false;
 		// One the browser refuses leaves the view as it is.
 		Promise.resolve()
 			.then(() => address.replace(url))
@@ -859,6 +927,12 @@ export const BROWSE_SVELTE = String.raw`<script>
 		sort = '';
 		settle();
 		changed();
+		// An address naming only what the controls no longer offer changes no control: it goes all the same.
+		if (unavailable && address) {
+			clearTimeout(soon);
+			share();
+		}
+		unavailable = false;
 		await tick();
 		form?.querySelector('input, select')?.focus();
 	}
@@ -982,9 +1056,12 @@ export const BROWSE_SVELTE = String.raw`<script>
 				</select>
 			</label>
 		{/if}
-		<button type="button" form={detached} class="so-browse__button" disabled={!active} onclick={clear}>{text().browseClear}</button>
+		<button type="button" form={detached} class="so-browse__button" disabled={!active && !unavailable} onclick={clear}>{text().browseClear}</button>
 	</fieldset>
 	<div class="so-browse__status">
+		{#if unavailable}
+			<p class="so-browse__unavailable" lang={textLang('browseUnavailable')} dir="auto">{text().browseUnavailable}</p>
+		{/if}
 		<!-- A reversed range is read out here and shown by its own fields. -->
 		<p role="status" tabindex="-1" class={pointed.length ? 'so-browse__unseen' : undefined} bind:this={said}>{#each pointed as f, i (f.key)}{i ? ' ' : ''}{several ? f.label + ': ' : ''}<span lang={textLang('browseRange')}>{text().browseRange}</span>{:else}{status}{/each}</p>
 		{#if active && failed && !reversed.length}
@@ -1148,6 +1225,11 @@ export const BROWSE_SVELTE = String.raw`<script>
 	}
 	.so-browse__status p {
 		margin: 0;
+	}
+	/* A line of its own above the count, marked, since it says the list is wider than the link asked. */
+	.so-browse__status .so-browse__unavailable {
+		flex-basis: 100%;
+		font-weight: 600;
 	}
 	.so-browse__status .so-browse__unseen {
 		position: absolute;

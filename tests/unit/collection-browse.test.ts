@@ -450,6 +450,7 @@ describe('the matching code', () => {
     browse: (entries: unknown[], controls: unknown, criteria: unknown, locale?: string) => Array<{ id: string }>;
     isActive: (c: unknown) => boolean;
     sharedCriteria: (controls: unknown, search: string) => Record<string, unknown>;
+    sharedUnavailable: (controls: unknown, search: string) => boolean;
     shareSearch: (controls: unknown, criteria: unknown, search: string) => string;
     sortChoices: (
       c: unknown,
@@ -625,6 +626,66 @@ describe('the matching code', () => {
     const unsearched = { ...controls, search: false };
     expect(h.sharedCriteria(unsearched, '?browse.q=north')).toEqual(none);
     expect(h.shareSearch(unsearched, { ...none, query: 'north' }, '')).toBe('');
+  });
+
+  it('keeps a shared view of a renamed term, and says when a link names what the index no longer offers (#6418)', async () => {
+    const h = await helper();
+    const rename = (state: ProjectState, termId: string, label: string) =>
+      run(state, { type: 'collection.renameTerm', collectionId: 'homes', taxonomyId: 'region', termId, label } as EditOperation);
+    const shared = '?ref=notes&browse.terms.region=north&browse.field.status=sale&browse.sort=field.price%3Aasc';
+    const view = { ...none, choices: { 'terms.region': ['north'], 'field.status': ['sale'] }, sort: 'field.price:asc' };
+    expect(h.sharedCriteria(controls, shared)).toEqual(view);
+    expect(h.sharedUnavailable(controls, shared)).toBe(false);
+    const before = ids(h, view);
+    expect(before).toEqual(['en_cafe', 'en_cliff']);
+    const matching = (state: ProjectState) => {
+      const now = browseControls(state, 'homes');
+      return { view: h.sharedCriteria(now, shared), unavailable: h.sharedUnavailable(now, shared), now };
+    };
+    // Renamed, the link still selects it, with its other criteria, and lists the same entries in the same order.
+    const once = rename(s, 'north', 'Northern Shore');
+    expect(once.collections.homes.settings.taxonomies.region.terms['northern-shore']).toMatchObject({
+      label: 'Northern Shore',
+      formerIds: ['north']
+    });
+    const first = matching(once);
+    expect(first.view).toEqual({ ...view, choices: { 'terms.region': ['northern-shore'], 'field.status': ['sale'] } });
+    expect(first.unavailable).toBe(false);
+    expect(h.browse(buildBrowseIndex(once, 'homes'), first.now, first.view, 'en').map((e) => e.id)).toEqual(before);
+    // The address it writes next names the term by its ID now.
+    expect(h.shareSearch(first.now, first.view, '?ref=notes')).toBe(
+      '?ref=notes&browse.terms.region=northern-shore&browse.field.status=sale&browse.sort=field.price%3Aasc'
+    );
+    // Renamed again, a link from before either rename selects it.
+    const twice = rename(once, 'northern-shore', 'Upper Coast');
+    expect(twice.collections.homes.settings.taxonomies.region.terms['upper-coast'].formerIds).toEqual(['north', 'northern-shore']);
+    expect(matching(twice).view.choices).toEqual({ 'terms.region': ['upper-coast'], 'field.status': ['sale'] });
+    expect(h.sharedCriteria(browseControls(twice, 'homes'), '?browse.terms.region=northern-shore').choices).toEqual({
+      'terms.region': ['upper-coast']
+    });
+    // Renamed back, the ID it has again is its own, not a former one.
+    const back = rename(once, 'northern-shore', 'North Coast');
+    expect(back.collections.homes.settings.taxonomies.region.terms.north.formerIds).toEqual(['northern-shore']);
+    expect(matching(back)).toMatchObject({ view, unavailable: false });
+    // A term given the old ID afterwards is what the ID names now.
+    const reused = run(once, {
+      type: 'collection.createTerm',
+      collectionId: 'homes',
+      taxonomyId: 'region',
+      termId: 'north',
+      label: 'North'
+    } as EditOperation);
+    const shadowed = browseControls(reused, 'homes').filters.find((f) => f.key === 'terms.region');
+    expect(shadowed).not.toHaveProperty('renamed');
+    // Deleted, the link says it asks for what the index no longer offers, and lists the rest of its view.
+    const gone = run(once, { type: 'collection.removeTerm', collectionId: 'homes', taxonomyId: 'region', termId: 'northern-shore' } as EditOperation);
+    expect(matching(gone)).toMatchObject({ view: { ...none, choices: { 'field.status': ['sale'] }, sort: 'field.price:asc' }, unavailable: true });
+    // So does a filter, a search or a sort no longer offered, but no parameter the view never had, and no blank one.
+    expect(h.sharedUnavailable(controls, '?browse.field.motive=normal')).toBe(true);
+    expect(h.sharedUnavailable({ ...controls, search: false }, '?browse.q=north')).toBe(true);
+    expect(h.sharedUnavailable(controls, '?browse.sort=field.motive%3Aasc')).toBe(true);
+    expect(h.sharedUnavailable(controls, '?ref=a&browse.q=&browse.sort=')).toBe(false);
+    expect(h.sharedUnavailable(controls, '?browse.field.price.min=lots&browse.field.garden=maybe')).toBe(false);
   });
 
   it('names each sort with the field and its direction', async () => {

@@ -132,6 +132,8 @@ export const MAX_TAXONOMIES = 10;
 /** The key of a WordPress taxonomy a grouping was filled from (CollectionTaxonomy.wordpressTaxonomy), as WordPress allows one. */
 const WORDPRESS_TAXONOMY_KEY = /^[a-z0-9_-]{1,32}$/;
 export const MAX_TERMS = 200;
+/** The most former IDs a term keeps (CollectionTerm.formerIds), its latest renames'. */
+export const MAX_FORMER_TERM_IDS = 20;
 const MAX_FIELDS = 30;
 /** The most entries one reference field names, as many as an entry can be filed under in one grouping. */
 export const MAX_REFERENCES = 50;
@@ -973,12 +975,15 @@ function normalizeTaxonomies(
       const description = textOf('description');
       // The WordPress term an import made it of (#6282): kept while a change leaves it out.
       const slug = term.wordpressSlug ?? keptTerm?.wordpressSlug;
+      // The IDs its renames left behind (#6418) are the engine's record, never given by a change: kept as they were.
+      const formerIds = keptTerm?.formerIds?.filter((f) => typeof f === 'string' && f !== termId && isTermId(f));
       out[id].terms[termId] = {
         label,
         ...(seoTitle ? { seoTitle } : {}),
         ...(description ? { description } : {}),
         ...((term.noindex ?? keptTerm?.noindex) === true ? { noindex: true as const } : {}),
-        ...(typeof slug === 'string' && slug && slug.length <= 700 ? { wordpressSlug: slug } : {})
+        ...(typeof slug === 'string' && slug && slug.length <= 700 ? { wordpressSlug: slug } : {}),
+        ...(formerIds?.length ? { formerIds: formerIds.slice(-MAX_FORMER_TERM_IDS) } : {})
       };
     }
   }

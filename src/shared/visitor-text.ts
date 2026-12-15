@@ -159,6 +159,7 @@ export const VISITOR_TEXT_KEYS = [
   'browseMin',
   'browseMax',
   'browseRange',
+  'browseUnavailable',
   'browseClear',
   'browseLoading',
   'browseFailed',
@@ -730,6 +731,11 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       { key: 'browseMin', label: 'Minimum', hint: 'The lowest number a number filter lets through.' },
       { key: 'browseMax', label: 'Maximum', hint: 'The highest number a number filter lets through.' },
       { key: 'browseRange', label: 'Reversed range', hint: 'Shown on a number filter whose minimum is above its maximum.' },
+      {
+        key: 'browseUnavailable',
+        label: 'Options no longer offered',
+        hint: 'Shown when a shared link to the index asks for a filter, option or sort it no longer offers.'
+      },
       { key: 'browseClear', label: 'Clear all', hint: 'The button that clears the search, filters and sorting.' },
       {
         key: 'browseLoading',
@@ -1110,6 +1116,7 @@ const EN: VisitorText = {
   browseMin: 'Minimum',
   browseMax: 'Maximum',
   browseRange: 'The minimum must be at or below the maximum.',
+  browseUnavailable: 'This link includes options that are no longer available.',
   browseClear: 'Clear all',
   browseLoading: 'Loading…',
   browseFailed: 'The list could not load.',
@@ -1362,6 +1369,7 @@ const AR: VisitorText = {
   browseMin: 'الحد الأدنى',
   browseMax: 'الحد الأقصى',
   browseRange: 'يجب ألا يتجاوز الحد الأدنى الحد الأقصى.',
+  browseUnavailable: 'يتضمن هذا الرابط خيارات لم تعد متاحة.',
   browseClear: 'مسح الكل',
   browseLoading: 'جارٍ التحميل…',
   browseFailed: 'تعذّر تحميل القائمة.',
@@ -1612,6 +1620,7 @@ const HE: VisitorText = {
   browseMin: 'מינימום',
   browseMax: 'מקסימום',
   browseRange: 'המינימום חייב להיות קטן מהמקסימום או שווה לו.',
+  browseUnavailable: 'הקישור הזה כולל אפשרויות שכבר אינן זמינות.',
   browseClear: 'ניקוי הכול',
   browseLoading: 'בטעינה…',
   browseFailed: 'לא ניתן היה לטעון את הרשימה.',
