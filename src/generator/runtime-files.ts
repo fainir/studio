@@ -2127,6 +2127,77 @@ export function crossFadePages() {
 }
 `;
 
+/** The runtime file that loads a page whole once a newer build of the website is published (NEW_VERSION_JS). */
+export const NEW_VERSION_FILE = 'new-version.js';
+
+/**
+ * How long a move to another page waits to hear whether a newer build of the website is published, in milliseconds,
+ * before it shows the page from what the browser already has.
+ */
+export const NEW_VERSION_WAIT_MS = 1000;
+
+/**
+ * A page already open in a visitor's browser never shows a page of an older build once a newer one is published
+ * (#6452). The root layout calls it once, on the website only: the editor's preview is always the site as it is.
+ */
+export const NEW_VERSION_JS = `/**
+ * A visitor moving around the site never sees a page of the build their tab first loaded once a newer one is
+ * published. SvelteKit shows a page it already has in the browser (one the visitor has been to, or one it loaded
+ * ahead as the pointer passed over a link) from what it has, without asking the website, and asks whether the
+ * website has a newer build only when a page it does not have fails to load. So a page visited before a change
+ * would show the old prices, and the next page, which the browser did not have, the new ones.
+ *
+ * As each move to another page starts, the website is asked which build it serves (SvelteKit's _app/version.json),
+ * while the page loads. Once the answer is a newer build, the page the visitor is moving to loads whole, from the
+ * website, as it would with a reload. A move within the page (a search or a filter rewriting its address) stays as
+ * it is, and so does every move while the answer has not come within a moment, or cannot come (offline): the next
+ * move to another page asks again. The editor's preview, which runs Vite's development server, never asks.
+ */
+import { beforeNavigate, onNavigate } from '$app/navigation';
+import { updated } from '$app/state';
+
+// How long a move waits for the answer before it shows the page from what the browser has.
+const WAIT_MS = ${NEW_VERSION_WAIT_MS};
+
+/** Whether this navigation puts another page of the site in place without loading it whole. */
+function toAnotherPage(navigation) {
+	if (navigation.willUnload || navigation.shallow) return false;
+	const from = navigation.from?.url;
+	const to = navigation.to?.url;
+	return !!from && !!to && from.origin === to.origin && from.pathname !== to.pathname;
+}
+
+/** Whether the website serves a newer build, or false when the answer takes longer than WAIT_MS. */
+function newer(check) {
+	let timer;
+	const late = new Promise((answer) => (timer = setTimeout(answer, WAIT_MS, false)));
+	return Promise.race([check, late]).finally(() => clearTimeout(timer));
+}
+
+export function loadNewVersion() {
+	// The question asked as the latest move started, so it is answered while the page loads.
+	let asked = null;
+
+	beforeNavigate((navigation) => {
+		asked = toAnotherPage(navigation) ? updated.check() : null;
+	});
+
+	onNavigate(async (navigation) => {
+		const check = asked;
+		asked = null;
+		if (!toAnotherPage(navigation)) return;
+		if (!(await newer(check ?? updated.check()))) return;
+		// The address is already the next page's: SvelteKit has put it in the browser's history. Without the history
+		// entry's SvelteKit state, the page loads as a new visit, at its top or at the section its address names,
+		// rather than where the page being left was scrolled to, which SvelteKit keeps for that entry as it unloads.
+		history.replaceState(null, '', location.href);
+		location.reload();
+		// SvelteKit never puts the old build's page in place: the new one is loading.
+		return new Promise(() => {});
+	});
+}
+`;
+
 /**
  * The note the draft keeper puts after a form whose message it gave back (DRAFTS_JS), in site.css: the size and ink
  * of the text around it, with the weight of an outcome and a mark one line tall, a step below the form. Its class
