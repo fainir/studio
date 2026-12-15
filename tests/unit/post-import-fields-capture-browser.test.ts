@@ -407,18 +407,19 @@ describe.skipIf(!OUT || !browserInstalled)('Custom fields capture (#6151)', { ti
     });
     await page.goto(`${SITE}/`);
     await page.getByTestId('post-import-fields').waitFor();
-    await page.evaluate(() => document.fonts.ready);
+    await page.evaluate('document.fonts.ready');
     return { page, errors };
   };
 
   /** The custom fields' heading at the top of the review's scrolling body, as an author arriving at them sees it. */
   const toFields = async (page: Page) => {
-    await page.evaluate(() => {
-      const fields = document.querySelector('[data-testid="post-import-fields"]')!.closest('.post-import-choice')!;
-      let box: HTMLElement | null = fields.parentElement;
+    // A string, run in the page: the tests are type-checked without the DOM's types.
+    await page.evaluate(`(() => {
+      const fields = document.querySelector('[data-testid="post-import-fields"]').closest('.post-import-choice');
+      let box = fields.parentElement;
       while (box && !(box.scrollHeight > box.clientHeight + 1 && getComputedStyle(box).overflowY !== 'visible')) box = box.parentElement;
       if (box) box.scrollTop += fields.getBoundingClientRect().top - box.getBoundingClientRect().top - 12;
-    });
+    })()`);
     await page.waitForTimeout(150);
   };
 
