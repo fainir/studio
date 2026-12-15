@@ -14,10 +14,12 @@ import {
   forgetPressOnHeading,
   headingCodeText,
   headingRef,
+  headingScope,
   notePressOnHeading,
   pressBeginsHeadingEdit,
   unwrittenHeading
 } from '../../src/renderer/src/lib/first-heading';
+import { featuredPost, splitTitle } from './helpers/title-sections';
 
 const colorIds = (s: ProjectState) => (findTheme(s.site.themeId)?.tokens ?? []).filter((t) => t.group === 'color').map((t) => t.id);
 const recordOf = (s: ProjectState): FirstStepsRecord => ({ start: firstStepsStart(s, colorIds(s)) });
@@ -65,6 +67,29 @@ describe('a new site’s main heading on the canvas', () => {
     expect(unwrittenHeading(state, record, { ref: headingRef(h) })).toBe(true);
     // The section around it is not the heading.
     expect(unwrittenHeading(state, record, { ref: { owner, instancePath: [], nodeId: 'n_sec' } })).toBe(false);
+  });
+
+  it('says what a heading in several fields, or a post’s title, is before it is written (#6420)', () => {
+    const business = createStarterState('business', 'Harbour Lane Studio', false);
+    expect(headingScope(business, headingTarget(business)!)).toBeNull();
+    const split = splitTitle();
+    const h = headingTarget(split)!;
+    expect(headingScope(split, h)).toContain('made of 2 fields: First part and Second part.');
+    // A press on either part's words edits those words; one on the line under it does not.
+    const record = recordOf(split);
+    const ref = headingRef(h);
+    const code = headingCodeText(split, h)!;
+    expect(code.prop).toBe('before');
+    expect(unwrittenHeading(split, record, { ref, code })).toBe(true);
+    expect(unwrittenHeading(split, record, { ref, code: { ...code, prop: 'after' } })).toBe(true);
+    expect(unwrittenHeading(split, record, { ref, code: { ...code, prop: 'title' } })).toBe(false);
+    // A post's title is written in the post, never over the section that shows it.
+    const post = featuredPost();
+    const led = headingTarget(post)!;
+    expect(headingScope(post, led)).toContain(`the title of the post “${led.value}”`);
+    expect(headingCodeText(post, led)).toBeNull();
+    expect(unwrittenHeading(post, recordOf(post), { ref: headingRef(led), code: { ...code, prop: 'title' } })).toBe(false);
+    expect(unwrittenHeading(post, recordOf(post), { ref: headingRef(led) })).toBe(false);
   });
 
   it('begins an edit from the first press on the heading only while the right panel waits, once per opening', () => {

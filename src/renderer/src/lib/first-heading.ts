@@ -4,30 +4,50 @@
  * done, shared/first-steps), a click on it begins an edit of its words on the page, and the step begins one with its
  * words selected. Pure, so the unit tests read it without the canvas.
  */
-import { firstStepsDone, headingTarget, type FirstStepsRecord } from '@shared/first-steps';
+import { firstStepsDone, headingTarget, type FirstStepsRecord, type Heading } from '@shared/first-steps';
 import { codeTextDesc, codeTextTarget, type CodeTextTarget } from '@shared/model';
 import type { ProjectSnapshot } from '@shared/api';
 import type { ElementRef, ProjectState } from '@shared/types';
+import { listOf } from './list-of';
 
 /** The heading Get started points at, as the canvas selects it: the section placing it, or the heading element itself. */
 export function headingRef(h: { pageId: string; nodeId: string }): ElementRef {
   return { owner: { kind: 'page', id: h.pageId }, instancePath: [], nodeId: h.nodeId };
 }
 
+/** Whether the heading is an element of its own on the page, not a property of the section showing it. */
+export const headingElement = (state: ProjectState, h: { pageId: string; nodeId: string }): boolean =>
+  state.pages[h.pageId]?.nodes[h.nodeId]?.kind === 'text';
+
 /**
- * The marked text a code section shows its heading in, when its heading is a property of its own (`prop` "heading"),
- * as a double-click on it names it: null for a heading element's own text, or one a code section cannot have typed over.
+ * The marked text a code section shows its heading in, when its heading is a property of its own (`prop`), as a
+ * double-click on it names it: null for a heading element's own text, a post's title, or one a code section cannot have
+ * typed over.
  */
-export function headingCodeText(state: ProjectState, h: { pageId: string; nodeId: string; prop: string }): CodeTextTarget | null {
-  if (h.prop === 'text') return null;
+export function headingCodeText(state: ProjectState, h: Pick<Heading, 'pageId' | 'nodeId' | 'prop' | 'entry'>): CodeTextTarget | null {
+  if (h.entry || headingElement(state, h)) return null;
   const desc = codeTextDesc({ owner: { kind: 'page', id: h.pageId }, nodeId: h.nodeId, prop: h.prop, rich: false, label: '' });
   return codeTextTarget(state, desc);
 }
 
 /**
+ * What the step says of a heading that isn't one text on the page (#6420), so its author knows what they are about to
+ * change before typing: the fields it is made of, or the post whose title it is. Null for an ordinary one.
+ */
+export function headingScope(state: ProjectState, h: Heading): string | null {
+  if (h.entry)
+    return `The home page heading is the title of the post “${h.value}”. Opens the post: a new title there shows everywhere the post does.`;
+  if (!h.parts) return null;
+  const node = state.pages[h.pageId]?.nodes[h.nodeId];
+  const def = node?.kind === 'instance' ? state.components[node.definitionId] : undefined;
+  const labels = h.parts.map((prop) => def?.properties[prop]?.label ?? prop);
+  return `The home page heading is made of ${labels.length} fields: ${listOf(labels)}. Opens the first in the Inspector, where the others are too.`;
+}
+
+/**
  * Whether text picked on the canvas is the home page's main heading, while Get started still asks for it to be
- * rewritten: the text is the heading's own (a code section's heading property, or a heading element's words), not
- * another text of the same section, nor one item's.
+ * rewritten: the text is the heading's own (a code section's heading property, any one of them when it has several, or
+ * a heading element's words), not another text of the same section, nor one item's, nor a post's title.
  */
 export function unwrittenHeading(
   state: ProjectState,
@@ -36,19 +56,19 @@ export function unwrittenHeading(
 ): boolean {
   if (!record) return false;
   const h = headingTarget(state);
-  if (!h || firstStepsDone(state, record).heading) return false;
+  if (!h || h.entry || firstStepsDone(state, record).heading) return false;
   const { ref, code } = picked;
   if (code)
     return (
       code.owner.kind === 'page' &&
       code.owner.id === h.pageId &&
       code.nodeId === h.nodeId &&
-      code.prop === h.prop &&
+      (h.parts ?? [h.prop]).includes(code.prop) &&
       code.field === undefined &&
       code.itemId === undefined
     );
   return (
-    h.prop === 'text' &&
+    headingElement(state, h) &&
     ref.owner.kind === 'page' &&
     ref.owner.id === h.pageId &&
     ref.nodeId === h.nodeId &&

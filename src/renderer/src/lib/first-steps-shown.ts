@@ -25,7 +25,9 @@ export function shownFirstSteps(state: ProjectState, contentMode: boolean, forms
 function rewritable(state: ProjectState): boolean {
   const target = headingTarget(state);
   if (!target) return false;
-  const { pageId, nodeId, prop } = target;
+  const { pageId, nodeId, prop, entry } = target;
+  // A post's title is the post's own, whatever is locked on the page that lists it.
+  if (entry) return !contentModeChecker(state)({ type: 'entry.update', ...entry, title: 'Words' });
   const page = state.pages[pageId];
   if (lockedAt(page, nodeId)) return false;
   const owner = { kind: 'page', id: pageId } as const;

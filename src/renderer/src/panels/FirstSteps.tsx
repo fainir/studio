@@ -9,6 +9,7 @@ import {
   type FirstStepId,
   type FirstStepsOutcome,
   type FirstStepsRecord,
+  type Heading,
   type VisitorGoal
 } from '@shared/first-steps';
 import { visitorSetUp, type VisitorRoute } from '@pipeline/visitor-action';
@@ -20,7 +21,7 @@ import { openInsertSearch } from '../lib/insert-focus';
 import { contentMode } from '../lib/content-mode';
 import { shownFirstSteps } from '../lib/first-steps-shown';
 import { keepingPages } from '../lib/small-window-pages';
-import { headingCodeText, headingRef, requestHeadingEdit } from '../lib/first-heading';
+import { headingCodeText, headingElement, headingRef, headingScope, requestHeadingEdit } from '../lib/first-heading';
 import { sameRef, type ElementRef } from '@shared/types';
 import type { ProjectSnapshot } from '@shared/api';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
@@ -48,6 +49,12 @@ const STEPS: Record<FirstStepId, { title: string; hint: string }> = {
 };
 /** The heading step when the home page has no section with a heading to rewrite. */
 const NO_HEADING_HINT = 'Opens the home page, to add a section with a heading from Insert.';
+
+/** What the heading step says it does, for the heading it goes to now (#6420). */
+function headingHint(state: ProjectSnapshot['state']): string {
+  const h = headingTarget(state);
+  return h ? (headingScope(state, h) ?? STEPS.heading.hint) : NO_HEADING_HINT;
+}
 
 /** A step's name. A site that began with no heading on its home page (a Blank site) has one to add, not rewrite: the
  *  step is done once a section with a heading leads the home page (shared/first-steps). Content mode adds no section,
@@ -118,9 +125,15 @@ function openColors() {
  * Rewrite the main heading (#4994): its words selected on the page to type over, as the Welcome screen shows, with the
  * page kept at its size (no right panel opens for it). Where the canvas cannot do that (a read-only project, a heading
  * with no words for the page to show, no canvas, or a page that never shows it), its field in the Inspector instead.
- * The list is in the Pages view, which stays either way.
+ * The list is in the Pages view, which stays either way. A heading made of several fields goes to the Inspector too,
+ * where all of them show, and one that is a post's title to that title in the post, as the step says (headingScope,
+ * #6420).
  */
-function rewriteHeading(snap: ProjectSnapshot, h: NonNullable<ReturnType<typeof headingTarget>>) {
+function rewriteHeading(snap: ProjectSnapshot, h: Heading) {
+  if (h.entry) {
+    backToEdit();
+    return openEditorDestination({ kind: 'entry', ...h.entry, field: 'title' });
+  }
   const field = () =>
     keepingPages(() =>
       openEditorDestination(
@@ -129,7 +142,7 @@ function rewriteHeading(snap: ProjectSnapshot, h: NonNullable<ReturnType<typeof 
       )
     );
   const code = headingCodeText(snap.state, h);
-  if (snap.readOnly || !h.value || (h.prop !== 'text' && !code)) return field();
+  if (snap.readOnly || !h.value || h.parts || (!code && !headingElement(snap.state, h))) return field();
   const ref = headingRef(h);
   const opening = snap.workspaceKey;
   backToEdit();
@@ -145,7 +158,8 @@ function rewriteHeading(snap: ProjectSnapshot, h: NonNullable<ReturnType<typeof 
 
 /**
  * Whether what a step opened is still open, as the store shows it: Site styles, Preview, Export. Add a page's form
- * says it closed by an event (PagesPanel), and the heading step lasts while what it selected stays selected.
+ * says it closed by an event (PagesPanel), and the heading step lasts while what it selected stays selected, or the
+ * post whose title it is stays open.
  */
 function stepOpen(id: FirstStepId, s: ReturnType<typeof getState>, selected: ElementRef | null): boolean | null {
   // The route opens under its own step: nothing else is opened to wait for.
@@ -153,7 +167,10 @@ function stepOpen(id: FirstStepId, s: ReturnType<typeof getState>, selected: Ele
   if (id === 'style') return s.dockOpen && s.rightTab === 'styles';
   if (id === 'preview') return s.mode === 'preview';
   if (id === 'publish') return s.modal?.kind === 'export';
-  if (id === 'heading') return !!selected && sameRef(s.selection, selected);
+  if (id === 'heading') {
+    if (s.post) return !!s.snapshot && headingTarget(s.snapshot.state)?.entry?.entryId === s.post.entryId;
+    return !!selected && sameRef(s.selection, selected);
+  }
   return null;
 }
 
@@ -460,7 +477,7 @@ export function FirstSteps() {
                       </span>
                       {isNext && (
                         <span id={`${listId}-${id}-hint`} className="gs-step-hint">
-                          {isRoute ? visitorStepHint(route) : id === 'heading' && !headingTarget(state!) ? NO_HEADING_HINT : STEPS[id].hint}
+                          {isRoute ? visitorStepHint(route) : id === 'heading' ? headingHint(state!) : STEPS[id].hint}
                         </span>
                       )}
                     </span>
