@@ -548,6 +548,25 @@ export function requestItemReach(key: string) {
 }
 
 /**
+ * Select a placement as a whole, from one of its parts, and land on its Layout choice in Design (#6363).
+ */
+export function showPlacementLayout(ref: ElementRef) {
+  const workspace = getState().snapshot?.workspaceKey;
+  setState({ selection: ref, styleState: null, styleStatePart: null });
+  const still = () => {
+    const now = getState();
+    return now.snapshot?.workspaceKey === workspace && sameSelection(now.selection, ref);
+  };
+  revealWhenShown(
+    'design',
+    // A code component's plain menu, or a design's own, which previews its options.
+    '[data-section="design"] :is(select[data-axis="layout"], [data-testid="variant-layout"] button[role="combobox"])',
+    still,
+    () => focusInspector(0, still)
+  );
+}
+
+/**
  * Select one item's part of a placement on its own (the picture of one Gallery row), with that part's Style set to
  * this item alone and at rest (at `scope`, when given), and land on one of its Style rows once its Inspector shows
  * it: a row's picture going to its own Image focus (#4094). Only the Inspector moves; nothing happens once the

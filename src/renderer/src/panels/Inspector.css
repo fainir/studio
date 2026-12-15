@@ -860,6 +860,16 @@
     font-size: 12px;
     line-height: 1.5;
   }
+  /* A part's way to its section's Layout choice (#6363), under the header. */
+  .insp-arrange {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 10px 14px 2px;
+    font-size: 12px;
+    line-height: 1.5;
+  }
   /* A slot of a placement, selected on the canvas or picked in Layers for Insert (#652, #6066): what it is for, and
      while picked, that the next thing added goes there, with the way to Insert beside it. */
   .insp-slot {

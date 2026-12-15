@@ -52,6 +52,7 @@ import {
   useDevUrl
 } from './styling';
 import { focusName, openList, selectAndFocus } from './reveal';
+import { SectionLayoutNote } from './layout-note';
 import { OwnerScope, PartsButton } from './scopes';
 import { nodeAlive, propAlive, readProp, rowAlive } from './edits';
 
@@ -302,6 +303,7 @@ export function CodePartInspector({
           }
         />
       </Header>
+      <SectionLayoutNote parent={parent} def={def} node={inst} partId={partId} />
       {fromEntry && (
         <Section title="Entry" id="part-entry" level={LEVEL}>
           <EntrySourceNote state={state} selection={selection} />
