@@ -168,6 +168,8 @@ import {
   ownGrouping
 } from './source';
 import {
+  archiveFolderProblem,
+  oldArchiveFolder,
   oldEntryAddressProblem,
   oldUrlPath,
   oldUrlUnder,
@@ -202,7 +204,14 @@ import { keptLinkNotes, settleNotes, type DraftLinkNotes } from '@shared/kept-pa
 import { clipAtWord } from '@shared/clip-text';
 import { pluralNoun } from '@shared/content';
 import { isDefaultLayout } from '@engine/collection-layouts';
-import type { PostImportComparison, PostImportDifference, PostImportFrontPage, PostImportSetting, PostImportSettingKey } from '@shared/api';
+import type {
+  PostImportArchiveFolder,
+  PostImportComparison,
+  PostImportDifference,
+  PostImportFrontPage,
+  PostImportSetting,
+  PostImportSettingKey
+} from '@shared/api';
 import {
   BRIEF_COMPARE_LIMIT,
   comparePage,
@@ -744,6 +753,11 @@ export interface PostImportPlan {
    * is filed under, while the collection has its terms' pages. Absent for none.
    */
   visibilityUnknown?: Array<{ taxonomy: TaxonomyId; label: string; reason: string }>;
+  /**
+   * The groupings of `archiveUnknown` whose archives' folder the author may say (#6198), and those they said it of
+   * (PostImportPreview.archiveFolders), by the WordPress taxonomy's key.
+   */
+  archiveFolders?: PostImportArchiveFolder[];
   /**
    * The folders a WordPress export's category and tag archives are guessed to be in (#6294): WordPress's own
    * (`/category/`, under the site's installation), as an export names none and no link in its posts and pages shows
@@ -1826,6 +1840,11 @@ export function planPostImport(
      * language a collection of their own (#6313).
      */
     editions?: boolean;
+    /**
+     * The folder each of the WordPress site's own taxonomies served its terms' archives from, by its key, as the author
+     * confirmed it for one the source doesn't say it of (#6198): one that can't be it is refused, with why.
+     */
+    archiveFolders?: Readonly<Record<string, string>>;
     /**
      * A custom post type of a WordPress source whose posts go into a new collection of records made for it (#6142,
      * newCollectionFor), in place of `collectionId`: its posts come alone, without the site's pages, menus or settings.
@@ -3662,6 +3681,7 @@ export function planPostImport(
   const archiveUnknown: NonNullable<PostImportPlan['archiveUnknown']> = [];
   const visibilityUnknown: NonNullable<PostImportPlan['visibilityUnknown']> = [];
   const archiveGuessed: NonNullable<PostImportPlan['archiveGuessed']> = [];
+  const archiveFolderChoices: PostImportArchiveFolder[] = [];
   const archiveAsides: NonNullable<PostImportPlan['archiveAsides']> = [];
   const archiveSources: PostImportPlan['archiveSources'] = {};
   let archivePageSizes: PostImportPlan['archivePageSizes'];
@@ -3672,8 +3692,9 @@ export function planPostImport(
   let feedRedirect: PostImportPlan['feedRedirect'];
   let feedKept: string | undefined;
   const archiveSeen: ArchiveSeen[] = [];
-  // The link a menu's address of an old author's archive becomes (#4339), once the authors are known.
-  let menuAuthorLink: ((url: string) => LinkValue | null) | undefined;
+  // The link a menu's address of an old author's archive becomes (#4339), or of a term's in a folder the author confirmed
+  // (#6198), once the authors and terms are known.
+  let menuArchiveLink: ((url: string) => LinkValue | null) | undefined;
   // The old site's own installation: a Markdown folder names none, so it has no archive addresses to keep.
   // The groupings whose terms get pages of their own here though nothing says the old site made them public (#6209),
   // whatever the old site's addresses were: the review counts the terms the posts it brings are filed under.
@@ -3694,9 +3715,29 @@ export function planPostImport(
     // names none: the old site's own links to its archives in the posts and pages show them (#6294), and else they are
     // WordPress's own, a guess, whose addresses are kept but never counted as the old site's (`guessed`).
     const exported = source.wordpressFolders === undefined;
+    // The folder the author says each of the site's own taxonomies served its archives from (#6198), where the source
+    // doesn't: by its grouping, checked below.
+    const asked = new Map<TaxonomyId, string>();
+    for (const g of filing)
+      if (g.own && !g.own.dates && !g.own.folder && Object.hasOwn(opts.archiveFolders ?? {}, g.own.key))
+        asked.set(g.id, oldArchiveFolder(opts.archiveFolders![g.own.key]));
     // Every post's and page's links, those already here too, which updating them may bring.
     const linked =
-      exported && source.site ? linkedFolders(source, linksToOldSite(posts, pages, source.site, postAddresses, mount), home, mount) : {};
+      exported && source.site
+        ? linkedFolders(
+            source,
+            linksToOldSite(posts, pages, source.site, postAddresses, mount),
+            home,
+            mount,
+            // A link to a term where the author says its archive was shows no category's or tag's folder (#6198).
+            filing.flatMap((g) => {
+              const folder = asked.get(g.id);
+              return folder
+                ? [{ folder, slugs: new Set(source.posts.flatMap((p) => sourceTerms(p, g.source).map((t) => lower(t.slug ?? '')))) }]
+                : [];
+            })
+          )
+        : {};
     const oldFolders: WordPressFolders | null =
       source.wordpressFolders === undefined
         ? { ...WORDPRESS_FOLDERS, ...(linked.category ? { category: linked.category } : {}), ...(linked.tag ? { tag: linked.tag } : {}) }
@@ -3711,10 +3752,96 @@ export function planPostImport(
             : []
         )
       : [];
+    // And those the author confirmed (#6198), after them, whatever addresses the site has now: each under its parents too
+    // where its terms have any, as nothing says whether the addresses named them.
+    const parented = (g: PlannedGrouping) => Object.keys(g.own?.paths ?? {}).length > 0;
+    const folderProblems = new Map<TaxonomyId, string>();
+    for (const g of filing) {
+      const folder = asked.get(g.id);
+      if (folder === undefined) continue;
+      const problem = archiveFolderProblem(folder) ?? folderHolder(g, folder);
+      if (problem) folderProblems.set(g.id, /[.]$/.test(problem) ? problem : `${problem[0].toUpperCase()}${problem.slice(1)}.`);
+    }
+    const confirmed = filing.flatMap((g): OwnFolder[] =>
+      asked.has(g.id) && !folderProblems.has(g.id) ? [{ taxonomy: g.id, folder: asked.get(g.id)!, nested: parented(g) }] : []
+    );
+    /**
+     * Why the old site can't have served grouping `g`'s archives from `folder`, or null: something else had that address,
+     * on the old site or here, or it is another archive's folder.
+     */
+    function folderHolder(g: PlannedGrouping, folder: string): string | null {
+      const old = `${home}/${folder}/`;
+      const at = keptAddress(mount, old);
+      const child = `${at ?? old}x/`;
+      const problem = redirectSourceProblem(child);
+      if (problem) return problem;
+      const k = lower(old);
+      // Another archive's folder, or one inside it whose archives' addresses name a term's parents.
+      const within = (other: string, nested: boolean) => {
+        const o = lower(`${home}/${other}/`);
+        return k === o || (nested && k.startsWith(o));
+      };
+      const { category, tag, author } = oldFolders ?? WORDPRESS_FOLDERS;
+      for (const [other, what] of [
+        [category, 'category'],
+        [tag, 'tag'],
+        [author, 'author']
+      ] as const)
+        if (other && within(other, what === 'category')) return `it is the folder of the old site’s ${what} archives`;
+      const known = ownFolders.find((f) => !f.dates && within(f.folder, f.nested));
+      if (known) return `it is the folder of the old site’s ${taxonomies[known.taxonomy].label} archives`;
+      // Two confirmed at one folder, or one inside the other's, are both refused: which is right can't be told.
+      const twin = filing.find((o) => {
+        const folder = o.id === g.id ? undefined : asked.get(o.id);
+        return !!folder && (within(folder, parented(o)) || (parented(g) && lower(`${home}/${folder}/`).startsWith(k)));
+      });
+      if (twin) return `${taxonomies[twin.id].label} can’t have been there too, so give each its own folder`;
+      // A post or page the old site had at the folder's own address, or straight inside it, where a term's archive would be.
+      if (source.postsPage?.oldPath && lower(source.postsPage.oldPath) === k) return 'it is the address of the old site’s posts page';
+      for (const [items, what] of [
+        [sourcePages, 'page'],
+        [source.posts, 'post']
+      ] as const)
+        for (const p of items) {
+          const own = p.oldPath ? lower(p.oldPath).replace(/\/?$/, '/') : '';
+          const title = `the ${what} “${clipAtWord(p.title || 'Untitled', 80).text}”`;
+          if (own === k) return `it is the old address of ${title}`;
+          if (own.startsWith(k) && !own.slice(k.length, -1).includes('/')) return `the old site had ${title} in it`;
+        }
+      if (at === null) return null;
+      // What has the address here: a page, a post, a collection, or the old address of one. A redirect made by hand has no
+      // archive in it.
+      const here = lower(at);
+      if (withPosts && archived && here === lower(route)) return `it is the address of the ${name} collection`;
+      const holder = taken.get(here);
+      if (holder && !(holder.kind === 'redirect' && !holder.pageId && !holder.entryId)) return heldBy(holder);
+      if (pageRoutes.has(here) || pageRedirects.has(here)) return 'it is the address of an imported page';
+      if (planned.has(here) || redirects.has(here)) return 'it is the address of an imported post';
+      const alias = aliases.get(here);
+      if (alias) return `it is the old address of an imported ${alias.post ? 'post' : 'page'}`;
+      // The archives here, but for this grouping's own in the collection, which may be where they were.
+      if (
+        archived &&
+        underArchiveFolder(
+          route,
+          child,
+          folders.filter((f) => f !== groupingFolder(g.id))
+        )
+      )
+        return `it is the address of the ${name} collection’s archive pages`;
+      const archive = archiveRouteOwner(state, child, collectionId);
+      return archive ? heldBy(archive) : null;
+    }
+    ownFolders.push(...confirmed);
     source.posts.forEach((sp, i) => {
       for (const g of filing) {
         const tax = g.id;
-        const paths = g.source === 'categories' ? (source.categoryPaths ?? {}) : g.own?.hierarchical ? (g.own.paths ?? {}) : {};
+        const paths =
+          g.source === 'categories'
+            ? (source.categoryPaths ?? {})
+            : g.own?.hierarchical || confirmed.some((f) => f.taxonomy === tax)
+              ? (g.own?.paths ?? {})
+              : {};
         for (const t of sourceTerms(sp, g.source)) {
           // A WordPress ID that reads as two parts of an address once decoded ("a%2Fb") is no one address.
           const id = t.slug && !t.slug.includes('/') ? termId(tax, t, false) : null;
@@ -4121,21 +4248,22 @@ export function planPostImport(
           if (guessed(tax) && bySlug[tax].size) archiveGuessed.push({ taxonomy: tax, folder: `${home}/${folder}/` });
         }
       }
-      // And each of the site's own taxonomies' terms', in the folder the site served them from (#6153), when it says;
-      // otherwise the review says their old addresses aren't known, while the collection has its terms' archives.
-      for (const { taxonomy: tax, folder, dates } of ownFolders)
-        for (const [slug, term] of bySlug[tax]) {
-          // A date archive at its date's address alone (`/2026/03/01/`), in its folder when it has one (#6288).
-          if (dates) {
-            keep(`${home}${folder ? `/${folder}` : ''}${term.path ?? slug}`, tax, term);
-            continue;
-          }
-          if (term.path) keep(`${home}/${folder}${term.path}`, tax, term);
-          keep(`${home}/${folder}${slug}`, tax, term);
-        }
-      // And each author's, which goes to their archive here, or the collection's index.
-      if (oldFolders.author && !records) for (const [slug, author] of byAuthor) keep(`${home}/${oldFolders.author}${slug}`, null, author);
     }
+    // And each of the site's own taxonomies' terms', in the folder the site served them from (#6153), when it says or the
+    // author does (#6198); otherwise the review says their old addresses aren't known, while the collection has its terms'
+    // archives.
+    for (const { taxonomy: tax, folder, dates } of ownFolders)
+      for (const [slug, term] of bySlug[tax]) {
+        // A date archive at its date's address alone (`/2026/03/01/`), in its folder when it has one (#6288).
+        if (dates) {
+          keep(`${home}${folder ? `/${folder}` : ''}${term.path ?? slug}`, tax, term);
+          continue;
+        }
+        if (term.path) keep(`${home}/${folder}${term.path}`, tax, term);
+        keep(`${home}/${folder}${slug}`, tax, term);
+      }
+    // And each author's, which goes to their archive here, or the collection's index.
+    if (oldFolders?.author && !records) for (const [slug, author] of byAuthor) keep(`${home}/${oldFolders.author}${slug}`, null, author);
     // The site's own taxonomies whose terms' old addresses aren't known (#6153), whatever its addresses were: the
     // review says so, and why.
     for (const g of filing)
@@ -4147,6 +4275,21 @@ export function planPostImport(
             ? (g.own.unknown ?? 'the old site’s addresses don’t say where it served them')
             : `the ${name} collection has no pages for its groupings’ terms`
         });
+    // Each of them the author may say the folder of (#6198), suggesting the taxonomy's key, which WordPress uses unless told
+    // otherwise, and each they said it of.
+    for (const g of filing) {
+      const folder = asked.get(g.id);
+      if (!g.own || g.own.dates || g.own.folder || !bySlug[g.id].size || (folder === undefined && !termsOn)) continue;
+      const problem = folderProblems.get(g.id);
+      archiveFolderChoices.push({
+        taxonomy: g.own.key,
+        label: taxonomies[g.id].label,
+        root: `${home}/`,
+        folder: folder ?? g.own.key,
+        confirmed: folder !== undefined && !problem,
+        ...(problem ? { problem } : {})
+      });
+    }
     // Then any other archive address the posts link to (a category under another: `/category/farming/soil/`).
     for (const row of oldSiteLinks) {
       const old = oldTermAddress(row.url, home, mount, oldFolders, ownFolders);
@@ -4252,13 +4395,18 @@ export function planPostImport(
       local.set(url, to);
       return to;
     };
-    menuAuthorLink = (url: string) => {
+    menuArchiveLink = (url: string) => {
       let origin: string;
       try {
         origin = new URL(url).origin;
       } catch {
         return null;
       }
+      // A term's where the author says its archive was (#6198), which goes to it here.
+      const old = origin === source.site && termsOn ? oldTermAddress(url, home, mount, null, confirmed) : null;
+      const term = old && (bySlug[old.taxonomy].get(`/${old.slug}/`) ?? earlierTerm(old.address, old.taxonomy));
+      if (term)
+        return { type: 'collection', target: archivedIn(term.keys)?.id ?? collectionId, term: { taxonomy: old.taxonomy, id: term.id } };
       const slug = origin === source.site ? oldAuthorAddress(url, home, mount, oldFolders) : null;
       const writer = slug ? byAuthor.get(`/${slug}/`) : undefined;
       return writer?.authorId && authorsOn && profileSlug.has(writer.authorId)
@@ -4481,7 +4629,7 @@ export function planPostImport(
         postTypes: new Set((source.postTypes ?? []).filter((t) => t.chosen).map((t) => t.type)),
         ...(source.siteKey ? { siteKey: source.siteKey } : {}),
         pages: readerPages(state),
-        ...(menuAuthorLink ? { authorLink: menuAuthorLink } : {}),
+        ...(menuArchiveLink ? { archiveLink: menuArchiveLink } : {}),
         store: (key) => storePages.get(key),
         earlierEntry: (postId) => {
           if (!source.siteKey) return undefined;
@@ -4615,6 +4763,7 @@ export function planPostImport(
     archiveRedirects,
     archiveRedirectsLost,
     ...(archiveUnknown.length ? { archiveUnknown } : {}),
+    ...(archiveFolderChoices.length ? { archiveFolders: archiveFolderChoices } : {}),
     ...(visibilityUnknown.length ? { visibilityUnknown } : {}),
     ...(archiveGuessed.length ? { archiveGuessed } : {}),
     ...(feedRedirect ? { feedRedirect } : {}),
@@ -5067,13 +5216,15 @@ const WORDPRESS_FOLDERS: WordPressFolders = { category: 'category', tag: 'tag', 
  * folder is shown when the links name it for more terms than any other. A category the export doesn't define (one
  * exported with only its posts) may have parents the export doesn't name, so each part before its slug may be one of
  * them or the folder's: the link names every folder it may be in. A link to a post's or page's own old address names
- * none, nor does one that ends in a category's and a tag's alike. Each folder as WordPressFolders spells one.
+ * none, nor does one that ends in a category's and a tag's alike, nor one to a term of another taxonomy in the folder the
+ * author says its archives were in (`own`, #6198). Each folder as WordPressFolders spells one.
  */
 function linkedFolders(
   source: ParsedSource,
   links: readonly OldSiteLink[],
   home: string,
-  mount: string
+  mount: string,
+  own: ReadonlyArray<{ folder: string; slugs: ReadonlySet<string> }> = []
 ): { category?: string; tag?: string } {
   const key = (s: string) => s.toLowerCase();
   // Each category by what its archive's address may end in: its parents' slugs and its own, or its own alone.
@@ -5104,6 +5255,7 @@ function linkedFolders(
     if (parts.length > 2 && parts.at(-2) === 'page' && /^\d+$/.test(parts.at(-1)!)) parts.splice(-2);
     else if (parts.at(-1) === 'feed' || parts.at(-2) === 'feed') parts.splice(parts.lastIndexOf('feed'));
     if (items.has(lower(`${home}/${parts.join('/')}/`)) || parts.some((p) => !p || p === '.' || p === '..')) continue;
+    if (own.some((o) => lower(`${parts.join('/')}/`).startsWith(lower(`${o.folder}/`)) && o.slugs.has(lower(parts.at(-1)!)))) continue;
     // The longest end of it that is a term's address: what is before it is the folder.
     for (let at = 1; at < parts.length; at++) {
       const end = key(parts.slice(at).join('/'));
@@ -5180,7 +5332,8 @@ function oldAddressOf(url: string, mount: string): string | null {
  * A WordPress category or tag archive's address (`/category/soil-science/`, or `/category/farming/soil-science/` for
  * a category under another; `/tag/nitrogen/`), in the `folders` the site's settings put them in (`/thema/kuchen/`,
  * #4103), as a route, with the grouping and the term's ID there (its last part: WordPress's IDs for terms are unique in
- * their grouping), or null for any other address, and for every address of a site with plain ones. `home` is the path
+ * their grouping), or null for any other address, and for every address of a site with plain ones but those in a folder
+ * the author says its own taxonomy's archives were in (`own`, #6198). `home` is the path
  * the site is installed at ("" at the root), and `mount` the folder the website is published in: the address is the
  * old site's, as it is spelled from the host's root.
  */
@@ -5192,9 +5345,9 @@ function oldTermAddress(
   own: readonly OwnFolder[],
   only?: TaxonomyId
 ): { address: string; taxonomy: TaxonomyId; slug: string } | null {
-  const address = folders ? oldAddressOf(url, mount) : null;
+  const address = folders || own.length ? oldAddressOf(url, mount) : null;
   // Inside the site's own installation (`/news/category/soil/` for one at /news), read from there.
-  if (!folders || !address?.startsWith(`${home}/`)) return null;
+  if (!address?.startsWith(`${home}/`)) return null;
   const rest = address.slice(home.length + 1, -1);
   const under = (folder: string | null) => (folder && rest.startsWith(`${folder}/`) ? rest.slice(folder.length + 1).split('/') : null);
   // A later page of an archive (`/category/news/page/2/`) is no term of its own.
@@ -5203,8 +5356,8 @@ function oldTermAddress(
       ? null
       : parts;
   const builtIn = only === undefined || only === 'categories' || only === 'tags';
-  const category = !builtIn || only === 'tags' ? null : under(folders.category);
-  const tag = !builtIn || category || only === 'categories' ? null : under(folders.tag);
+  const category = !builtIn || only === 'tags' ? null : under(folders?.category ?? null);
+  const tag = !builtIn || category || only === 'categories' ? null : under(folders?.tag ?? null);
   // A tag is never under another.
   const parts = termParts(category ?? (tag?.length === 1 ? tag : null));
   if (parts) return { address, taxonomy: category ? 'categories' : 'tags', slug: parts[parts.length - 1] };

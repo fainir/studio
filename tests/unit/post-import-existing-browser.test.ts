@@ -1209,6 +1209,53 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     ]);
   });
 
+  it('issue 6198: says which folder a grouping’s archives were in, shows why one is refused, and reads the review again', async () => {
+    const row = { taxonomy: 'neighbourhood', label: 'Neighbourhoods', root: '/', folder: 'neighbourhood', confirmed: false };
+    const unknown = [{ label: 'Neighbourhoods', terms: 2, reason: 'the export doesn’t say where the old site served them' }];
+    const lost = { archiveRedirects: { kept: 0, pending: 0, lost: [], unknown } };
+    await open(preview([post('Guide')], { ...lost, archiveFolders: [row] }), 'post-import-archive-folders');
+    expect(await page.getByTestId('post-import-archives-unknown').textContent()).toBe(
+      'The old addresses of 2 terms in Neighbourhoods can’t keep working: the export doesn’t say where the old site served them. Say which folder they were in, or add a redirect in Site settings, under Redirects, for each one you know.'
+    );
+    const tick = page.getByRole('checkbox', { name: 'Neighbourhoods were at' });
+    const folder = page.getByRole('textbox', { name: 'Folder Neighbourhoods were in on the old site' });
+    // Suggested, never used until ticked: importing without it is allowed.
+    expect([await tick.isChecked(), await folder.inputValue()]).toEqual([false, 'neighbourhood']);
+    expect(await page.getByTestId('post-import-confirm').count()).toBe(1);
+    await tick.check();
+    expect(await page.getByTestId('post-import-confirm').count()).toBe(0);
+    expect(await page.getByText('Update the review to use the archive folders as ticked.').count()).toBe(1);
+    // One no old address could be in can't be sent.
+    await folder.fill('');
+    expect(await page.getByText('Write the folder alone, such as neighbourhood.').count()).toBe(1);
+    expect(await page.getByTestId('post-import-types-apply').isDisabled()).toBe(true);
+    await folder.fill('/about/');
+    const problem = 'It is the address of the page “About”.';
+    await page.evaluate(
+      `window.__refresh = ${JSON.stringify({ ok: true, preview: preview([post('Guide')], { ...lost, id: 'r2', archiveFolders: [{ ...row, folder: 'about', problem }] }) })}`
+    );
+    await page.getByTestId('post-import-types-apply').click();
+    await page.getByText(problem).waitFor();
+    expect([await tick.isChecked(), await folder.getAttribute('aria-invalid')]).toEqual([true, 'true']);
+    // Refused, it is not used, and the import can go ahead without it or with another.
+    expect(await page.getByTestId('post-import-confirm').count()).toBe(1);
+    await folder.fill('area');
+    expect(await page.getByText(problem).count()).toBe(0);
+    await page.evaluate(
+      `window.__refresh = ${JSON.stringify({ ok: true, preview: preview([post('Guide')], { id: 'r3', archiveRedirects: { kept: 2, pending: 0, lost: [] }, archiveFolders: [{ ...row, folder: 'area', confirmed: true }] }) })}`
+    );
+    await page.getByTestId('post-import-types-apply').click();
+    await page.getByTestId('post-import-types-apply').waitFor({ state: 'detached' });
+    expect(await page.getByTestId('post-import-archive-folders').textContent()).toContain(
+      'Their terms’ old addresses use the folders ticked.'
+    );
+    expect(await page.getByTestId('post-import-archives-unknown').count()).toBe(0);
+    expect(await page.evaluate('window.__calls.map((c) => [c[0], c[1], c[8]])')).toEqual([
+      ['refresh', 'r1', { archiveFolders: { neighbourhood: 'about' } }],
+      ['refresh', 'r2', { archiveFolders: { neighbourhood: 'area' } }]
+    ]);
+  });
+
   it('issue 6294: counts an export’s archive addresses in guessed folders as unverified, apart from those that keep working', async () => {
     const unverified = [
       { grouping: 'categories' as const, folder: '/category/', addresses: 4 },

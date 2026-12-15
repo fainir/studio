@@ -24,7 +24,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PostImportPreview } from '@shared/api';
+import type { PostImportChoices, PostImportPreview } from '@shared/api';
 import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({
@@ -2158,6 +2158,58 @@ describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000
     expect(await c.commitPostImport(final.preview.id, key(), false)).toMatchObject({ ok: true, imported: 2 });
     const froms = (c.snapshot()!.state.site.redirects ?? []).map((x) => x.from);
     expect(froms).toEqual(expect.arrayContaining(['/our-work/wedding-cake/', '/our-work/birthday-cake/']));
+  });
+
+  it('keeps the folder the author says a taxonomy’s archives were in through another read, checked against those offered (#6198)', async () => {
+    const c = await open();
+    await portfolioCollection(c);
+    const key = () => c.snapshot()!.workspaceKey;
+    const file = await withPortfolio();
+    writeFileSync(
+      file,
+      readFileSync(file, 'utf8').replace(
+        /<wp:post_type><!\[CDATA\[portfolio\]\]><\/wp:post_type><\/item>/g,
+        (m) => `<category domain="neighbourhood" nicename="kalk-bay"><![CDATA[Kalk Bay]]></category>${m}`
+      )
+    );
+    const first = await c.reviewContentImport(key(), { collectionId: 'work' }, { path: file });
+    if (!first.ok || first.kind !== 'posts') throw new Error(('message' in first && first.message) || 'no review');
+    const reread = async (id: string, choices?: PostImportChoices, types = ['post', 'portfolio']) => {
+      const r = await c.refreshPostImport(id, key(), types, undefined, false, [], undefined, choices);
+      if (!r.ok) throw new Error(r.message);
+      return r.preview;
+    };
+    const offered = await reread(first.preview.id);
+    const rowOf = (p: PostImportPreview) => p.archiveFolders?.find((f) => f.taxonomy === 'neighbourhood');
+    const row = { taxonomy: 'neighbourhood', label: 'Neighbourhood', root: '/', folder: 'neighbourhood' };
+    expect(rowOf(offered)).toEqual({ ...row, confirmed: false });
+    // Only a taxonomy the review offered can be given one.
+    expect(
+      await c.refreshPostImport(offered.id, key(), ['post', 'portfolio'], undefined, false, [], undefined, {
+        archiveFolders: { area: 'area' }
+      })
+    ).toEqual({ ok: false, message: 'Those folders can’t be used for those groupings.' });
+    // One refused stays with its reason, then another takes its place.
+    const refused = await reread(offered.id, { archiveFolders: { neighbourhood: 'category' } });
+    expect(rowOf(refused)).toEqual({
+      ...row,
+      folder: 'category',
+      confirmed: false,
+      problem: 'It is the folder of the old site’s category archives.'
+    });
+    const confirmed = await reread(refused.id, { archiveFolders: { neighbourhood: 'area' } });
+    expect(rowOf(confirmed)).toEqual({ ...row, folder: 'area', confirmed: true });
+    // Out of sight while its posts aren't chosen, it is kept for when they are again.
+    const hidden = await reread(confirmed.id, {}, ['post']);
+    expect(rowOf(hidden)).toBeUndefined();
+    const back = await reread(hidden.id);
+    expect(rowOf(back)).toEqual({ ...row, folder: 'area', confirmed: true });
+    // Un-ticked, it is let go of.
+    const cleared = await reread(back.id, { archiveFolders: {} });
+    expect(rowOf(cleared)).toEqual({ ...row, confirmed: false });
+    const final = await reread(cleared.id, { archiveFolders: { neighbourhood: 'area' } });
+    expect(await c.commitPostImport(final.id, key(), false)).toMatchObject({ ok: true });
+    expect((c.snapshot()!.state.site.redirects ?? []).map((x) => x.from)).toContain('/area/kalk-bay/');
   });
 
   it('brings the custom fields ticked, checked against those the review offers, and keeps them through another read (#3879)', async () => {

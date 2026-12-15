@@ -235,6 +235,13 @@ interface PostReviewRead {
   unsureTypes: string[];
   typeBases: Record<string, string>;
   /**
+   * The WordPress site's own taxonomies whose archives' folder the review offers to say (#6198), by key, and the folders the
+   * author gave (PostImportChoices.archiveFolders), refused ones too: kept through every read again, whether or not its
+   * review shows them.
+   */
+  unsureFolders: string[];
+  archiveFolders: Record<string, string>;
+  /**
    * False when the author left the pages a translation plugin made versions of each other unlinked (#6173): kept by
    * every read of the review after that doesn't link them again.
    */
@@ -1012,6 +1019,15 @@ export class PostsImport {
     if (choices.typeBases && Object.keys(choices.typeBases).some((t) => !unsure.has(t)))
       return { ok: false, message: 'Those addresses can’t be used for those post types.' };
     const typeBases = choices.typeBases ?? pending.read.typeBases;
+    // The folders given for the site's own taxonomies' archives (#6198), among those the review offers; one it doesn't show
+    // now stays as it was, and left out, every one does.
+    const { archiveFolders: given } = choices;
+    const unsureFolders = new Set(pending.read.unsureFolders);
+    if (given && Object.keys(given).some((key) => !unsureFolders.has(key)))
+      return { ok: false, message: 'Those folders can’t be used for those groupings.' };
+    const archiveFolders = given
+      ? { ...Object.fromEntries(Object.entries(pending.read.archiveFolders).filter(([key]) => !unsureFolders.has(key))), ...given }
+      : pending.read.archiveFolders;
     // A tick this review can't show (its post types aren't chosen now) stays as it was.
     const shown = new Set(pending.read.customFields);
     const fields = customFields ? [...customFields, ...pending.read.chosenFields.filter((k) => !shown.has(k))] : pending.read.chosenFields;
@@ -1091,6 +1107,7 @@ export class PostsImport {
         ...(settings ? { settings } : {}),
         postsPage: postsPage ?? null,
         typeBases,
+        archiveFolders,
         translations,
         editions,
         linkFields,
@@ -1461,6 +1478,7 @@ export class PostsImport {
         ...(choices.content === false ? { content: false } : {}),
         ...(choices.translations === false ? { translations: false } : {}),
         ...(choices.editions === false ? { editions: false } : {}),
+        ...(choices.archiveFolders ? { archiveFolders: choices.archiveFolders } : {}),
         ...(into ? { into } : {})
       });
       const id = randomUUID();
@@ -1592,6 +1610,8 @@ export class PostsImport {
           linkFields: choices.linkFields ?? [],
           unsureTypes: (source.postTypes ?? []).flatMap((t) => (t.address ? [t.type] : [])),
           typeBases: choices.typeBases ?? {},
+          unsureFolders: (preview.archiveFolders ?? []).map((f) => f.taxonomy),
+          archiveFolders: choices.archiveFolders ?? {},
           ...(into ? { into } : {})
         },
         own,

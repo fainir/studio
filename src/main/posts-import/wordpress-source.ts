@@ -2620,7 +2620,8 @@ function filing(
 
 /**
  * The site's own taxonomies of `keys` (#6153), in order of their keys: each one's name as the site registered it, or
- * one made from its key; and the folder its archives were served from with its terms' parents, when the site says.
+ * one made from its key; the folder its archives were served from, when the site says; and its terms' parents, unless the
+ * addresses there are known not to name them.
  */
 function sourceTaxonomies(site: WordPressSite, keys: ReadonlySet<string>, readFrom: WordPressSourceOptions['readFrom']): SourceTaxonomy[] {
   const said = new Map((site.taxonomies ?? []).map((t) => [t.key, t]));
@@ -2638,7 +2639,7 @@ function sourceTaxonomies(site: WordPressSite, keys: ReadonlySet<string>, readFr
         : 'the database doesn’t say whether the old site made them public';
   return [...keys].sort().map((key) => {
     const t = said.get(key);
-    const paths = t?.folder && t.hierarchical ? termPaths(site.terms, key) : {};
+    const paths = !t?.folder || t.hierarchical ? termPaths(site.terms, key) : {};
     return {
       key,
       label: t?.label || taxonomyLabel(key),

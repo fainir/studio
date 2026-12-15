@@ -420,6 +420,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
         }
       : {}),
     archiveRedirects: archiveRedirects(skip),
+    ...(plan.archiveFolders ? { archiveFolders: plan.archiveFolders.map((f) => ({ ...f })) } : {}),
     ...authors(skip),
     oldSiteLinks: skip.oldSiteLinks,
     problems: skip.problems,
