@@ -14,15 +14,16 @@ import { applyOperations } from '@pipeline/apply';
 const STORE = '../../src/renderer/src/store';
 const SCOPE = '../../src/renderer/src/lib/content-scope';
 
-type Scope = { query: string; status: string; group: string };
+type Scope = { query: string; status: string; terms: string[] };
 let getState: () => Record<string, unknown> & { contentScope: unknown; contentPicked: unknown };
 let setState: (patch: Record<string, unknown>) => void;
 let scope: {
   scopeOf(s: unknown): Scope;
   setScopeQuery(q: string): void;
   setScopeStatus(s: string): void;
-  setScopeGroup(g: string): void;
+  setScopeTerm(taxonomyId: string, termId: string): void;
   setPicked(ids: Set<string> | null): void;
+  dropScopeTerms(keys: string[]): void;
   showScopeOnly(status: 'drafts' | 'scheduled'): void;
   contentListSort(s: unknown): string;
   setContentSort(s: string): void;
@@ -81,20 +82,20 @@ describe('Content’s working set (#5910)', () => {
     scope.setScopeQuery('kiln');
     scope.setScopeStatus('drafts');
     scope.setPicked(new Set(['en_kiln']));
-    expect(now()).toEqual({ key: 'w:posts', query: 'kiln', status: 'drafts', group: '' });
+    expect(now()).toEqual({ key: 'w:posts', query: 'kiln', status: 'drafts', terms: [] });
     show('events');
-    expect(now()).toEqual({ query: '', status: 'all', group: '' });
+    expect(now()).toEqual({ query: '', status: 'all', terms: [] });
     expect(getState().contentScope).toBeNull();
     expect(getState().contentPicked).toBeNull();
     show('posts');
-    expect(now()).toEqual({ query: '', status: 'all', group: '' });
+    expect(now()).toEqual({ query: '', status: 'all', terms: [] });
   });
 
   it('keeps the set while the project changes under it, the collections are shown, or an entry of it opens and closes', () => {
     show('posts');
     scope.setScopeStatus('published');
-    scope.setScopeGroup('categories/news');
-    const kept = { key: 'w:posts', query: '', status: 'published', group: 'categories/news' };
+    scope.setScopeTerm('categories', 'news');
+    const kept = { key: 'w:posts', query: '', status: 'published', terms: ['categories/news'] };
     // An edit: the same opening, a new snapshot.
     const s = getState().snapshot as Record<string, unknown>;
     setState({ snapshot: { ...s, revision: 2 } });
@@ -112,16 +113,16 @@ describe('Content’s working set (#5910)', () => {
   it('lets go of just what hides an entry opened from elsewhere, and nothing chosen while it is open', () => {
     show('posts');
     scope.setScopeStatus('published');
-    scope.setScopeGroup('categories/news');
+    scope.setScopeTerm('categories', 'news');
     scope.setScopeQuery('glaze');
     // A draft filed under nothing, which the words find: the status and the term go, the words stay.
     setState({ post: { collectionId: 'posts', entryId: 'en_draft' } });
-    expect(now()).toEqual({ key: 'w:posts', query: 'glaze', status: 'all', group: '' });
+    expect(now()).toEqual({ key: 'w:posts', query: 'glaze', status: 'all', terms: [] });
     // Words that do not find the one opened go, and only they.
-    scope.setScopeGroup('categories/news');
+    scope.setScopeTerm('categories', 'news');
     scope.setScopeQuery('kiln');
     setState({ post: { collectionId: 'posts', entryId: 'en_news' } });
-    expect(now()).toEqual({ key: 'w:posts', query: '', status: 'all', group: 'categories/news' });
+    expect(now()).toEqual({ key: 'w:posts', query: '', status: 'all', terms: ['categories/news'] });
     // Chosen while it is open: left alone.
     scope.setScopeStatus('drafts');
     expect(now().status).toBe('drafts');
@@ -130,13 +131,36 @@ describe('Content’s working set (#5910)', () => {
   it('asks a jump’s drafts with no words and no category or tag left from before', () => {
     show('posts');
     scope.setScopeQuery('kiln');
-    scope.setScopeGroup('categories/news');
+    scope.setScopeTerm('categories', 'news');
     scope.showScopeOnly('drafts');
-    expect(now()).toEqual({ key: 'w:posts', query: '', status: 'drafts', group: '' });
+    expect(now()).toEqual({ key: 'w:posts', query: '', status: 'drafts', terms: [] });
     scope.setScopeQuery('kiln');
-    scope.setScopeGroup('categories/news');
+    scope.setScopeTerm('categories', 'news');
     scope.showScopeOnly('scheduled');
-    expect(now()).toEqual({ key: 'w:posts', query: '', status: 'scheduled', group: '' });
+    expect(now()).toEqual({ key: 'w:posts', query: '', status: 'scheduled', terms: [] });
+  });
+
+  it('keeps a term of each grouping, one in place of the last, and lets go of one grouping alone (#6199)', () => {
+    show('posts');
+    scope.setScopeTerm('categories', 'news');
+    scope.setScopeTerm('tags', 'glaze');
+    expect(now().terms).toEqual(['categories/news', 'tags/glaze']);
+    scope.setScopeTerm('categories', 'craft');
+    expect(now().terms).toEqual(['tags/glaze', 'categories/craft']);
+    scope.setScopeTerm('categories', '');
+    expect(now().terms).toEqual(['tags/glaze']);
+    scope.setScopeTerm('categories', 'news');
+    scope.dropScopeTerms(['tags/glaze']);
+    expect(now().terms).toEqual(['categories/news']);
+  });
+
+  it('lets go of only the terms an opened entry is not filed under (#6199)', () => {
+    show('posts');
+    scope.setScopeTerm('categories', 'news');
+    scope.setScopeTerm('tags', 'glaze');
+    // Filed under News, and no tag.
+    setState({ post: { collectionId: 'posts', entryId: 'en_news' } });
+    expect(now().terms).toEqual(['categories/news']);
   });
 
   it('keeps an order of its own under Scheduled, the next release first, that a whole-list sort never changes (#6009)', () => {

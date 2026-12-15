@@ -47,6 +47,9 @@ import {
   contentBulk,
   contentListSort,
   contentSorts,
+  chosenTerms,
+  clearScope,
+  clearScopeTerms,
   groupKeyOf,
   mainView,
   pickAnchor,
@@ -54,7 +57,7 @@ import {
   scopesInSidebar,
   setContentSort,
   setPicked,
-  setScopeGroup,
+  setScopeTerm,
   setScopeQuery,
   setScopeStatus,
   showScopeOnly,
@@ -203,8 +206,8 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   });
   /** The entry last open, come back from: quietly marked, so the eye finds where it was (#5910). */
   const [wasOpen, setWasOpen] = useState(() => (back?.opened ? back.entryId : null));
-  // The working set (#5910): the words, status and category or tag the sidebar's scopes and this list share.
-  const { query, status, group } = useContentScope();
+  // The working set (#5910): the words, status and terms the sidebar's scopes and this list share.
+  const { query, status, terms } = useContentScope();
   const setQuery = setScopeQuery;
   const setStatus = setScopeStatus;
   const [schema, setSchema] = useState(false);
@@ -222,11 +225,11 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
     [collection]
   );
   // A term renamed, deleted or undone away, or one of another collection, narrows nothing.
-  const groupKey = filterGroups.some((g) => g.terms.some((t) => groupKeyOf(g.id, t.id) === group)) ? group : '';
-  const grouping = groupKeyToFilter(groupKey);
-  const groupLabel = grouping
-    ? filterGroups.find((g) => g.id === grouping.taxonomyId)?.terms.find((t) => t.id === grouping.termId)?.label
-    : undefined;
+  const filed = useMemo(() => chosenTerms(filterGroups, terms), [filterGroups, terms]);
+  const filedNames = filed.map((f) => f.label);
+  /** The terms chosen, as the list's words name them ("Kalk Bay and Garden"); absent with none. */
+  const filedUnderLabel =
+    filedNames.length > 1 ? `${filedNames.slice(0, -1).join(', ')} and ${filedNames.at(-1)}` : (filedNames[0] as string | undefined);
   const picked = usePicked();
   /** The order the sidebar's list and this one share (its options' Sort, or the menu on the summary line here), under
    * Scheduled that filter's own (#6009). */
@@ -360,8 +363,8 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   // Made again once a scheduled entry's time comes (#5504): it leaves Scheduled for Published.
   const scheduleTick = useScheduleTick();
   const view = useMemo(
-    () => entryListView(collection, query, status, collections, { authors }, grouping, listSort),
-    [collection, query, status, groupKey, listSort, collections, authors, scheduleTick] // eslint-disable-line react-hooks/exhaustive-deps
+    () => entryListView(collection, query, status, collections, { authors }, filed, listSort),
+    [collection, query, status, filed, listSort, collections, authors, scheduleTick] // eslint-disable-line react-hooks/exhaustive-deps
   );
   const columns = useMemo(() => entryColumns(collection), [collection]);
   /** The rows as shown: the list's, or in the Table view, in its sort's order. */
@@ -457,16 +460,14 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
     return () => watch.disconnect();
   });
   // A first sync asked for here brings the entries in: the Sync now it was on goes with the empty state, so focus
-  // moves on to the find over them. A collection emptied under a find or filter lets go of both, so its next entry
+  // moves on to the find over them. A collection emptied under a find or filter lets go of them, so its next entry
   // is never hidden by one no longer on screen.
   const hadNone = useRef(collection && Object.keys(collection.entries).length === 0);
   useEffect(() => {
     const none = Object.keys(collection.entries).length === 0;
     if (none !== hadNone.current) narrowed.current = true;
-    if (none) {
-      setQuery('');
-      setStatus('all');
-    } else if (hadNone.current && (!document.activeElement || document.activeElement === document.body))
+    if (none) clearScope();
+    else if (hadNone.current && (!document.activeElement || document.activeElement === document.body))
       // A new entry's title being typed moves from the empty state to under the toolbar: typing carries on there.
       (scrollRef.current?.querySelector<HTMLInputElement>('.entry-list-add .input') ?? findInput.current)?.focus();
     hadNone.current = none;
@@ -688,7 +689,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
       });
     });
   };
-  const noMatch = entryListNoMatch(collection, query, status, view.counts, groupLabel, view.found);
+  const noMatch = entryListNoMatch(collection, query, status, view.counts, filedUnderLabel, view.found);
   /** Clear the find; a filter that keeps nothing even unfound goes too, or it would only be a second no-match. */
   const clearFind = () => {
     setQuery('');
@@ -696,7 +697,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   };
   const recover = () => {
     if (noMatch.action.to === 'all') setStatus('all');
-    else if (noMatch.action.to === 'unfile') setScopeGroup('');
+    else if (noMatch.action.to === 'unfile') clearScopeTerms();
     else clearFind();
     findInput.current?.focus();
   };
@@ -1117,7 +1118,17 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
         </header>
         {/* Kept through the empty and listed states, so a change between them is said too. */}
         <p className="sr-only" role="status">
-          {entryListAnnouncement(collection, query, status, view.counts, view.rows.length, total, narrowed.current, groupLabel, view.found)}
+          {entryListAnnouncement(
+            collection,
+            query,
+            status,
+            view.counts,
+            view.rows.length,
+            total,
+            narrowed.current,
+            filedUnderLabel,
+            view.found
+          )}
         </p>
         {total === 0 ? (
           <div className="entry-list-empty">
@@ -1227,29 +1238,26 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
                   }))}
                 />
               )}
-              {!scopesHere && filterGroups.length > 0 && (
-                // With the sidebar's scopes away (put away for the Table view, or hidden), a term is chosen here.
-                <select
-                  className="select entry-list-category"
-                  aria-label={`Show ${plural} filed under`}
-                  value={groupKey}
-                  data-escape-exits
-                  onChange={(e) => setScopeGroup(e.target.value)}
-                >
-                  <option value="">
-                    {filterGroups.length === 1 ? `All ${filterGroups[0].label.toLowerCase()}` : 'Any category or tag'}
-                  </option>
-                  {filterGroups.map((g) => (
-                    <optgroup key={g.id} label={g.label}>
-                      {g.terms.map((t) => (
-                        <option key={t.id} value={groupKeyOf(g.id, t.id)}>
-                          {t.label}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
-              )}
+              {/* With the sidebar's scopes away (put away for the Table view, or hidden), terms are chosen here, one of
+                  each grouping. */}
+              {!scopesHere &&
+                filterGroups.map((g) => (
+                  <select
+                    key={g.id}
+                    className="select entry-list-category"
+                    aria-label={`Show ${plural} filed under${filterGroups.length > 1 ? ` ${g.label}` : ''}`}
+                    value={filed.find((f) => f.taxonomyId === g.id)?.key ?? ''}
+                    data-escape-exits
+                    onChange={(e) => setScopeTerm(g.id, groupKeyToFilter(e.target.value)?.termId ?? '')}
+                  >
+                    <option value="">All {g.label.toLowerCase()}</option>
+                    {g.terms.map((t) => (
+                      <option key={t.id} value={groupKeyOf(g.id, t.id)}>
+                        {t.label}
+                      </option>
+                    ))}
+                  </select>
+                ))}
               {/* List or Table, beside New at the toolbar's end in either view, so the switch stays under the pointer. */}
               <div className="entry-list-views">
                 {/* Before the switch, at the toolbar's end, so coming to the Table view never moves the switch. */}
@@ -1299,23 +1307,24 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
                       {statusWord(status)} <X aria-hidden="true" />
                     </button>
                   )}
-                  {groupLabel && (
+                  {filed.map((f) => (
                     <button
+                      key={f.key}
                       type="button"
                       className="entry-list-token"
-                      aria-label={`Stop showing only ${groupLabel}`}
-                      onClick={() => (setScopeGroup(''), refocus())}
+                      aria-label={`Stop showing only ${f.label}`}
+                      onClick={() => (setScopeTerm(f.taxonomyId, ''), refocus())}
                     >
-                      {groupLabel} <X aria-hidden="true" />
+                      {f.label} <X aria-hidden="true" />
                     </button>
-                  )}
-                  {/* Both filters at once; the find keeps its words (its own × clears them). */}
-                  {status !== 'all' && !!groupLabel && (
+                  ))}
+                  {/* Every filter at once, where there are several; the find keeps its words (its own × clears them). */}
+                  {filed.length + (status !== 'all' ? 1 : 0) > 1 && (
                     <button
                       type="button"
                       className="btn btn-sm btn-ghost entry-list-clear"
                       data-scope-clear
-                      onClick={() => (setStatus('all'), setScopeGroup(''), refocus())}
+                      onClick={() => (setStatus('all'), clearScopeTerms(), refocus())}
                     >
                       Clear filters
                     </button>
