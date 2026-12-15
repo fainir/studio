@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { compile } from 'svelte/compiler';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
@@ -457,9 +457,9 @@ describe('the matching code', () => {
   type Helper = {
     browse: (entries: unknown[], controls: unknown, criteria: unknown, locale?: string) => Array<{ id: string }>;
     isActive: (c: unknown) => boolean;
-    sharedCriteria: (controls: unknown, search: string) => Record<string, unknown>;
-    sharedUnavailable: (controls: unknown, search: string) => boolean;
-    shareSearch: (controls: unknown, criteria: unknown, search: string) => string;
+    sharedCriteria: (controls: unknown, search: string, at?: string) => Record<string, unknown>;
+    sharedUnavailable: (controls: unknown, search: string, at?: string) => boolean;
+    shareSearch: (controls: unknown, criteria: unknown, search: string, at?: string) => string;
     sortChoices: (
       c: unknown,
       text: Record<string, string>,
@@ -646,6 +646,94 @@ describe('the matching code', () => {
     const unsearched = { ...controls, search: false };
     expect(h.sharedCriteria(unsearched, '?browse.q=north')).toEqual(none);
     expect(h.shareSearch(unsearched, { ...none, query: 'north' }, '')).toBe('');
+  });
+
+  it("keeps each listing's part of an address apart from the others', the index's and everything else's (#6490)", async () => {
+    const h = await helper();
+    const north = { ...none, query: 'cliff', choices: { 'terms.region': ['north'] } };
+    const index = h.shareSearch(controls, { ...none, query: 'index' }, '?ref=mail');
+    const first = h.shareSearch(controls, north, index, 'n_a');
+    const both = h.shareSearch(controls, { ...none, sort: 'title:asc' }, first, 'n_a-people');
+    expect(both).toBe('?ref=mail&browse.q=index&browse-n_a.q=cliff&browse-n_a.terms.region=north&browse-n_a-people.sort=title%3Aasc');
+    // Each reads its own, and no other's is a part of it that is no longer offered.
+    expect(h.sharedCriteria(controls, both)).toEqual({ ...none, query: 'index' });
+    expect(h.sharedCriteria(controls, both, 'n_a')).toEqual(north);
+    expect(h.sharedCriteria(controls, both, 'n_a-people')).toEqual({ ...none, sort: 'title:asc' });
+    expect(h.sharedCriteria(controls, both, 'n_b')).toEqual(none);
+    const bare = { search: false, filters: [], sorts: [] };
+    expect([undefined, 'n_a', 'n_a-people', 'n_b'].map((at) => h.sharedUnavailable(controls, both, at))).toEqual(Array(4).fill(false));
+    expect(['n_a', 'n_b'].map((at) => h.sharedUnavailable(bare, both, at))).toEqual([true, false]);
+    // An item's ID may hold a dot: the name it is in still starts no other's.
+    const dotted = h.shareSearch(controls, north, '?browse-west-n_a.q=dune', 'west-n_a.east-n_a');
+    expect(h.sharedCriteria(controls, dotted, 'west-n_a.east-n_a')).toEqual(north);
+    expect(h.sharedUnavailable(controls, dotted, 'west-n_a')).toBe(false);
+    expect(h.sharedCriteria(controls, h.shareSearch(controls, none, dotted, 'west-n_a'), 'west-n_a.east-n_a')).toEqual(north);
+    // Cleared, one takes only its own with it.
+    expect(h.shareSearch(controls, none, both, 'n_a')).toBe('?ref=mail&browse.q=index&browse-n_a-people.sort=title%3Aasc');
+    expect(h.shareSearch(controls, none, both)).toBe(
+      '?ref=mail&browse-n_a.q=cliff&browse-n_a.terms.region=north&browse-n_a-people.sort=title%3Aasc'
+    );
+  });
+
+  it('changes the address one change at a time, each from what the one before left (#6490)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'browse-address-'));
+    dirs.push(dir);
+    // SvelteKit finds the address's route before it changes the address, and tells of no navigation.
+    const at = { href: 'https://homes.test/?ref=mail', pathname: '/' };
+    const kit = { hooks: [] as Array<(n: { type: string; shallow: boolean }) => void>, writes: [] as string[], refuse: false };
+    vi.stubGlobal('location', at);
+    vi.stubGlobal('kitStub', {
+      ...kit,
+      navigating: { type: null },
+      replaceState: async (url: URL) => {
+        await new Promise((done) => setTimeout(done, 5));
+        if (kit.refuse) throw new Error('Refused.');
+        kit.writes.push((at.href = url.href));
+      }
+    });
+    try {
+      writeFileSync(
+        join(dir, 'address.mjs'),
+        BROWSE_ADDRESS_JS.replace(
+          /^import .*navigation';\n^import .*state';$/m,
+          'const { hooks, replaceState, navigating } = globalThis.kitStub;\nconst page = { state: {} };\nconst afterNavigate = (fn) => hooks.push(fn);'
+        )
+      );
+      const { browseAddress } = await import(/* @vite-ignore */ pathToFileURL(join(dir, 'address.mjs')).href);
+      const [one, two] = [browseAddress(), browseAddress()];
+      one.write((search: string) => `${search}&a=1`);
+      two.write((search: string) => `${search}&b=1`);
+      await expect.poll(() => at.href).toBe('https://homes.test/?ref=mail&a=1&b=1');
+      // One the browser refuses holds up no other, and one that changes nothing writes nothing.
+      kit.refuse = true;
+      one.write((search: string) => `${search}&c=1`);
+      await new Promise((done) => setTimeout(done, 30));
+      kit.refuse = false;
+      one.write((search: string) => search);
+      two.write((search: string) => `${search}&d=1`);
+      await expect.poll(() => at.href).toBe('https://homes.test/?ref=mail&a=1&b=1&d=1');
+      expect(kit.writes).toHaveLength(3);
+      // On the way to another page it changes nothing.
+      const { navigating } = (globalThis as unknown as { kitStub: { navigating: { type: string | null } } }).kitStub;
+      navigating.type = 'link';
+      one.write((search: string) => `${search}&e=1`);
+      await new Promise((done) => setTimeout(done, 30));
+      expect(kit.writes).toHaveLength(3);
+      // Back within the page keeps it; a header that stays from page to page follows the page it is on.
+      const heard: string[] = [];
+      const stop = one.arrived((type: string) => heard.push(type));
+      expect(one.stays()).toBe(true);
+      at.pathname = '/about/';
+      expect(one.stays()).toBe(false);
+      kit.hooks.forEach((fn) => fn({ type: 'link', shallow: false }));
+      kit.hooks.forEach((fn) => fn({ type: 'goto', shallow: true }));
+      expect(one.stays()).toBe(true);
+      stop();
+      kit.hooks.forEach((fn) => fn({ type: 'link', shallow: false }));
+      expect(heard).toEqual(['link']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('keeps a shared view of a renamed term, and says when a link names what the index no longer offers (#6418)', async () => {

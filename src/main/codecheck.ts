@@ -1345,6 +1345,7 @@ const EDITOR_PROPS = new Set([
   'so_id',
   'so_webmcp',
   'so_pages',
+  'so_browse_at',
   'so_eager',
   'so_editing',
   CODE_TEXT_HOOK
