@@ -24,6 +24,7 @@ import type {
   RichSpan,
   RichText
 } from '@shared/types';
+import { MAX_LIST_FIELD_ROWS } from '@shared/types';
 import { validateOperation, type EditOperation } from '@shared/ops';
 import { articleProblem, cleanBlocks, cleanSpans, isImageBlock, isTextBlock, spanRuns, toRichText } from '@shared/richtext';
 import {
@@ -37,8 +38,7 @@ import {
 import { describedImage, pictureImage, renderedContent, type ContentSource, type RenderedContent } from '@generator/checks';
 import { applyOperations } from '@pipeline/apply';
 import { BUSINESS_DETAILS, DETAIL_NAMES, detailTexts, says } from '@engine/business-details';
-import { normalizeImage, normalizeLink } from '@engine/values';
-import { listFieldValue } from '@engine/list-field';
+import { normalizeImage, normalizeLink, normalizeScalar } from '@engine/values';
 import { childLists, displayName, itemLinkPairs, propLinkPairs } from '@engine/tree';
 import { partIdFor } from '@shared/model';
 import { labelKeyFor } from '@shared/component-props';
@@ -79,7 +79,7 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { featuredPicture, storedPicture } from '@shared/entry-fields';
 import { galleryRows } from '@shared/gallery-field';
 import { listItemImage, listRowTitle } from '@shared/fields';
-import { listCellText, listFieldProp, listFieldRows } from '@shared/list-field';
+import { isCellValue, listCellText, listFieldProp, listFieldRows } from '@shared/list-field';
 import { brandLabel, brandPlacements, followsSiteName, siteNameText, BRAND_PROP } from '@shared/site-name';
 import {
   HOLDING_MESSAGE_MAX,
@@ -1123,9 +1123,24 @@ const LIST_HELD = { problem: 'Replacing here would change more of this list than
  * or come back with more changed than the match. `rows` are the rows as they read now.
  */
 function listProblem(state: ProjectState, schema: ListFieldSchema, stored: unknown, rows: ListItem[]): { problem: string } | null {
+  const was = stored as Array<Record<string, unknown>>;
+  const most = Math.min(schema.max ?? MAX_LIST_FIELD_ROWS, MAX_LIST_FIELD_ROWS);
   try {
-    const kept = listFieldValue(state, schema, stored, schema.label, stored);
-    if (JSON.stringify(kept) === JSON.stringify(rows)) return null;
+    if (
+      rows.length === was.length &&
+      rows.length >= (schema.min ?? 0) &&
+      rows.length <= most &&
+      was.every((row) => Object.keys(row).every((k) => k === 'id' || Object.hasOwn(schema.fields, k))) &&
+      // Each cell as the edit stores it: of its own kind, and no different for being stored again.
+      rows.every((row, i) =>
+        Object.entries(schema.fields).every(([k, cell]) => {
+          const held = own(was[i], k);
+          if (held !== undefined && !isCellValue(cell, held)) return false;
+          return JSON.stringify(normalizeScalar(cell, row[k], state, cell.label, held)) === JSON.stringify(row[k]);
+        })
+      )
+    )
+      return null;
   } catch {
     // Refused as it is, whichever cell is changed.
   }
