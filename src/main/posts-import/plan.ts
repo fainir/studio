@@ -3824,7 +3824,7 @@ export function planPostImport(
       const here = lower(at);
       if (withPosts && archived && here === lower(route)) return `it is the address of the ${name} collection`;
       const holder = taken.get(here);
-      if (holder && !(holder.kind === 'redirect' && !holder.pageId && !holder.entryId && !holder.archiveOf)) return heldBy(holder);
+      if (holder && !(holder.kind === 'redirect' && !holder.pageId && !holder.entryId && !('archiveOf' in holder))) return heldBy(holder);
       if (pageRoutes.has(here) || pageRedirects.has(here)) return 'it is the address of an imported page';
       if (planned.has(here) || redirects.has(here)) return 'it is the address of an imported post';
       const alias = aliases.get(here);
