@@ -933,10 +933,13 @@ describe('a counted link on the published site', () => {
       '$time_on_page',
       '$10 offer',
       'v1.2:beta-x',
+      'Token: sale',
       'Request a free quotation',
       'form submitted',
       'Supercalifragilisticexpialidocious',
       'Call 0123456789',
+      'Call 1234567',
+      '-ProductCatalog-1234567A',
       'Download 9acbaabc-1234-4321-8901-0123456789ab.pdf',
       'Book . . a call',
       'form_submitted',
@@ -947,13 +950,16 @@ describe('a counted link on the published site', () => {
       'Reserver.une.table',
       'time_on_page',
       'link.10.offer',
-      'v1.2:beta-x',
+      'v1.2.beta-x',
+      'Token.sale',
       'Request.a.free.quotation',
       // Apart from a sent form's form_submitted.
       'form.submitted',
       // What its script would hide as [id]: an identifier and a long number.
       'id',
       'Call.number',
+      'Call.number',
+      'link.-ProductCatalog-number',
       'Download.id.pdf',
       'Book.a.call',
       'link.form_submitted',
@@ -962,7 +968,7 @@ describe('a counted link on the published site', () => {
     ]);
     // As Betterloop's script would send each: what it reads as an ID ([id]) is no name at all.
     for (const n of names as string[]) {
-      expect(n, n).toMatch(/^[A-Za-z][A-Za-z0-9_.:-]{0,79}$/);
+      expect(n, n).toMatch(/^[A-Za-z][A-Za-z0-9_.-]{0,79}$/);
       expect(n, n).not.toMatch(/\b[a-z\d_-]{24,}\b|\b\d{7,}\b/i);
     }
     expect(['Réserver une table !', 'payment', 'Identify', '予約', `${'a'.repeat(63)} b`].map(goal)).toEqual([
