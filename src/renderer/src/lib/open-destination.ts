@@ -349,12 +349,15 @@ export async function openEntryField(
   text?: PostTextAt,
   valueName?: string,
   /** An image's alt text (#4140): a picture field's description, or picture `picture` of the text opened at its own. */
-  alt?: boolean
+  alt?: boolean,
+  /** In a list field (#6407): the row to open, by its ID, and the cell to focus in it. */
+  row?: { id: string; cell: string }
 ): Promise<boolean> {
+  const typed = ':is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), textarea, [contenteditable="true"])';
   // A custom field is found by its own marker (see EntryValueFields).
   const writer = valueName
     ? // A decorative picture's words are hidden: its Decorative switch, after them, is where it is described again.
-      `[data-entry-value="${CSS.escape(valueName)}"] ${alt ? ':is(textarea.insp-alt, [role="switch"])' : ':is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), textarea, [contenteditable="true"])'}`
+      `[data-entry-value="${CSS.escape(valueName)}"] ${alt ? ':is(textarea.insp-alt, [role="switch"])' : typed}`
     : field !== 'body' && Object.hasOwn(POST_FIELDS, field)
       ? POST_FIELDS[field]
       : undefined;
@@ -370,13 +373,19 @@ export async function openEntryField(
   // in the Inspector (#5309), which is shown for them.
   const collection = getState().snapshot?.state.collections[collectionId];
   const inInspector = valueName ? !!collection && collectionKind(collection.settings) !== 'structured' : field !== 'title';
-  if (ok && writer && getState().post?.entryId === entryId)
-    revealInWriter(
-      writer,
-      valueName ? `[data-entry-value="${CSS.escape(valueName)}"]` : undefined,
-      () => getState().post?.entryId === entryId,
-      inInspector
-    );
+  const still = () => getState().post?.entryId === entryId;
+  const held = valueName ? `[data-entry-value="${CSS.escape(valueName)}"]` : undefined;
+  if (ok && held && row && still()) {
+    // A row's cells show only while the row is open: its head opens it, then the cell takes focus. One that can't be
+    // opened (a read-only entry's) is brought into view.
+    const head = `${held} #list-head-${CSS.escape(row.id)}`;
+    const cell = `${held} #list-item-${CSS.escape(row.id)} [data-field="${CSS.escape(row.cell)}"]`;
+    revealInWriter(head, held, still, inInspector, (el) => {
+      if (el.getAttribute('aria-expanded') === 'false') el.click();
+      // One with no text to type in (a link to the site's feed, say) takes focus at its first control.
+      revealInWriter(`${cell} ${typed}`, `${cell} :is(select, button)`, still, inInspector);
+    });
+  } else if (ok && writer && still()) revealInWriter(writer, held, still, inInspector);
   return ok;
 }
 
@@ -669,7 +678,13 @@ function focusWhenShown(selectors: string | string[], from: Element | null) {
   requestAnimationFrame(step);
 }
 
-function revealInWriter(control: string, field?: string, still: () => boolean = () => true, inInspector = false) {
+function revealInWriter(
+  control: string,
+  field?: string,
+  still: () => boolean = () => true,
+  inInspector = false,
+  /** What to do with the control once it is in view, in place of focusing it. */ then?: (el: HTMLElement) => void
+) {
   let frames = 0;
   // Asked for even when the dock is open: focus writing puts it out of sight, and asking for a panel ends that mode.
   if (inInspector) setState({ rightTab: 'inspect', dockOpen: true });
@@ -686,7 +701,8 @@ function revealInWriter(control: string, field?: string, still: () => boolean = 
     if (body?.id) document.querySelector<HTMLButtonElement>(`.section-head[aria-controls="${CSS.escape(body.id)}"]`)?.click();
     requestAnimationFrame(() => {
       el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-      el.focus({ preventScroll: true });
+      if (then) then(el);
+      else el.focus({ preventScroll: true });
     });
   };
   requestAnimationFrame(step);

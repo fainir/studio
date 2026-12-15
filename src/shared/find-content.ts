@@ -14,6 +14,7 @@ import type {
   ImageValue,
   InstanceNode,
   LinkValue,
+  ListFieldSchema,
   ListItem,
   NodeTree,
   OwnerRef,
@@ -37,6 +38,7 @@ import { describedImage, pictureImage, renderedContent, type ContentSource, type
 import { applyOperations } from '@pipeline/apply';
 import { BUSINESS_DETAILS, DETAIL_NAMES, detailTexts, says } from '@engine/business-details';
 import { normalizeImage, normalizeLink } from '@engine/values';
+import { listFieldValue } from '@engine/list-field';
 import { childLists, displayName, itemLinkPairs, propLinkPairs } from '@engine/tree';
 import { partIdFor } from '@shared/model';
 import { labelKeyFor } from '@shared/component-props';
@@ -76,7 +78,8 @@ import {
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { featuredPicture, storedPicture } from '@shared/entry-fields';
 import { galleryRows } from '@shared/gallery-field';
-import { listFieldRows } from '@shared/list-field';
+import { listItemImage, listRowTitle } from '@shared/fields';
+import { listCellText, listFieldProp, listFieldRows } from '@shared/list-field';
 import { brandLabel, brandPlacements, followsSiteName, siteNameText, BRAND_PROP } from '@shared/site-name';
 import {
   HOLDING_MESSAGE_MAX,
@@ -207,6 +210,8 @@ export interface ContentField {
     entryId: string;
     field: EntryField;
     /** For `field: 'value'`: the custom field's name. */ valueName?: string;
+    /** For a list field (#6407): the row the value is in, by its ID, and the row's cell. `value` is that cell's alone. */
+    row?: { id: string; cell: string };
     draft: boolean;
     synced: boolean;
     problem?: string;
@@ -345,6 +350,12 @@ function listItems(inst: InstanceNode, prop: string, schemaDefault: unknown): Li
   return (Array.isArray(v) ? v : Array.isArray(schemaDefault) ? schemaDefault : []) as ListItem[];
 }
 
+/** A list item's title on one line, a long one cut at a word and said to be cut. */
+function cutTitle(title: string): string {
+  const line = oneLine(title.trim());
+  return line.length > 40 ? `${line.slice(0, 40).replace(/\s+\S*$/, '')}…` : line;
+}
+
 /** The field's name as the inspector shows it, and the rich text kind its plain lines take. */
 function fieldLabel(state: ProjectState, tree: NodeTree, c: RenderedContent): { label: string; plainAs?: RichListType } {
   const node = own(tree.nodes, c.nodeId);
@@ -384,9 +395,7 @@ function fieldLabel(state: ProjectState, tree: NodeTree, c: RenderedContent): { 
   const items = listItems(node, s.prop, schema.default);
   const i = items.findIndex((x) => x?.id === s.itemId);
   const titled = i >= 0 ? items[i][schema.titleField ?? 'label'] : undefined;
-  // A long item title is cut at a word, and says it was cut.
-  const line = typeof titled === 'string' ? oneLine(titled.trim()) : '';
-  const title = !line ? `${schema.itemLabel} ${i + 1}` : line.length > 40 ? `${line.slice(0, 40).replace(/\s+\S*$/, '')}…` : line;
+  const title = (typeof titled === 'string' && cutTitle(titled)) || `${schema.itemLabel} ${i + 1}`;
   const field = s.field ? own(schema.fields, s.field) : undefined;
   return {
     label: `${schema.label} › ${title} › ${field?.label ?? s.field}`,
@@ -970,7 +979,6 @@ function* entryFields(state: ProjectState, allAlts: boolean, alone: boolean, out
                 { problem: schema.type === 'gallery' ? GALLERY_PHOTO_HELD : LIST_PICTURE_HELD }
               );
           }
-          continue;
         }
         // A picture field's alt text: its own words, else the library's suggestion for the picture, as published.
         if (schema?.type === 'image') {
@@ -983,44 +991,78 @@ function* entryFields(state: ProjectState, allAlts: boolean, alone: boolean, out
             });
           continue;
         }
-        if (!schema || (schema.type !== 'string' && schema.type !== 'richtext' && schema.type !== 'link')) continue;
-        // A field the entry leaves unset shows its default, which is then what is found (and written back when changed).
         const stored = own(e.values ?? {}, name);
-        const value: unknown = stored === undefined ? schema.default : stored;
-        const isLinkField = schema.type === 'link';
-        const rich = schema.type === 'richtext';
-        if (
-          isLinkField
-            ? !isLink(value)
-            : rich
-              ? !(Array.isArray(value) ? value.length : typeof value === 'string' && value.trim())
-              : typeof value !== 'string' || !value.trim()
-        )
+        /** One value that holds words or goes somewhere: a field's own, or a cell's of one of its rows. */
+        const put = (
+          schema: { type: string; plainAs?: RichListType } | undefined,
+          value: unknown,
+          label: string,
+          row?: { id: string; cell: string },
+          listHeld?: { problem: string } | null
+        ) => {
+          if (!schema || (schema.type !== 'string' && schema.type !== 'richtext' && schema.type !== 'link')) return;
+          const isLinkField = schema.type === 'link';
+          const rich = schema.type === 'richtext';
+          if (
+            isLinkField
+              ? !isLink(value)
+              : rich
+                ? !(Array.isArray(value) ? value.length : typeof value === 'string' && value.trim())
+                : typeof value !== 'string' || !value.trim()
+          )
+            return;
+          const held: { problem: string; unreadable?: boolean } | null | undefined = (rich ? textProblem(state, value) : null) ?? listHeld;
+          out.push({
+            key: JSON.stringify(['entry', c.settings.id, e.id, 'value', name, ...(row ? [row.id, row.cell] : [])]),
+            owner: { kind: 'entry', id: e.id, collectionId: c.settings.id },
+            nodeId: e.id,
+            kind: isLinkField ? 'link' : 'text',
+            value,
+            rich,
+            richLinks: rich,
+            ...(rich && schema.plainAs ? { plainAs: schema.plainAs } : {}),
+            direct: false,
+            where,
+            section: c.settings.name,
+            label,
+            entry: {
+              collectionId: c.settings.id,
+              entryId: e.id,
+              field: 'value',
+              valueName: name,
+              ...(row ? { row } : {}),
+              draft: e.draft !== false,
+              synced,
+              ...(held ? { problem: held.problem, ...(held.unreadable ? { unreadable: true } : {}) } : {})
+            }
+          });
+        };
+        // A list's rows (#6407), each cell on its own, in the order the writer shows them.
+        if (schema?.type === 'list') {
+          const rows = listFieldRows(schema, stored);
+          const listHeld = rows.length ? listProblem(state, schema, stored, rows) : null;
+          const list = listFieldProp(schema);
+          rows.forEach((item, i) => {
+            // Named as the writer heads the row.
+            const title = cutTitle(listRowTitle(list, item, i, listItemImage(list, item, state.assets.assets)?.name));
+            for (const [cell, cs] of Object.entries(schema.fields ?? {})) {
+              // A row's text shows no section heading, picture or damaged block: written back, one a hand edit left there would go.
+              const raw = item[cell];
+              const shown = cs?.type === 'richtext' ? listCellText(raw) : raw;
+              const partly = Array.isArray(raw) && Array.isArray(shown) && shown.length !== raw.length;
+              put(
+                cs,
+                shown,
+                `${schema.label || name} › ${title} › ${cs?.label || cell}`,
+                { id: item.id, cell },
+                listHeld ?? (partly ? LIST_HELD : null)
+              );
+            }
+          });
           continue;
-        const held = rich ? textProblem(state, value) : null;
-        out.push({
-          key: JSON.stringify(['entry', c.settings.id, e.id, 'value', name]),
-          owner: { kind: 'entry', id: e.id, collectionId: c.settings.id },
-          nodeId: e.id,
-          kind: isLinkField ? 'link' : 'text',
-          value,
-          rich,
-          richLinks: rich,
-          ...(rich && schema.plainAs ? { plainAs: schema.plainAs } : {}),
-          direct: false,
-          where: (typeof e.title === 'string' && e.title.trim()) || 'Untitled entry',
-          section: c.settings.name,
-          label: schema.label || name,
-          entry: {
-            collectionId: c.settings.id,
-            entryId: e.id,
-            field: 'value',
-            valueName: name,
-            draft: e.draft !== false,
-            synced,
-            ...(held ? { problem: held.problem, ...(held.unreadable ? { unreadable: true } : {}) } : {})
-          }
-        });
+        }
+        // A field the entry leaves unset shows its default, which is then what is found (and written back when changed).
+        put(schema, stored === undefined ? schema?.default : stored, schema?.label || name);
       }
       // The featured image's alt text: the entry's own words, else the library's suggestion, as published.
       const featured = imageOf(featuredPicture(state, e));
@@ -1071,6 +1113,23 @@ function textProblem(state: ProjectState, body: unknown): { problem: string; unr
     return { problem: `${plainError(e)} Change it in the writer.` };
   }
   return null;
+}
+
+const LIST_HELD = { problem: 'Replacing here would change more of this list than the match. Change it in the writer.' };
+
+/**
+ * Why a list field's rows are found but never written back from here (#6407): a change to one cell stores the whole
+ * list again, so a list holding something its readers pass over (a row without an ID, a damaged cell) would be refused,
+ * or come back with more changed than the match. `rows` are the rows as they read now.
+ */
+function listProblem(state: ProjectState, schema: ListFieldSchema, stored: unknown, rows: ListItem[]): { problem: string } | null {
+  try {
+    const kept = listFieldValue(state, schema, stored, schema.label, stored);
+    if (JSON.stringify(kept) === JSON.stringify(rows)) return null;
+  } catch {
+    // Refused as it is, whichever cell is changed.
+  }
+  return LIST_HELD;
 }
 
 /**
@@ -2156,6 +2215,8 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
       /** Its credits as Find read them (entryCredits), with the names written out replaced. */
       credits?: unknown[];
       values?: Record<string, unknown>;
+      /** The cells changed in its list fields' rows (#6407), by the field's name. */
+      cells?: Map<string, Array<{ id: string; cell: string; value: unknown }>>;
       /** The alt text of pictures in its text, by their number there (from 1). */
       pictures?: Map<number, string>;
     }
@@ -2212,7 +2273,12 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
       const { collectionId, entryId, field } = f.entry!;
       const k = JSON.stringify([collectionId, entryId]);
       const edit = entryEdits.get(k) ?? { collectionId, entryId, value: {} };
-      if (field === 'value') edit.values = { ...edit.values, [f.entry!.valueName!]: value };
+      const { valueName, row } = f.entry!;
+      if (field === 'value' && row) {
+        const cells = (edit.cells ??= new Map()).get(valueName!) ?? [];
+        cells.push({ ...row, value });
+        edit.cells.set(valueName!, cells);
+      } else if (field === 'value') edit.values = { ...edit.values, [valueName!]: value };
       else if (field === 'body') edit.value.body = next.value as RichText;
       else if (field === 'author') edit.credits = next.value as unknown[];
       else if (field === 'pictureAlt') (edit.pictures ??= new Map()).set(f.alt!.picture!, next.value as string);
@@ -2553,6 +2619,17 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     }
     // Its custom fields, as each field's value is stored.
     if (e.values) edit.values = e.values;
+    // A list's rows are stored together: every row as it is, in its place, with the changed cells alone replaced.
+    for (const [field, cells] of e.cells ?? []) {
+      const was: unknown = own(entry?.values ?? {}, field);
+      const rows = (Array.isArray(was) ? structuredClone(was) : []) as ListItem[];
+      for (const c of cells) {
+        const row = rows.find((r) => r?.id === c.id);
+        if (!row) return { operations: [], changes: [], error: `A row of ${name} with a match in it is gone. Search again.`, skipped };
+        row[c.cell] = c.value;
+      }
+      edit.values = { ...edit.values, [field]: rows };
+    }
     const stores: Record<Exclude<EntryField, 'value'>, keyof typeof edit> = {
       title: 'title',
       author: 'authors',
@@ -2962,6 +3039,7 @@ export function entryTarget(
   entryId: string;
   field: Exclude<EntryField, 'value' | 'pictureAlt'>;
   valueName?: string;
+  /** In a list field: the row and the cell to open. */ row?: { id: string; cell: string };
   picture?: number;
 } | null {
   const e = field.entry;
@@ -2974,6 +3052,7 @@ export function entryTarget(
         entryId: e.entryId,
         field: e.field === 'value' || e.field === 'pictureAlt' ? 'body' : e.field,
         ...(e.valueName ? { valueName: e.valueName } : {}),
+        ...(e.row ? { row: e.row } : {}),
         ...(e.field === 'pictureAlt' && field.alt?.picture ? { picture: field.alt.picture } : {})
       }
     : null;
