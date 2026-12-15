@@ -253,6 +253,12 @@ describe('finding a moved project from its missing recent entry (#217)', () => {
     const { root, old, c } = await movedMillRoad();
     const other = await makeProject(join(root, 'another-client'), 'harbour-lane', 'Harbour Lane');
     expect((await c.open(other, { replaces: old })).different).toMatchObject({ name: 'Harbour Lane', looking: { name: 'Mill Road' } });
+    // A damaged ID is no proof of another project: opening goes on to say what is wrong with it.
+    const file = join(other, 'siteorigin.project.json');
+    const whole = readFileSync(file, 'utf8');
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(whole), projectId: ' ' }));
+    expect((await c.open(other, { replaces: old })).different).toBeUndefined();
+    writeFileSync(file, whole);
     // Nothing tells whether it is the one looked for: it goes on to trust, as before.
     const entry = (await settings.loadSettings()).recents.find((r) => r.dir === old)!;
     delete entry.projectId;

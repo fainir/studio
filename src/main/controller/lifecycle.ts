@@ -107,6 +107,7 @@ import { cliChangeCutShort } from '../project-cli/transaction';
 import {
   couldNotRead,
   DOC_DIR,
+  isSafeId,
   MANIFEST_FILE,
   NOT_JSON,
   InconsistentProjectError,
@@ -856,7 +857,7 @@ export async function readManifestSummary(
   }
   // What the author calls it: its own name (#4144) when it has one, as Recent projects shows it.
   const { name, workingCopyName: own, projectId } = parsed as { name?: unknown; workingCopyName?: unknown; projectId?: unknown };
-  const id = typeof projectId === 'string' && projectId ? { projectId } : {};
+  const id = isSafeId(projectId) ? { projectId } : {};
   if (typeof own === 'string' && own.trim()) return { ok: true, name: own.trim(), ...id };
   return { ok: true, name: typeof name === 'string' && name.trim() ? name : basename(dir), ...id };
 }

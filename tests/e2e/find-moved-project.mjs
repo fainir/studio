@@ -63,6 +63,12 @@ async function findFolder(answer) {
   });
 }
 
+step('Harbour Lane, an unrelated project, opened once and taken off the list');
+await createProject(win, { name: 'Harbour Lane', parentDir: clients, starter: 'blank', sampleImages: false });
+await closeProject();
+const unrelated = realpathSync(join(clients, 'harbour-lane'));
+await win.evaluate((dir) => window.builder.projects.removeRecent(dir), unrelated);
+
 step('Mill Road, and another site called Mill Road for another client, which is then taken off the list');
 await createProject(win, { name: 'Mill Road', parentDir: clients, starter: 'blank', sampleImages: false });
 await closeProject();
@@ -191,7 +197,21 @@ await different().waitFor();
 await different().getByRole('button', { name: 'Cancel' }).click();
 await different().waitFor({ state: 'detached' });
 assert.equal(await openDir(), other);
+
+step('opened separately from there, a project with another name takes the open one’s place, and the missing card stays');
+await answerChoosers(app, [{ dialog: 'open', title: 'Find Mill Road', selection: 'folder', paths: [unrelated] }]);
+// As the menu sends it: a project moved since the menu was built can still be chosen there.
+await win.evaluate((dir) => window.dispatchEvent(new CustomEvent('builder-command', { detail: { cmd: 'open-recent', dir } })), old);
+await different().getByText('holds Harbour Lane, not Mill Road').waitFor();
+await different().getByRole('button', { name: 'Open this project' }).click();
+await eventually(async () => assert.equal(await openDir(), unrelated));
 await closeProject();
+assert.deepEqual(await listed(), [
+  [unrelated, false],
+  [other, false],
+  [old, true]
+]);
+await win.evaluate((dir) => window.builder.projects.removeRecent(dir), unrelated);
 assert.deepEqual(await listed(), [
   [other, false],
   [old, true]
