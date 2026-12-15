@@ -679,7 +679,9 @@ async function runCorpus(at: {
     const file = join(at.work, 'config.json');
     writeFileSync(file, JSON.stringify(config));
     rmSync(out, { force: true });
-    return runElectron(at.electron, [at.child, file], CHILD_MS + (config.cycles + 5) * config.idleMs);
+    // Only a run that loads search again waits its idle times out.
+    const limitMs = mode.startsWith('quit') ? 60_000 : CHILD_MS + (config.cycles + 5) * config.idleMs;
+    return runElectron(at.electron, [at.child, file], limitMs);
   };
   const result = async <T>(mode: ChildConfig['mode'], more?: Partial<ChildConfig>): Promise<T> => {
     const { code } = await start(mode, more);

@@ -268,6 +268,8 @@ async function checks(): Promise<ChecksResult> {
   help = makeService(config.idleMs);
   for (let i = 0; i < config.cycles; i++) {
     await search(cold);
+    // As the service is really used, before its first idle exit.
+    if (!i) for (const text of warm) await search(text);
     await allExited();
   }
   const afterCycles = { counts: now(), reads: taken() };
@@ -337,10 +339,12 @@ if (config.mode === 'measure' || config.mode === 'checks') {
     () => 'answered',
     (e: unknown) => (e instanceof HelpServiceError ? e.code : 'failed')
   );
-  // Stopped as its thread is sent the search, as `will-quit` stops it.
-  onDispatch = () => {
-    done();
-    help.stop();
-  };
+  // Stopped as its thread is sent the search, as `will-quit` stops it: once the pool has finished sending, which would
+  // otherwise end the thread itself.
+  onDispatch = () =>
+    queueMicrotask(() => {
+      done();
+      help.stop();
+    });
   writeFileSync(config.out, JSON.stringify({ answer: await answer, terminated }));
 } else throw new Error(`${basename(process.argv[1])}: unknown mode`);
