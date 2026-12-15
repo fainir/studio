@@ -22,11 +22,13 @@ export function editReach(state: ProjectState, edit: { ref: ElementRef; code?: C
   const owner = edit.code?.owner ?? edit.ref.owner;
   if (owner.kind !== 'shell' || !isShellPart(owner.id)) return null;
   const nodeId = edit.code?.nodeId ?? edit.ref.instancePath[0] ?? edit.ref.nodeId;
+  // Gone from under the edit (an Undo, the AI): nothing says which language's pages it showed on.
+  if (!Object.hasOwn(state.site.shell[owner.id].nodes, nodeId)) return null;
   const { pages } = shellReach(state, owner.id, null, nodeId);
   const collections = shellCollections(state, owner.id, nodeId);
   const part = `Shared ${owner.id}.`;
   if (!pages && !collections.length) return { short: 'on no page', full: `${part} No page shows it.` };
-  const places = [...(pages ? [shellPageNames(state, owner.id, 5, nodeId).text] : []), ...collections.map((c) => collectionReachText(c))];
+  const places = [...(pages ? [shellPageNames(state, owner.id, 5, nodeId).all] : []), ...collections.map((c) => collectionReachText(c))];
   const names = collections.map((c) => c.name);
   return {
     short: `on ${shellReachWords(pages, names)}`,

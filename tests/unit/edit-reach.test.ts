@@ -53,8 +53,19 @@ describe('the reach of a text edit', () => {
     const s = business();
     const home = s.site.pageOrder[0];
     const ref: ElementRef = { owner: { kind: 'page', id: home }, instancePath: [], nodeId: s.pages[home].rootIds[0] };
-    const code = { owner: { kind: 'shell' as const, id: 'header' }, nodeId: s.site.shell.header.rootIds[0], prop: 'text', rich: false };
+    const code = {
+      owner: { kind: 'shell' as const, id: 'header' },
+      nodeId: s.site.shell.header.rootIds[0],
+      prop: 'text',
+      rich: false,
+      label: 'Text'
+    };
     expect(editReach(s, { ref, code })?.short).toBe('on 3 pages');
+  });
+
+  it('says nothing once the text being typed is gone', () => {
+    const s = business();
+    expect(editReach(s, { ref: { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: 'gone' } })).toBeNull();
   });
 
   it("says nothing of a page's own text", () => {

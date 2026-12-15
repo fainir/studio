@@ -743,6 +743,8 @@ export function Canvas() {
   const [editing, setEditing] = useState(false);
   /** The latest text edit open on the page: what its toolbar says of where it shows is read from what it saves to. */
   const [openEdit, setOpenEdit] = useState<PendingTextEdit | null>(null);
+  /** The one the page last said it opened: only then is its reach said aloud, never for an edit it refused. */
+  const [startedEdit, setStartedEdit] = useState<PendingTextEdit | null>(null);
   /** Said to screen readers after a move, since the drop line and the new order are visual only. */
   const [announcement, setAnnouncement] = useState('');
   /** Ways the selection chip's Previous or Next item found no item showing the part in, for the selection and page as
@@ -1297,7 +1299,8 @@ export function Canvas() {
 
   // Typing in shared text says where it shows, in the edit's toolbar and once aloud: focus is in the page by then.
   const editScope = editing && openEdit && state ? editReach(state, openEdit) : null;
-  const editScopeSaid = useTransitionAnnouncement(editScope?.full ?? null, (_, next) => next);
+  const scopeToSay = startedEdit === openEdit ? (editScope?.full ?? null) : null;
+  const editScopeSaid = useTransitionAnnouncement(scopeToSay, (_, next) => next);
 
   // While editing, a page that never says it has opened (no reply, no error) is reported as a problem after a while,
   // so the canvas offers Try again instead of saying "Opening…" for ever with the page closed to picks. A restart
@@ -2473,6 +2476,7 @@ export function Canvas() {
     currentZoom,
     descFor,
     endInlineEdit,
+    textEditStarted: setStartedEdit,
     endKeptHold,
     holdForFirstScreen,
     keyboardAt,
@@ -6723,7 +6727,7 @@ export function Canvas() {
         {announcement}
       </p>
       <p className="sr-only" role="status">
-        {editScopeSaid}
+        {scopeToSay ? editScopeSaid : ''}
       </p>
       {/* The canvas's foot: one column of bars, bottom-up from its floor (Canvas.css). In tab order the Previewing bar
           comes first, then a page problem (recovery close at hand), Form practice and the AI's notice. */}

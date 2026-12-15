@@ -329,7 +329,14 @@ describe.skipIf(!browserInstalled)('the keyboard and the canvas selection (#4151
     await page.locator('.ov-chip.editing').waitFor();
     await expect.poll(() => chip.locator('.scope').innerText()).toBe('on 3 pages');
     expect(await chip.getAttribute('aria-description')).toContain(reach);
-    await expect.poll(async () => (await page.locator('[role="status"]').allTextContents()).map((t) => t.trim())).toContain(reach);
+    const said = async () => (await page.locator('[role="status"]').allTextContents()).map((t) => t.trim());
+    // Said once the page has opened the edit, not when it was asked to, and taken back when the edit ends.
+    expect(await said()).not.toContain(reach);
+    const begin = (await frame.evaluate<Command[]>('window.got')).find((m) => m.type === 'beginTextEdit')!;
+    await send('textEditStarted', { editId: begin.payload.editId });
+    await expect.poll(said).toContain(reach);
+    await send('textCancel', { editId: begin.payload.editId });
+    await expect.poll(said).not.toContain(reach);
   });
 
   it('says nothing of reach while a page’s own text is typed (#6361)', async () => {
