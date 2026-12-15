@@ -148,7 +148,7 @@
     font-variant-numeric: tabular-nums;
   }
   /* The size styled alone, where the strip has no room for it beside the selection's toolbar: on the pasteboard beside
-     the page, at the strip's height, 12px out from the page's corner (Canvas.tsx, SCOPE_BESIDE_GAP). Placed by the
+     the page, at the strip's height, 12px out from the page's corner (stripLayout.ts, SCOPE_BESIDE_GAP). Placed by the
      sides of the canvas the frame is measured against, so physical. */
   .frame-width-label:is(.beside-right, .beside-left) {
     inset-inline: auto;
@@ -336,7 +336,7 @@
   }
   /* Text being edited on the page: a heavier band of the selection colour, so "typing here" reads apart from
      "selected" on any page. Drawn inside the box, like the selection, in a box exactly as wide as the ring around the
-     words being typed (Canvas.tsx): it covers neither them nor the caret, and reaches no further onto the text beside,
+     words being typed (chromeBasis.tsx): it covers neither them nor the caret, and reaches no further onto the text beside,
      such as an eyebrow right above a heading (#3768). */
   .ov-selected.editing {
     box-shadow:
@@ -879,7 +879,7 @@
      alone, `pinned`); outside a short element or a leaf it stands on the top edge, or hangs from the bottom one.
      It is a light tag, a pale tint of the editor's blue (plum while defining) with ink in the outline's own deep shade,
      because a solid fill is the selection's. The deep edge holds 3:1 on a pale or mid-grey page, the pale face on a
-     dark one. It is never wider than the room its side of the frame (or, inside, its box) leaves (Canvas.tsx), and a
+     dark one. It is never wider than the room its side of the frame (or, inside, its box) leaves (HoverName.tsx), and a
      name too long for it ends in an ellipsis. */
   .ov-label {
     position: absolute;
@@ -1911,7 +1911,7 @@
      its floor: the Previewing bar, the AI's notice, a page problem, Form practice (the most lasting at the floor, and
      the panel beside the page it describes). Each bar takes its own height and a bar that wraps lifts the ones above
      it, 10px apart, never more than the canvas less 12px each side. The canvas measures the column's top once
-     (Canvas.tsx, foot): the page ends 8px above it in Edit and in Preview, the state card keeps clear of it, and the
+     (useCanvasFoot.ts): the page ends 8px above it in Edit and in Preview, the state card keeps clear of it, and the
      window's notices stand above it (lib/canvas-foot.ts). The column takes the pointer only on its bars. In the DOM the
      bars keep their tab order (Previewing bar, problem, practice, AI); `order` stacks them. */
   .canvas-foot {

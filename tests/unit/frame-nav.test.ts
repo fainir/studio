@@ -138,9 +138,9 @@ describe('sending the frame to a page the editor opens', () => {
 
   // No test mounts Canvas, so this holds Canvas to the rule where it opens the page shown.
   it('is the rule Canvas sends the frame on when it opens the page shown, unless a newer request overtook the answer', () => {
-    const canvas = readFileSync('src/renderer/src/panels/Canvas.tsx', 'utf8');
-    const from = canvas.indexOf('function openShownPage()');
-    const open = canvas.slice(from, canvas.indexOf('\n  }\n', from));
+    const visits = readFileSync('src/renderer/src/panels/canvas/usePageVisits.ts', 'utf8');
+    const from = visits.indexOf('function openShownPage()');
+    const open = visits.slice(from, visits.indexOf('\n  }\n', from));
     expect(open).toContain('const remote = isRemoteShell(s);');
     expect(open).toContain('openingSession = handoffFrame(shown.route!);');
     expect(open).toContain("post('navigate', { path: shown.route, navId, fullReload: true });");
