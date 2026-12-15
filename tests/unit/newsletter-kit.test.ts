@@ -127,6 +127,8 @@ describe('the Kit connection', () => {
       `<style>/* <form action="${ACTION}"> */</style>`,
       `<textarea><form action="${ACTION}"></textarea>`,
       `<div data-example='<form action="${ACTION}">'></div>`,
+      `<template><template></template><form action="${ACTION}"></form></template>`,
+      embed(ACTION).replace('<button', '<button formaction="https://app.kit.com/forms/2/subscriptions"'),
       '<script async data-uid="81607928f0" src="https://studio.kit.com/81607928f0/index.js"></script>'
     ]) {
       const { def, node } = site(typed);
@@ -152,6 +154,12 @@ describe('the Kit connection', () => {
     expect(newsletterPasted('endpoint', 'kitForm', long)).toBeUndefined();
   });
 
+  // Backtracking over these would outlast the test's time limit.
+  it('reads a large malformed paste without stalling', () => {
+    for (const typed of [`<a${'x'.repeat(200_000)}`, '<a '.repeat(60_000)])
+      expect(newsletterPasted('kit', 'kitForm', typed)).toBeUndefined();
+  });
+
   it('is found by the checks before publishing until its form is there', () => {
     const problems = (typed: string) => websiteFormProblems(site(typed).state).map((p) => p.message);
     for (const typed of ['', 'https://evil.example/harbour'])
@@ -164,7 +172,7 @@ describe('the Kit connection', () => {
     const service = formServiceSetup(def, node.props as Record<string, unknown>, state.site)!;
     expect(service.prop).toBe('kitForm');
     expect(service.links).toEqual([{ name: 'Kit', url: 'https://kit.com' }]);
-    expect(service.setup).toContain('make any other field your Kit form requires optional');
+    expect(service.setup).toContain('make anything else your Kit form requires optional');
     expect(service.hidden).not.toContain('kitForm');
     expect(service.hidden).toEqual(expect.arrayContaining(['endpoint', 'accessKey', 'successMessage', 'redirect']));
   });

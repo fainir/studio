@@ -140,11 +140,18 @@ describe.skipIf(!browserInstalled)('Kit’s embed code pasted into the Inspector
     const code = `<script src="https://f.convertkit.com/ckjs/ck.5.js"></script>\n<form action="${ACTION}" method="post"></form>\n<style>${'.a{}'.repeat(1500)}</style>`;
     // Typed and not saved yet: the paste takes its place.
     await field.fill('12');
-    await field.evaluate((input, text) => {
-      const data = new DataTransfer();
+    const taken = await field.evaluate((input, text) => {
+      const page = globalThis as unknown as {
+        DataTransfer: new () => { setData: (type: string, value: string) => void };
+        ClipboardEvent: new (type: string, init: object) => unknown;
+      };
+      const data = new page.DataTransfer();
       data.setData('text/plain', text);
-      input.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+      const paste = new page.ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true });
+      // False once the paste is cancelled, so the code itself never goes into the field.
+      return !(input as unknown as { dispatchEvent: (event: unknown) => boolean }).dispatchEvent(paste);
     }, code);
+    expect(taken).toBe(true);
     await expect.poll(() => field.inputValue()).toBe(ACTION);
     await field.blur();
     const sent = await page.evaluate(() => (globalThis as unknown as { sent: Array<{ prop?: string; value?: unknown }> }).sent);
