@@ -3,7 +3,7 @@
  * author has not dismissed: how many of the addresses the import found are served at the same address, sent on by a
  * redirect, or lost, as the website would be published now (generator/migration-parity), and each one with where it
  * leads or why it leads nowhere. An unmapped one whose page or post is on the website elsewhere gets its redirect from
- * here, alone or with all the others (#5795, engine/migration-redirects); any other is settled in Redirects, opened at
+ * here, alone or with all the others (#5795, generator/migration-redirects); any other is settled in Redirects, opened at
  * it. Then how the search settings it brought stand (./MigrationCoverage). Dismissing it puts it away, nothing else,
  * with an Undo in the dialog's footer; a later import brings it back. Read-only, it is read and not dismissed; a live
  * session's guest never has it.
@@ -24,7 +24,7 @@ import {
   type ParityOutcome,
   type ParityRow
 } from '@generator/migration-parity';
-import { migrationRedirects, migrationRedirectWay, type MigrationRedirectHeld } from '@engine/migration-redirects';
+import { migrationRedirects, migrationRedirectWay, type MigrationRedirectHeld } from '@generator/migration-redirects';
 import { api, commitOps, getState, trackHistory, useStore } from '../../store';
 import { viewRole } from '../../lib/remote-session';
 import { openSiteSettings, siteSettingsGroups } from '../../lib/site-settings';

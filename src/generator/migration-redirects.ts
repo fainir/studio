@@ -23,8 +23,8 @@ import {
 } from '@shared/redirects';
 import { addressKey, normalizeOldAddress } from '@shared/routes';
 import { siteMount } from '@shared/public-url';
-import { migrationParity, oldSiteAddress, type MigrationParity, type ParityRow } from '@generator/migration-parity';
-import { isDraftPage } from './published-state';
+import { migrationParity, oldSiteAddress, type MigrationParity, type ParityRow } from './migration-parity';
+import { isDraftPage } from '@engine/published-state';
 
 /**
  * Why an address whose item is on the website is still not offered a redirect: more than one imported item had it

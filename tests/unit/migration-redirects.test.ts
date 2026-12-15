@@ -9,7 +9,7 @@ import type { WordpressMigrationUrl } from '@shared/wordpress-migration';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { migrationParity } from '@generator/migration-parity';
-import { migrationRedirects, migrationRedirectWay } from '@engine/migration-redirects';
+import { migrationRedirects, migrationRedirectWay } from '@generator/migration-redirects';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 
